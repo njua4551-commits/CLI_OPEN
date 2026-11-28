@@ -556,3 +556,17 @@ RSS sums can count shared pages more than once. The 100 ms sampler can miss shor
 Two `search` runs reproduced the same F7.2 outcome. The selective path reduced the tool-output estimate from 3,301 to 181 tokens. It increased requests from 4 to 8 and calls from 2 to 6. Total provider JSON grew from 40,759 to 50,108 bytes, and the JSON token estimate grew from 10,190 to 12,528. The fixture exercises ambiguity, missing paths and denial as well as successful reads. This result supports evaluating each workload before making the selective preset a default.
 
 The full F8.0 benchmark still requires matching search, editing, validation, cancellation and recovery workloads, controlled warm and cold trials, and attribution of startup time before choosing an optimization. F8.1 admission and F8.2/F8.3 remain downstream of this gate.
+
+#### Session-title optimization
+
+The native runner generates a title only for a session with the default fallback title. A supervised task now supplies a local title at creation. The one-read optimization retained one tool dispatch and removed one auxiliary provider request. Three supervised trials recorded 2 requests, 6,693 request JSON bytes and 1,674 estimated JSON tokens per turn, down from 3, 8,870 and 2,218 respectively. The tool-output estimate stayed at 14. The median first-request latency was 5.003 s, median task completion was 5.615 s, median sampled CPU time was 6.870 s, and median peak tree RSS was 410.6 MiB. These runs do not establish a latency or CPU improvement. The previously measured profiles keep their distinct isolation placement and build form.
+
+The pinned scope digest changes with the supervisor code. Recovery requires the exact originally authorized scope and policy revision.
+
+The named native CLI comparison uses `native-named-read` and the same title as the supervisor. It made 2 provider requests and 1 tool call in both trials. Median first request was 2.166 s, median completion was 2.494 s, median sampled CPU time was 3.665 s, and median peak tree RSS was 455.2 MiB. It sent 6,521 JSON bytes and an estimated 1,631 JSON tokens per turn.
+
+#### Matched cancellation
+
+Run `native-cancel` and `supervised-cancel` with the same harness. Both name the native session locally and stop the owner once the provider has received the completed tool result and withheld the final reply. Two native trials observed process exit at 0.221 and 0.165 s and upstream disconnect at 0.015 and 0.009 s. Two supervisor trials observed owner exit at 0.115 and 0.114 s and upstream disconnect at 0.035 and 0.033 s. Owner exit and upstream disconnect measure different lifecycle events. The separate D07.14 regression checks the supervisor's descendant identities and cleanup after interruption.
+
+A standalone review fixture took 24.748 s with 30.32 s sampled CPU time and about 547 MiB peak sampled tree RSS. The composed restart fixture took 12.235 s with 15.99 s sampled CPU time and about 562 MiB peak sampled tree RSS. Its measured cleanup was 0.138 s and restart was 5.902 s. These workloads establish observations for each fixture. Matched edit and full recovery comparisons are pending.

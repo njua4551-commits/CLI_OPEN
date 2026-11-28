@@ -1,12 +1,16 @@
 """Validate the Responses summary subset before relaying upstream events."""
+from contextlib import contextmanager
+import http.client
 import io
 import json
 from pathlib import Path
 import runpy
 import threading
 import unittest
+from unittest.mock import patch
 
-RESPONSES = runpy.run_path(str(Path(__file__).resolve().parents[1] / "implementacion/gateway/responses.py"))
+GATEWAY = Path(__file__).resolve().parents[1] / "implementacion/gateway"
+RESPONSES = runpy.run_path(str(GATEWAY / "responses.py"))
 
 
 class Stream(io.BytesIO):
@@ -26,6 +30,26 @@ def summary(kind, value):
 
 
 class ResponsesTest(unittest.TestCase):
+    def test_disconnect_during_upstream_read_preserves_cancelled_outcome(self):
+        complete = runpy.run_path(str(GATEWAY / "__main__.py"))["complete_streaming"]
+        disconnected = threading.Event()
+
+        @contextmanager
+        def watch(_downstream, _upstream):
+            yield disconnected
+
+        with (patch.dict(complete.__globals__, {"cancel_on_disconnect": watch}),
+              patch.object(http.client, "HTTPConnection") as connection):
+            connection.return_value.getresponse.side_effect = http.client.IncompleteRead(b"")
+            request = {"model": "fixture"}
+            with self.assertRaises(http.client.IncompleteRead):
+                complete(1, "fixture", request, lambda _: None, None, responses=RESPONSES)
+            disconnected.set()
+            self.assertEqual(
+                complete(1, "fixture", request, lambda _: None, None, responses=RESPONSES),
+                ("cancelled", (None, None)),
+            )
+
     def test_supported_summary_payloads_and_unknown_events(self):
         identity = dict(id="fixture", model="fixture")
         created = encode(dict(type="response.created", response=identity))

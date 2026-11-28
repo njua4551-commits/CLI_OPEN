@@ -3,7 +3,7 @@ import { AbsolutePath, EnvironmentFiles, Location, Model, Provider, Session, Wor
 import { makeMemoryDriver } from "@opencode/core/environment/index"
 import { DateTime, Effect, Layer } from "effect"
 import { createTaskHost } from "./task_sdk"
-import { action, taskMcp } from "./task_mcp"
+import { action, agent, taskMcp } from "./task_mcp"
 import { ChildProcess } from "effect/process"
 import { ChildProcessSpawner, make as makeSpawner } from "effect/process/ChildProcessSpawner"
 
@@ -134,12 +134,14 @@ try {
         catch: () => new Error("gateway admission failed"),
       })
     }), settings.resume, mcp?.overrides, settings.recover && mcp ? {
-      sessionID, action, allowed: settings.mcp?.permission === "allow", reconcile: mcp.reconcile,
+      sessionID, action, agent, allowed: settings.mcp?.permission === "allow", reconcile: mcp.reconcile,
     } : undefined)
     if (!settings.recover) {
       yield* host.workspace.create({ id: workspaceID, provider })
       const session = yield* host.sessions.create({
         id: sessionID,
+        title: mcp ? "Supervised synthetic MCP task" : "Supervised file read",
+        ...(mcp ? { agent } : {}),
         location: Location.Ref.make({ directory: AbsolutePath.make(settings.directory), workspaceID }),
       })
       if (session.id !== sessionID) throw new Error("unexpected session")

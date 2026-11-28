@@ -134,7 +134,9 @@ def load(port, request, clients):
 
 
 def check_validation(upstream, fixture):
-    child, gateway = start_gateway(upstream, 1, 5, CLI_OPEN_GATEWAY_CLIENT_IDLE_SECONDS="1",
+    # The idle socket can observe EOF before its handler releases the slot.
+    # Keep the independent parse-deadline probe out of the overload path.
+    child, gateway = start_gateway(upstream, 2, 5, CLI_OPEN_GATEWAY_CLIENT_IDLE_SECONDS="1",
                                    CLI_OPEN_GATEWAY_PARSE_SECONDS="2")
     try:
         before = fixture.requests
@@ -156,7 +158,8 @@ def check_validation(upstream, fixture):
                 assert drip.recv(1) == b""
             except ConnectionResetError:
                 pass
-            assert 1.8 < time.monotonic() - start < 2.8
+            elapsed = time.monotonic() - start
+            assert 1.8 < elapsed < 2.8, elapsed
 
         def admitted(body, **headers):
             expires = time.monotonic() + 2

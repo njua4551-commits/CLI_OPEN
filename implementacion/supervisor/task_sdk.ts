@@ -1,6 +1,8 @@
 import { SessionRestart } from "@opencode/core/session/execution/restart"
 import { Instance } from "@opencode/core/instance/service"
 import { Permission } from "@opencode/core/permission"
+import type { Agent } from "@opencode/core/agent"
+import { Plugin } from "@opencode/core/plugin"
 import { OpenCode, Session, WorkspaceDriver } from "@opencode/sdk/effect"
 import { Deferred, Effect, Exit, Layer, Option, Scope } from "effect"
 
@@ -20,7 +22,7 @@ export const createTaskHost = <E, R>(
   admit: (session: Pick<OpenCode.Interface["sessions"], "get">) => Effect.Effect<void, E, R>,
   sweep = true,
   overrides: Overrides = [],
-  verify?: { sessionID: Session.ID; action: string; allowed: boolean; reconcile: () => void },
+  verify?: { sessionID: Session.ID; action: string; agent: Agent.ID; allowed: boolean; reconcile: () => void },
 ) =>
   Effect.gen(function* () {
     const admitted = yield* Deferred.make<void>()
@@ -64,9 +66,14 @@ export const createTaskHost = <E, R>(
       if (verify) {
         if (!instance) throw new Error("Native instance unavailable for MCP recovery.")
         const owner = yield* host.sessions.get({ sessionID: verify.sessionID })
-        const allowed = yield* Effect.flatMap(Permission.Service, (permission) => permission.allows({
-          sessionID: owner.id, action: verify.action, resources: ["*"], save: ["*"],
-        })).pipe(instance.provide(owner))
+        if (owner.agent !== verify.agent) throw new Error("Current native MCP permission changed.")
+        const allowed = yield* Effect.gen(function* () {
+          yield* (yield* Plugin.Service).awaitActivation
+          const permission = yield* Permission.Service
+          return yield* permission.allows({
+            sessionID: owner.id, agent: verify.agent, action: verify.action, resources: ["*"], save: ["*"],
+          })
+        }).pipe(instance.provide(owner))
         if (allowed !== verify.allowed) throw new Error("Current native MCP permission changed.")
         yield* Effect.sync(verify.reconcile)
       }

@@ -188,3 +188,5 @@ The Python owner validates the recovery credential, task, workspace, ledger and 
 ### F8.0 · Measure request cost and isolation placement separately
 
 Use matched outcomes and provider behavior, and report the complete process tree with its isolation placement. The one-read profiles have the same provider and tool counts. Their measured duration includes different launch paths and cannot be attributed to the Python supervisor alone. Keep F7.2 costs in the workload that produced them. Its smaller tool output accompanied more provider requests and larger aggregate request JSON.
+
+A supervisor-owned task has a fixed, locally assigned session title. Reuse native session creation with that explicit title to suppress the automatic title request in this profile. Keep the original native title behavior for regular OpenCode sessions.

@@ -265,4 +265,4 @@ Run `python3 -I -B tests/d0714-task.py` as an ordinary user with working host lo
 
 ### F8.0 · Continue matched performance experiments
 
-The initial native-versus-supervised comparison covers one deterministic read. Extend the paired comparison to reviewed editing, validation, cancellation and recovery, with fresh state and sequential repeated runs. The F7.2 fixture now reports both tool-output size and total provider request size. Use the latter when evaluating the additional calls. [Measurements](docs/PRUEBAS.md#f80--initial-one-read-comparison-and-f72-request-cost)
+The native-versus-supervised comparison covers one deterministic read and cancellation after that read. Use `native-named-read` to match the supervisor's local title. Extend the paired comparison to reviewed editing, validation and recovery, with fresh state and sequential repeated runs. The F7.2 fixture reports tool-output size and total provider request size. [Measurements](docs/PRUEBAS.md#f80--initial-one-read-comparison-and-f72-request-cost)

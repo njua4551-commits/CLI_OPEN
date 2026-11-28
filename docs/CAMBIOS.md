@@ -301,3 +301,7 @@ Added `run-read-task` to the existing supervisor, combining the owned SQLite gat
 
 - Extended the process-tree harness with equivalent native and supervised one-read workloads.
 - Measured total request JSON bytes and estimates in the F7.2 synthetic search fixture alongside tool-output estimates.
+
+- Set explicit local titles for supervisor-owned sessions to remove the auxiliary title request within the fixed task profiles.
+- Preserve cancelled gateway outcomes when socket shutdown interrupts an HTTP read or a downstream write detects a disconnect.
+- Wait for native agent and plugin activation and bind the synthetic MCP permission check to the same pinned native agent as dispatch.

@@ -101,7 +101,7 @@ def main():
                 assert len(binding["policy"]) == 64
                 assert db.execute("SELECT expires FROM task").fetchone() == (report["expires"],)
                 count, = db.execute("SELECT count(*) FROM operation WHERE status='complete'").fetchone()
-                assert 2 <= count < 8
+                assert count == 2, "supervised session requested an auxiliary title"
                 original_operations = db.execute("SELECT * FROM operation ORDER BY id").fetchall()
                 original_task = db.execute("SELECT * FROM task").fetchall()
                 original_credentials = db.execute("SELECT count(*) FROM listener_credential").fetchone()

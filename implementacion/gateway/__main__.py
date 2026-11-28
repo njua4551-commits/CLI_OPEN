@@ -295,11 +295,25 @@ def complete_streaming(port, model, request, sink, downstream, *, require_done=F
     try:
         connection.connect()
         with cancel_on_disconnect(downstream, connection.sock) as cancelled:
-            connection.request("POST", route, payload, {"Content-Type": "application/json"})
-            with connection.getresponse() as response:
-                if responses is not None:
-                    return responses["relay"](response, model, sink, cancelled, MAX_RESPONSE, check_usage)
-                return relay_stream(response, model, sink, cancelled, require_done=require_done)
+            def downstream_sink(data):
+                try:
+                    sink(data)
+                except (BrokenPipeError, ConnectionResetError):
+                    cancelled.set()
+                    raise
+
+            try:
+                connection.request("POST", route, payload, {"Content-Type": "application/json"})
+                with connection.getresponse() as response:
+                    if responses is not None:
+                        return responses["relay"](response, model, downstream_sink, cancelled, MAX_RESPONSE, check_usage)
+                    return relay_stream(response, model, downstream_sink, cancelled, require_done=require_done)
+            except (OSError, http.client.HTTPException):
+                # Shutdown can interrupt a blocked HTTP read before the relay
+                # reaches its normal cancellation check.
+                if not cancelled.is_set():
+                    raise
+                return "cancelled", UNKNOWN_USAGE
     finally:
         connection.close()
 

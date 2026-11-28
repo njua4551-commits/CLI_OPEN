@@ -24,7 +24,8 @@ FIXTURES = {
     "production-read": "tests/d0710-task.py",
     "production-mcp": "tests/d0714-task.py",
 }
-READ_PROFILES = ("native-read", "supervised-read")
+READ_PROFILES = ("native-read", "supervised-read", "native-named-read", "native-cancel", "supervised-cancel")
+NATIVE_READ_PROFILES = ("native-read", "native-named-read", "native-cancel")
 
 
 def command(workload):
@@ -42,14 +43,17 @@ def command(workload):
     backend = shutil.which("bwrap", path="/usr/bin:/bin")
     if backend is None:
         raise SystemExit("Bubblewrap is required for the OpenCode workloads")
-    if workload == "supervised-read":
-        return [sys.executable, "-I", "-B", "tests/f8-read-profile.py", "supervised"]
-    if workload != "search" and workload != "native-read":
+    if workload in ("supervised-read", "supervised-cancel"):
+        return [sys.executable, "-I", "-B", "tests/f8-read-profile.py", "supervised",
+                *(["--cancel"] if workload == "supervised-cancel" else [])]
+    if workload not in ("search", *NATIVE_READ_PROFILES):
         return [sys.executable, "-I", "-B", FIXTURES[workload]]
     supervisor = runpy.run_path(str(ROOT / "implementacion/supervisor/__main__.py"))
     program = ["/usr/bin/env", "HOME=/tmp", "/fixture/bun", "/tests/fase7-contexto-selectivo.ts", "/fixture/opencode"]
-    if workload == "native-read":
-        program = [sys.executable, "-I", "-B", "/tests/f8-read-profile.py", "native", "--cli", "/fixture/opencode"]
+    if workload in NATIVE_READ_PROFILES:
+        program = [sys.executable, "-I", "-B", "/tests/f8-read-profile.py", "native", "--cli", "/fixture/opencode",
+                   *(["--named"] if workload != "native-read" else []),
+                   *(["--cancel"] if workload == "native-cancel" else [])]
     return supervisor["bubblewrap_command"](backend, [
         (bun, "/fixture/bun"), (opencode, "/fixture/opencode"),
         (ROOT / "tests", "/tests"), (ROOT / "implementacion", "/implementacion"),

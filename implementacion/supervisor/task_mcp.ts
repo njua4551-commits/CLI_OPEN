@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite"
 import { createHash, randomBytes } from "node:crypto"
+import { Agent } from "@opencode/core/agent"
 import { Mcp } from "@opencode/core/mcp/index"
 import { McpTool } from "@opencode/core/tool/mcp"
 import { Permission } from "@opencode/core/permission"
@@ -8,6 +9,7 @@ import { Effect, Layer } from "effect"
 const server = "probe"
 const tool = "append"
 export const action = McpTool.name(server, tool)
+export const agent = Agent.defaultID
 const result = { content: [{ type: "text" as const, text: "Synthetic append completed." }] }
 
 type Operation = { id: string; nonce: string; status: "pending" | "complete" }
@@ -86,7 +88,7 @@ export function taskMcp(settings: {
           grants.delete(fiber)
           return native.assert(input).pipe(Effect.tap(() => Effect.sync(() => {
             if (input.action === action && input.sessionID === settings.session
-                && input.source?.type === "tool" && settings.permission === "allow") {
+                && input.agent === agent && input.source?.type === "tool" && settings.permission === "allow") {
               grants.set(fiber, { message: input.source.messageID, call: input.source.id })
             }
           })))
