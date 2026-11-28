@@ -289,3 +289,10 @@ Added `run-read-task` to the existing supervisor, combining the owned SQLite gat
 
 - Exercise OpenCode's native before and after hooks in the existing composed MCP interruption fixture. Correlate synced synthetic effect receipts with two distinct native identities for authorized calls with identical arguments.
 - Install the system ripgrep dependency in Linux CI and check that the OpenCode profile can find it in the Bubblewrap PATH. Report the native tool state and barrier marker when the Responses fixture fails to reach an interruption boundary.
+
+### D07.14 · Supervisor-owned synthetic MCP recovery
+
+- Added the explicit `run-read-task --synthetic-mcp allow|deny` profile and reused the native MCP registry, permission assertion, workspace driver and authenticated task gateway.
+- Recorded native grants and durable effect receipts, and kept the native restart sweep gated on current permission and reconciliation.
+- Added a production-path regression using deterministic effect and process barriers, distinct calls with equivalent arguments, denied dispatch, recovery and retained accounting.
+- Updated the HTTP parsing deadline test to measure the socket closure, including a close concurrent with a client write.

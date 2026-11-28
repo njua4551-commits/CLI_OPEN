@@ -127,6 +127,8 @@ def main(argv=None):
     task.add_argument("--seconds", type=int, default=45)
     task.add_argument("--recover", action="store_true",
                       help="Reopen an eligible task using CLI_OPEN_TASK_RECOVERY_TOKEN")
+    task.add_argument("--synthetic-mcp", choices=("allow", "deny"),
+                      help="Enable the fixed local MCP receipt probe with the selected native permission")
     inject = commands.add_parser("inject-context", help="Incorporar sobre de memoria como datos no confiables")
     inject.add_argument("--prompt", required=True, help="Prompt del usuario")
     inject.add_argument("--envelope", required=True, help="Sobre JSON de contexto emitido por memoria context")

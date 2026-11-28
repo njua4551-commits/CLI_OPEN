@@ -1,6 +1,10 @@
 import { SessionRestart } from "@opencode/core/session/execution/restart"
-import { OpenCode, WorkspaceDriver } from "@opencode/sdk/effect"
-import { Deferred, Effect, Exit, Layer, Scope } from "effect"
+import { Instance } from "@opencode/core/instance/service"
+import { Permission } from "@opencode/core/permission"
+import { OpenCode, Session, WorkspaceDriver } from "@opencode/sdk/effect"
+import { Deferred, Effect, Exit, Layer, Option, Scope } from "effect"
+
+type Overrides = NonNullable<NonNullable<Parameters<typeof OpenCode.create>[1]>["overrides"]>
 
 /**
  * Internal host boundary for a supervisor-owned task. The caller must own the
@@ -15,11 +19,15 @@ export const createTaskHost = <E, R>(
   driver: WorkspaceDriver.Interface,
   admit: (session: Pick<OpenCode.Interface["sessions"], "get">) => Effect.Effect<void, E, R>,
   sweep = true,
+  overrides: Overrides = [],
+  verify?: { sessionID: Session.ID; action: string; allowed: boolean; reconcile: () => void },
 ) =>
   Effect.gen(function* () {
     const admitted = yield* Deferred.make<void>()
-    const ready = Deferred.await(admitted)
+    const connected = yield* Deferred.make<void>()
+    const ready = Deferred.await(connected)
     const swept = yield* Deferred.make<void>()
+    let instance: Instance.Interface | undefined
     const gatedDriver = WorkspaceDriver.make({
       create: (input) => ready.pipe(Effect.andThen(Effect.suspend(() => driver.create(input)))),
       connect: (input) => ready.pipe(Effect.andThen(Effect.suspend(() => driver.connect(input)))),
@@ -31,23 +39,37 @@ export const createTaskHost = <E, R>(
     const restart = SessionRestart.node.mapLayer((layer) =>
       Layer.effect(
         SessionRestart.Service,
-        Effect.map(SessionRestart.Service, (native) =>
-          SessionRestart.Service.of({
+        Effect.gen(function* () {
+          const native = yield* SessionRestart.Service
+          instance = Option.getOrUndefined(yield* Effect.serviceOption(Instance.Service))
+          return SessionRestart.Service.of({
             resumeSuspendedSessions: sweep
-              ? ready.pipe(Effect.andThen(native.resumeSuspendedSessions),
+              ? Deferred.await(admitted).pipe(Effect.andThen(native.resumeSuspendedSessions),
                   Effect.onExit((exit) => Deferred.done(swept, exit)))
               : Effect.void,
-          }),
-        ),
+          })
+        }),
       ).pipe(Layer.provide(layer)),
     )
     const scope = yield* Scope.fork(yield* Effect.scope)
     return yield* Effect.gen(function* () {
       const host = yield* OpenCode.create(
         { ...options, workspaceProviders: { [provider]: gatedDriver } },
-        { overrides: [SessionRestart.node.replace(restart)] },
+        { overrides: [SessionRestart.node.replace(restart), ...overrides] },
       )
       yield* admit({ get: host.sessions.get })
+      // Native policy resolution needs the bound workspace. Its driver permits
+      // only inert discovery and isolated reads. The recovery sweep still waits.
+      yield* Deferred.succeed(connected, undefined)
+      if (verify) {
+        if (!instance) throw new Error("Native instance unavailable for MCP recovery.")
+        const owner = yield* host.sessions.get({ sessionID: verify.sessionID })
+        const allowed = yield* Effect.flatMap(Permission.Service, (permission) => permission.allows({
+          sessionID: owner.id, action: verify.action, resources: ["*"], save: ["*"],
+        })).pipe(instance.provide(owner))
+        if (allowed !== verify.allowed) throw new Error("Current native MCP permission changed.")
+        yield* Effect.sync(verify.reconcile)
+      }
       yield* Deferred.succeed(admitted, undefined)
       return { ...host, awaitRecovery: sweep ? Deferred.await(swept) : Effect.void }
     }).pipe(

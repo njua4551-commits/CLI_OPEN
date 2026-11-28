@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import select
 import subprocess
 import sys
 import threading
@@ -145,10 +146,17 @@ def check_validation(upstream, fixture):
         with socket.create_connection(address, timeout=3) as drip:
             start = time.monotonic()
             for char in (b"P", b"O", b"S", b"T", b" "):
-                drip.sendall(char)
-                time.sleep(0.43)
-            assert drip.recv(1) == b""
-            assert time.monotonic() - start < 2.8
+                try:
+                    drip.sendall(char)
+                except (BrokenPipeError, ConnectionResetError):
+                    break
+                if select.select([drip], [], [], 0.43)[0]:
+                    break
+            try:
+                assert drip.recv(1) == b""
+            except ConnectionResetError:
+                pass
+            assert 1.8 < time.monotonic() - start < 2.8
 
         def admitted(body, **headers):
             expires = time.monotonic() + 2

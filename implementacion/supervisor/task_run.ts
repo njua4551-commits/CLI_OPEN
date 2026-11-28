@@ -1,14 +1,18 @@
 import { join, resolve } from "node:path"
 import { AbsolutePath, EnvironmentFiles, Location, Model, Provider, Session, Workspace } from "@opencode/sdk/effect"
 import { makeMemoryDriver } from "@opencode/core/environment/index"
-import { DateTime, Effect } from "effect"
+import { DateTime, Effect, Layer } from "effect"
 import { createTaskHost } from "./task_sdk"
+import { action, taskMcp } from "./task_mcp"
+import { ChildProcess } from "effect/process"
+import { ChildProcessSpawner, make as makeSpawner } from "effect/process/ChildProcessSpawner"
 
 // The supervisor supplies the private profile by pipe. Only offsets are appended
 // to its fixed, read-only Bubblewrap command.
 const settings = await Bun.stdin.json() as {
   session: string; workspace: string; directory: string; database: string
   worker: string[]; size: number; port: number; model: string; bearer: string; recover: boolean; resume: boolean
+  mcp?: { permission: "allow" | "deny"; identity: string; ledger: string; receipts: string; command: string[] }
 }
 const sessionID = Session.ID.make(settings.session)
 const workspaceID = Workspace.ID.make(settings.workspace)
@@ -20,8 +24,8 @@ const model = Model.Ref.make({ providerID: Provider.ID.make(provider), id: Model
 const info = { type: "file" as const, size: settings.size, mtimeMs: 0 }
 let reads = 0
 const deny = (path: string) => Effect.fail(new EnvironmentFiles.Failed({ path, cause: "operation unavailable" }))
+const memorySpawner = makeMemoryDriver().spawner
 const environment = {
-  spawner: makeMemoryDriver().spawner,
   overrides: {
     stat: (path: string) => resolve(settings.directory, path) === filename
       ? Effect.succeed(info) : Effect.fail(new EnvironmentFiles.NotFound({ path })),
@@ -45,18 +49,45 @@ const environment = {
 }
 const bound = (id: string) => id === workspaceID
 const failure = new Error("unexpected workspace binding")
-const driver = {
+const driver = (spawner: typeof memorySpawner) => ({
   create: ({ workspaceID: id }: { workspaceID: string }) => bound(id)
     ? Effect.succeed({ binding: { workspaceID } }) : Effect.die(failure),
   connect: ({ workspaceID: id, binding }: { workspaceID: string; binding: Record<string, unknown> }) =>
-    bound(id) && binding.workspaceID === workspaceID ? Effect.succeed(environment) : Effect.die(failure),
+    bound(id) && binding.workspaceID === workspaceID ? Effect.succeed({ ...environment, spawner }) : Effect.die(failure),
   suspendForIdle: () => Effect.void,
   destroy: () => Effect.void,
+})
+
+async function sandboxSpawner(expected: string[]) {
+  const [process, filesystem, path] = await Promise.all([
+    import("@effect/platform-node/NodeChildProcessSpawner"),
+    import("@effect/platform-node/NodeFileSystem"),
+    import("@effect/platform-node/NodePath"),
+  ])
+  const native = await Effect.runPromise(ChildProcessSpawner.pipe(Effect.provide(
+    process.layer.pipe(Layer.provide([filesystem.layer, path.layer])),
+  )))
+  return makeSpawner((command) => {
+    if (ChildProcess.isStandardCommand(command) && command.command === expected[0]
+        && command.args.length === expected.length - 1
+        && command.args.every((arg, index) => arg === expected[index + 1])) {
+      return native.spawn(ChildProcess.make(expected[0]!, expected.slice(1), {
+        stdin: command.options.stdin, stdout: "pipe", stderr: "pipe",
+        cwd: settings.directory, env: {}, extendEnv: false, forceKillAfter: "2 seconds",
+      }))
+    }
+    return memorySpawner.spawn(command)
+  })
 }
 
 try {
+  const spawner = settings.mcp ? await sandboxSpawner(settings.mcp.command) : memorySpawner
   const report = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     let previousIdle: number | undefined
+    const mcp = settings.mcp && (yield* Effect.acquireRelease(
+      Effect.sync(() => taskMcp({ ...settings, ...settings.mcp! })),
+      (owner) => Effect.sync(owner.close),
+    ))
     const host = yield* createTaskHost({
       database: { path: settings.database },
       config: {
@@ -66,7 +97,11 @@ try {
           permissions: [
             { action: "*", resource: "*", effect: "deny" },
             { action: "read", resource: "input.txt", effect: "allow" },
+            ...(settings.mcp ? [{ action, resource: "*", effect: settings.mcp.permission }] : []),
           ],
+          ...(settings.mcp ? { mcp: { servers: { probe: {
+            type: "local", protocol: "legacy", codemode: false, command: settings.mcp.command,
+          } } } } : {}),
           providers: { [provider]: {
             package: "@opencode/ai/providers/openai-compatible",
             settings: { baseURL, apiKey: settings.bearer },
@@ -81,7 +116,7 @@ try {
         if (request.url !== endpoint || request.method !== "POST") throw new Error("destination denied")
         return fetch(request, { redirect: "error" })
       },
-    }, provider, driver, ({ get }) => Effect.gen(function* () {
+    }, provider, driver(spawner), ({ get }) => Effect.gen(function* () {
       if (settings.recover) {
         const previous = yield* get({ sessionID })
         if (previous.id !== sessionID || previous.location.directory !== settings.directory
@@ -98,7 +133,9 @@ try {
         },
         catch: () => new Error("gateway admission failed"),
       })
-    }), settings.resume)
+    }), settings.resume, mcp?.overrides, settings.recover && mcp ? {
+      sessionID, action, allowed: settings.mcp?.permission === "allow", reconcile: mcp.reconcile,
+    } : undefined)
     if (!settings.recover) {
       yield* host.workspace.create({ id: workspaceID, provider })
       const session = yield* host.sessions.create({
@@ -110,7 +147,9 @@ try {
     if (settings.resume) {
       yield* host.awaitRecovery
     } else {
-      yield* host.sessions.prompt({ sessionID, model, text: "Read input.txt and report the contents." })
+      yield* host.sessions.prompt({ sessionID, model, text: settings.mcp
+        ? "Read input.txt and request the synthetic append if available."
+        : "Read input.txt and report the contents." })
     }
     yield* host.experimental.session.wait({ sessionID })
     let current = yield* host.sessions.get({ sessionID })
@@ -124,6 +163,7 @@ try {
     const history = yield* host.message.list({ sessionID })
     const parts = history.data.flatMap((message) => message.type === "assistant" ? message.content : [])
     const complete = parts.findLast((part) => part.type === "tool" && part.name === "read" && part.state.status === "completed")
+    if (mcp) yield* Effect.sync(mcp.reconcile)
     if ((!reads && !settings.resume) || current.outcome !== "succeeded"
         || !complete || complete.type !== "tool" || complete.state.status !== "completed") {
       throw new Error("native read did not complete")
@@ -131,7 +171,10 @@ try {
     return { reads, result: complete.state.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").slice(0, 8000) }
   })))
   console.log(JSON.stringify(report))
-} catch {
+} catch (error) {
+  if (error instanceof Error && [
+    "Native instance unavailable for MCP recovery.", "Current native MCP permission changed.",
+  ].includes(error.message)) console.error(error.message)
   console.error("Supervised native task failed.")
   process.exitCode = 1
 }

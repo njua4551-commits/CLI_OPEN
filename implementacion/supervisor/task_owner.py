@@ -159,15 +159,37 @@ def run_owned(options, sandbox, stack):
     fcntl.flock(native_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     info = private_info(workspace_dir, directory=True)
     policy = hashlib.sha256()
-    for path in (HERE / "task_run.ts", HERE / "task_sdk.ts", HERE / "task_read_worker.py",
-                 HERE / "task_owner.py", HERE / "workspace.py", HERE / "workspace_limits.py",
-                 HERE.parent / "context_policy.py"):
+    mcp = options.synthetic_mcp
+    policy_files = [HERE / "task_run.ts", HERE / "task_sdk.ts", HERE / "task_read_worker.py",
+                    HERE / "task_owner.py", HERE / "workspace.py", HERE / "workspace_limits.py",
+                    HERE.parent / "context_policy.py"]
+    if mcp:
+        policy_files.extend((HERE / "task_mcp.ts", HERE / "task_mcp_service.py"))
+    for path in policy_files:
         policy.update(hashlib.sha256(path.read_bytes()).digest())
     binding = dict(source=str(source), source_directory=[source_dir.st_dev, source_dir.st_ino],
                    source_version=snapshot[0], source_digest=hashlib.sha256(data).hexdigest(),
                    workspace_directory=[str(workspace_dir), info.st_dev, info.st_ino],
                    native_database=[str(native_db), native_info.st_dev, native_info.st_ino],
                    policy=policy.hexdigest(), scope="read:input.txt", recovery_key=recovery_key)
+    if mcp:
+        if options.recover and saved.get("scope") != f"synthetic-mcp:{mcp}":
+            raise ValueError("synthetic MCP permission changed")
+        effects = state / "effects"
+        receipts = effects / "effects.sqlite"
+        if not options.recover:
+            effects.mkdir(mode=0o700)
+            fd = os.open(receipts, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            os.close(fd)
+            with closing(sqlite3.connect(receipts)) as db, db:
+                db.execute("""CREATE TABLE effect (
+                    id TEXT PRIMARY KEY, nonce TEXT NOT NULL,
+                    committed INTEGER NOT NULL CHECK(committed IN (0, 1))
+                )""")
+        effect_info = private_info(effects, directory=True)
+        receipt_info = private_info(receipts)
+        binding.update(scope=f"synthetic-mcp:{mcp}",
+                       receipts=[effect_info.st_dev, effect_info.st_ino, receipt_info.st_dev, receipt_info.st_ino])
     resume = False
     if options.recover:
         # JSON arrays are persisted for the source stat tuple.
@@ -175,6 +197,12 @@ def run_owned(options, sandbox, stack):
         if saved != binding:
             raise ValueError("supervised task binding or policy changed")
         resume = check_native_scope(native_db, session, workspace, workspace_dir)
+        if mcp and resume:
+            receipt_fd = os.open(receipts, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            stack.callback(os.close, receipt_fd)
+            if not os.path.samestat(receipt_info, os.fstat(receipt_fd)):
+                raise ValueError("synthetic receipt store identity changed")
+            fcntl.flock(receipt_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     bearer = secrets.token_urlsafe(32)
     stage = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="cli-open-task-", dir="/tmp")))
     staged = stage / "input.txt"
@@ -189,6 +217,11 @@ def run_owned(options, sandbox, stack):
         (stage / "node_modules" / name).symlink_to(target)
     for module in ("task_sdk.ts", "task_run.ts"):
         shutil.copyfile(HERE / module, stage / module)
+    shutil.copyfile(HERE / "task_mcp.ts", stage / "task_mcp.ts")
+    if mcp:
+        (stage / "node_modules/@effect").mkdir()
+        (stage / "node_modules/@effect/platform-node").symlink_to(
+            sdk.parent / "core/node_modules/@effect/platform-node")
     profile = {"HOME": str(state), "PATH": "/usr/bin:/bin"}
     gateway = stack.enter_context(managed(
         [sys.executable, "-I", "-B", str(HERE.parent / "gateway"), "--listen", "0",
@@ -208,6 +241,13 @@ def run_owned(options, sandbox, stack):
     settings = dict(session=session, workspace=workspace, directory=str(workspace_dir),
                     database=str(native_db), worker=worker, size=len(data),
                     port=int(ready[1]), model=options.model, bearer=bearer, recover=options.recover, resume=resume)
+    if mcp:
+        command = sandbox(backend, [(HERE / "task_mcp_service.py", "/service.py")],
+                          [sys.executable, "-I", "-B", "/service.py", str(state),
+                           os.readlink("/proc/self/ns/net"), os.readlink("/proc/self/ns/pid")],
+                          writable_workspace=effects)
+        settings["mcp"] = dict(permission=mcp, identity=options.identity, ledger=str(ledger),
+                               receipts=str(receipts), command=command)
     output = stack.enter_context(tempfile.TemporaryFile())
     host = stack.enter_context(managed(
         [str(bun), "--no-install", str(stage / "task_run.ts")], env=profile,

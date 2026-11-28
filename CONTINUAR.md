@@ -258,3 +258,7 @@ The next production boundary is MCP operation identity. The pinned native regist
 ### D07.13 · Qualify effect receipts before enabling production MCP recovery
 
 The composed fixture now verifies the native session, message and tool-call IDs at the public tool hook. The interrupted dispatch has a before event and an observable synthetic effect. A separately authorized invocation with identical arguments has its own identity and a completed after event. The before observation precedes the MCP permission assertion. The synthetic schema can carry a hook-derived operation identifier to the service, which syncs that identifier with its effect. Continue by introducing authorization-bound receipt verification under the production supervisor before enabling MCP recovery.
+
+### D07.14 · Reconcile the fixed synthetic effect
+
+Run `python3 -I -B tests/d0714-task.py` as an ordinary user with working host loopback and Bubblewrap. The OpenCode profile runs it automatically. The opt-in supervisor scope uses `run-read-task --synthetic-mcp allow|deny` with the existing local destination and private state arguments. Keep the same permission choice, recovery credential and paths when reopening. Inspect any unresolved operation on the trusted side. A staged or missing receipt keeps the SDK sweep closed, and the recovery run never dispatches a fresh synthetic effect. [Architecture](docs/DECISIONES.md#d0714--reconcile-a-supervisor-owned-synthetic-mcp-append)

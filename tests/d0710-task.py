@@ -18,10 +18,9 @@ MARKER = "isolated-native-result"
 
 
 class Provider(BaseHTTPRequestHandler):
-    def do_POST(self):
-        assert self.path == "/v1/chat/completions"
-        assert self.headers.get("Authorization") is None
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+    authorization = None
+
+    def next_chunk(self, body):
         messages = body["messages"]
         last_user = max((index for index, entry in enumerate(messages) if entry["role"] == "user"), default=-1)
         results = [entry for entry in messages[last_user + 1:] if entry["role"] == "tool"]
@@ -40,6 +39,18 @@ class Provider(BaseHTTPRequestHandler):
             delta["tool_calls"][0]["id"] += str(last_user)
         else:
             delta, finish = {"content": "Fixture title"}, "stop"
+        return delta, finish
+
+    def do_POST(self):
+        assert self.path == "/v1/chat/completions"
+        assert self.headers.get("Authorization") == self.authorization
+        raw = self.rfile.read(int(self.headers["Content-Length"]))
+        body = json.loads(raw)
+        self.observe_request(raw, body)
+        update = self.next_chunk(body)
+        if update is None:
+            return
+        delta, finish = update
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -50,6 +61,9 @@ class Provider(BaseHTTPRequestHandler):
         self.wfile.write(b"data: [DONE]\n\n")
 
     def log_message(self, *_):
+        pass
+
+    def observe_request(self, raw, body):
         pass
 
 
