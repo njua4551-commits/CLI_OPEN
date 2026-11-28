@@ -91,6 +91,23 @@ def process_tree(root_pid):
     )
 
 
+def identify_process(pid):
+    try:
+        args = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        return "other"
+    if any(arg.endswith(b"/task_run.ts") for arg in args[:3]):
+        return "embedded_sdk"
+    for arg in args[:4]:
+        if arg.endswith(b"/implementacion/supervisor"):
+            return "supervisor"
+        if arg.endswith(b"/implementacion/gateway"):
+            return "gateway"
+        if arg in (b"/fixture/opencode", b"/fixture/bun"):
+            return "native_workload"
+    return "other"
+
+
 def measure(args, home):
     with tempfile.TemporaryFile() as log:
         start = time.monotonic()
@@ -100,6 +117,8 @@ def measure(args, home):
             samples = 0
             sampling_cpu = 0.0
             observed_cpu = {}
+            roles = {}
+            first_seen = {}
             try:
                 while True:
                     pid, status, usage = os.wait4(child.pid, os.WNOHANG)
@@ -108,13 +127,18 @@ def measure(args, home):
                         break
                     if time.monotonic() - start >= TIMEOUT:
                         raise TimeoutError("Synthetic workload exceeded its deadline")
+                    sample_started_wall = time.monotonic()
                     sample_started = time.process_time()
                     count, rss, cpu = process_tree(child.pid)
-                    sampling_cpu += time.process_time() - sample_started
                     samples += 1
+                    for identity in cpu.keys() - roles.keys():
+                        role = identify_process(identity[0])
+                        roles[identity] = role
+                        first_seen.setdefault(role, round(sample_started_wall - start, 3))
                     observed_cpu.update(cpu)
                     peak_count = max(peak_count, count)
                     peak_tree_rss = max(peak_tree_rss, rss)
+                    sampling_cpu += time.process_time() - sample_started
                     time.sleep(INTERVAL)
             finally:
                 if child.returncode is None:
@@ -128,6 +152,10 @@ def measure(args, home):
         ticks_per_second = os.sysconf("SC_CLK_TCK")
         sampled_user = sum(usage[0] for usage in observed_cpu.values()) / ticks_per_second
         sampled_system = sum(usage[1] for usage in observed_cpu.values()) / ticks_per_second
+        cpu_by_role = {}
+        for identity, cpu_ticks in observed_cpu.items():
+            role = roles[identity]
+            cpu_by_role[role] = cpu_by_role.get(role, 0) + sum(cpu_ticks)
         log.seek(0)
         output = log.read().decode(errors="replace")
         if child.returncode:
@@ -146,6 +174,9 @@ def measure(args, home):
             "sampled_tree_user_cpu_seconds": round(sampled_user, 3),
             "sampled_tree_system_cpu_seconds": round(sampled_system, 3),
             "sampled_cpu_percent_one_core": round(100 * (sampled_user + sampled_system) / wall, 1),
+            "sampled_cpu_seconds_by_role": {role: round(ticks / ticks_per_second, 3)
+                                             for role, ticks in sorted(cpu_by_role.items())},
+            "sampled_first_seen_seconds_by_role": first_seen,
             "wait4_peak_rss_kib": usage.ru_maxrss,
             "sampled_peak_processes": peak_count,
             "sampled_peak_tree_rss_bytes": peak_tree_rss,
