@@ -262,3 +262,7 @@ The composed fixture now verifies the native session, message and tool-call IDs 
 ### D07.14 · Reconcile the fixed synthetic effect
 
 Run `python3 -I -B tests/d0714-task.py` as an ordinary user with working host loopback and Bubblewrap. The OpenCode profile runs it automatically. The opt-in supervisor scope uses `run-read-task --synthetic-mcp allow|deny` with the existing local destination and private state arguments. Keep the same permission choice, recovery credential and paths when reopening. Inspect any unresolved operation on the trusted side. A staged or missing receipt keeps the SDK sweep closed, and the recovery run never dispatches a fresh synthetic effect. [Architecture](docs/DECISIONES.md#d0714--reconcile-a-supervisor-owned-synthetic-mcp-append)
+
+### F8.0 · Continue matched performance experiments
+
+The initial native-versus-supervised comparison covers one deterministic read. Extend the paired comparison to reviewed editing, validation, cancellation and recovery, with fresh state and sequential repeated runs. The F7.2 fixture now reports both tool-output size and total provider request size. Use the latter when evaluating the additional calls. [Measurements](docs/PRUEBAS.md#f80--initial-one-read-comparison-and-f72-request-cost)

@@ -296,3 +296,8 @@ Added `run-read-task` to the existing supervisor, combining the owned SQLite gat
 - Recorded native grants and durable effect receipts, and kept the native restart sweep gated on current permission and reconciliation.
 - Added a production-path regression using deterministic effect and process barriers, distinct calls with equivalent arguments, denied dispatch, recovery and retained accounting.
 - Updated the HTTP parsing deadline test to measure the socket closure, including a close concurrent with a client write.
+
+### F8.0 · Initial comparative measurements
+
+- Extended the process-tree harness with equivalent native and supervised one-read workloads.
+- Measured total request JSON bytes and estimates in the F7.2 synthetic search fixture alongside tool-output estimates.

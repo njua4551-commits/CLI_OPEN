@@ -6,6 +6,8 @@ Work started at `8aba46f3fdf312eff44a3e86ffae0c76a4bb94f6` on `fase-1`, matching
 
 Production read recovery and the fixed synthetic MCP receipt profile passed focused native tests. The supervisor retains the original ledger, reservations and deadline, checks native permission and verifies the committed receipt before opening the SDK sweep. Native direct editing remains **CONTAINED** in disposable workspaces. Native read, pagination, glob and grep interruption passed at their I/O boundaries. Remote inference remains separately blocked. The local evidence permits F8.0 measurement with synthetic workloads. [D07.14 evidence](docs/PRUEBAS.md#d0714--production-mcp-authorization-and-reconciliation)
 
+D07.14 implementation is recorded at `471fcf32078bbfb7d6a7326b644f52657cea49d3`. F8.0 has a preliminary one-read comparison and aggregate F7.2 request costs. Further matched workloads and startup attribution are pending, so F8.1–F8.3 have not entered implementation. [F8.0 measurements](docs/PRUEBAS.md#f80--initial-one-read-comparison-and-f72-request-cost)
+
 ## D07.13 preparation
 
 Work started at `9a1982b20a2cd7560456aab756c18a61738b47fe` on `fase-1`. Public `main` matched. GitHub reported no public `fase-1` branch. Preserved stash `943cc63e`.

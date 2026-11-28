@@ -22,7 +22,9 @@ FIXTURES = {
     "review": "tests/fase5-review.py",
     "recovery": "tests/fase6-d07-restart.py",
     "production-read": "tests/d0710-task.py",
+    "production-mcp": "tests/d0714-task.py",
 }
+READ_PROFILES = ("native-read", "supervised-read")
 
 
 def command(workload):
@@ -40,13 +42,18 @@ def command(workload):
     backend = shutil.which("bwrap", path="/usr/bin:/bin")
     if backend is None:
         raise SystemExit("Bubblewrap is required for the OpenCode workloads")
-    if workload != "search":
+    if workload == "supervised-read":
+        return [sys.executable, "-I", "-B", "tests/f8-read-profile.py", "supervised"]
+    if workload != "search" and workload != "native-read":
         return [sys.executable, "-I", "-B", FIXTURES[workload]]
     supervisor = runpy.run_path(str(ROOT / "implementacion/supervisor/__main__.py"))
+    program = ["/usr/bin/env", "HOME=/tmp", "/fixture/bun", "/tests/fase7-contexto-selectivo.ts", "/fixture/opencode"]
+    if workload == "native-read":
+        program = [sys.executable, "-I", "-B", "/tests/f8-read-profile.py", "native", "--cli", "/fixture/opencode"]
     return supervisor["bubblewrap_command"](backend, [
         (bun, "/fixture/bun"), (opencode, "/fixture/opencode"),
         (ROOT / "tests", "/tests"), (ROOT / "implementacion", "/implementacion"),
-    ], ["/usr/bin/env", "HOME=/tmp", "/fixture/bun", "/tests/fase7-contexto-selectivo.ts", "/fixture/opencode"])
+    ], program)
 
 
 def process_tree(root_pid):
@@ -125,6 +132,9 @@ def measure(args, home):
         tokens = [json.loads(line) for line in output.splitlines() if line.startswith('{"baselineToolBytes":')]
         restart = [json.loads(line)["restartTiming"] for line in output.splitlines()
                    if line.startswith('{"restartTiming":')]
+        production = [json.loads(line) for line in output.splitlines()
+                      if line.startswith(('{"production_read_restart_seconds":', '{"production_mcp_restart_seconds":'))]
+        comparison = [json.loads(line) for line in output.splitlines() if line.startswith('{"read_profile":')]
         return {
             "wall_seconds": round(wall, 3),
             "wait4_user_cpu_seconds": round(usage.ru_utime, 3),
@@ -139,6 +149,8 @@ def measure(args, home):
             "sampler_cpu_seconds": round(sampling_cpu, 6),
             "tool_output_estimates": tokens,
             "restart_timing": restart,
+            "production_restart_timing": production,
+            "read_comparison": comparison,
             "evidence": evidence,
         }
 
@@ -160,7 +172,7 @@ def summarize(results):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("workload", choices=(*FIXTURES, "search"))
+    parser.add_argument("workload", choices=(*FIXTURES, "search", *READ_PROFILES))
     parser.add_argument("--runs", type=int, choices=(1, 2, 3), default=2)
     options = parser.parse_args()
     if platform.system() != "Linux":

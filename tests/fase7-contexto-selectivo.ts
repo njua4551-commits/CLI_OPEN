@@ -21,8 +21,8 @@ const turns = [
 ] as const
 let mode: "selected" | "baseline" = "selected"
 const counts = {
-  selected: { requests: 0, toolCalls: 0 },
-  baseline: { requests: 0, toolCalls: 0 },
+  selected: { requests: 0, toolCalls: 0, requestJSONBytes: 0, requestJSONTokenEstimate: 0 },
+  baseline: { requests: 0, toolCalls: 0, requestJSONBytes: 0, requestJSONTokenEstimate: 0 },
 }
 let measured = 0
 let baseline = 0
@@ -53,8 +53,11 @@ const server = Bun.serve({
   hostname: "127.0.0.1", port: 0,
   async fetch(request) {
     assert.equal(new URL(request.url).pathname, "/v1/chat/completions")
-    const body = await request.json()
+    const raw = await request.text()
+    const body = JSON.parse(raw)
     counts[mode].requests++
+    counts[mode].requestJSONBytes += Buffer.byteLength(raw)
+    counts[mode].requestJSONTokenEstimate += Math.round(raw.length / 4)
     const results = body.messages.filter((message: { role: string }) => message.role === "tool")
     if (!results.length && !body.tools?.length) return sse({ content: "Fixture title" }, "stop")
     const contents = results.map((message: { content: unknown }) =>

@@ -530,4 +530,29 @@ The production fixture stops the native host after the isolated service stages a
 
 Focused native I/O tests passed at the successful `pread64` boundary for read and pagination, `readdir64` for glob, and `mmap64` for ripgrep. Local Portable passed with 23 unit tests including one environment-dependent skip. Linux passed after the HTTP deadline fixture was corrected to recognize closure concurrent with a client write.
 
+The integrated OpenCode suite observed 8.276 s for supervised read recovery and 7.244 s for the synthetic MCP recovery. The duplicate native call-ID fixture accepts a native rejection of malformed duplication and verifies that the repeated ID never creates a second effect. This differs from the identical-arguments case, where two distinct native invocations each commit.
+
 GitHub Actions verified the public starting SHA in Portable, Linux and OpenCode, including complete change range, checksummed provisioning, pinned SDK setup and the OpenCode integration profile. The D07.14 change has no hosted result yet. [GitHub Actions](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46117271051)
+
+### F8.0 · Initial one-read comparison and F7.2 request cost
+
+At local D07.14 implementation `471fcf32078bbfb7d6a7326b644f52657cea49d3`, run `python3 -I -B tests/f8-measure.py native-read --runs 2` and repeat with `supervised-read`. Both use the same input, prompt, read scope and synthetic provider. The native CLI and provider share one private Bubblewrap loopback. The supervised SDK keeps the provider and authenticated gateway on host loopback and the read worker in its own Bubblewrap namespaces. Effects of launcher and isolation placement are included in the observations. The results do not isolate supervisor-only time. Preliminary samples shared the host with qualification tests.
+
+| Metric | Pinned native CLI | CLI_OPEN supervisor |
+|---|---:|---:|
+| Median time to first provider request | 2.683 s | 4.647 s |
+| Median task completion | 3.075 s | 5.105 s |
+| Median sampled process-tree CPU time | 3.870 s | 6.245 s |
+| Median sampled CPU utilization, one core = 100% | 105.2% | 109.5% |
+| Median sampled peak tree RSS | 452.2 MiB | 410.1 MiB |
+| Maximum sampled process-tree count | 5 | 7 |
+| Tool calls / provider requests in each run | 1 / 3 | 1 / 3 |
+| Total provider JSON bytes per turn | 8,664 | 8,870 |
+| Total provider JSON token estimate | 2,167 | 2,218 |
+| Tool-output token estimate | 14 | 14 |
+
+RSS sums can count shared pages more than once. The 100 ms sampler can miss short-lived children. The request estimate covers serialized HTTP JSON, including protocol metadata. The synthetic provider supplies no actual token usage and has no inference charges.
+
+Two `search` runs reproduced the same F7.2 outcome. The selective path reduced the tool-output estimate from 3,301 to 181 tokens. It increased requests from 4 to 8 and calls from 2 to 6. Total provider JSON grew from 40,759 to 50,108 bytes, and the JSON token estimate grew from 10,190 to 12,528. The fixture exercises ambiguity, missing paths and denial as well as successful reads. This result supports evaluating each workload before making the selective preset a default.
+
+The full F8.0 benchmark still requires matching search, editing, validation, cancellation and recovery workloads, controlled warm and cold trials, and attribution of startup time before choosing an optimization. F8.1 admission and F8.2/F8.3 remain downstream of this gate.
