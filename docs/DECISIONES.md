@@ -1,5 +1,9 @@
 # Technical decisions
 
+## CachyOS x86_64 · Responses and ChatGPT release validation
+
+Keep the loopback Responses tool path and the account-backed text path under their existing admission rules. The ChatGPT lifetime budget rejected a third chat turn before transport. A separately authorized development request validated a candidate with the operator-selected test in the isolated workspace. [Evidence](PRUEBAS.md#cachyos-responses-and-chatgpt-release-validation)
+
 ## Native capability reuse after the Responses declaration update
 
 - Supervised OAuth tools — `PARCIAL`. The loopback gateway admits bounded function declarations and OpenCode owns tool permissions. A supported credential-preserving OAuth transport for supervised sessions still needs qualification.

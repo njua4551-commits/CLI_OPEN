@@ -1,5 +1,9 @@
 # Continue CLI_OPEN
 
+## CachyOS x86_64 · Responses and ChatGPT release validation
+
+The requested three real dispatches are complete. Use the recorded offline commands and fixture to reproduce the checks. Verify the evidence checkpoint on `chatgpt/dev` before fast-forwarding `main`, then confirm the two remote refs and the `main` workflow. Any further real inference requires separate authorization. [Evidence](docs/PRUEBAS.md#cachyos-responses-and-chatgpt-release-validation)
+
 ## Account-backed qualification follow-up
 
 The authorized five requests have been consumed. Reuse the connected private profile. The development fixture must use `python3 -B -m unittest test_example` from the isolated candidate's current working directory. The existing proposal passed that validation offline. The operator accepted the identical-tree replay as functional evidence. Green CI on the evidence commit is the remaining integration gate.

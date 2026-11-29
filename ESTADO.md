@@ -1,5 +1,9 @@
 # Project state
 
+## CachyOS x86_64 · Responses and ChatGPT release validation
+
+Runtime `2531efe75c1d261dbc0d41add7eb60a1b67575ca` passed the four focused local checks and the three hosted profiles. Three live ChatGPT requests passed using the existing Brave OAuth profile: 454 input tokens and 100 output tokens. Local Responses remained loopback-only and supervised development passed isolated validation. The evidence commit requires green CI on both branches. No native OAuth tools were enabled. [Evidence](docs/PRUEBAS.md#cachyos-responses-and-chatgpt-release-validation)
+
 ## CachyOS x86_64 · Account-backed ChatGPT validation
 
 At runtime `c691c81177ba81fae90bfa25fe78742d1be90421`, Brave OAuth and the first four Fast requests passed. The fifth produced a correct proposal, but the supplied test command failed to import the test module. The exact proposal passed isolated validation with the corrected command and zero additional inference. Five dispatches, 722 input tokens and 135 output tokens were observed. The operator accepted the isolated pass on the identical candidate tree as functional evidence. Integration requires green CI on the evidence commit. [Evidence](docs/PRUEBAS.md#cachyos-account-backed-chatgpt-validation)

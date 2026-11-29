@@ -1,5 +1,9 @@
 # Cambios
 
+## CachyOS x86_64 · Responses and ChatGPT release validation
+
+Recorded the CachyOS qualification of the existing local Responses and ChatGPT paths. This checkpoint contains evidence and reproducibility notes. [Evidence](PRUEBAS.md#cachyos-responses-and-chatgpt-release-validation)
+
 ## Account-backed ChatGPT qualification
 
 Recorded five real dispatches and corrected the synthetic development test invocation for the offline replay. No runtime code changed. [Evidence](PRUEBAS.md#cachyos-account-backed-chatgpt-validation)

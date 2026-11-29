@@ -1,5 +1,32 @@
 # Pruebas y evidencia
 
+## CachyOS Responses and ChatGPT release validation
+
+Runtime `2531efe75c1d261dbc0d41add7eb60a1b67575ca` on CachyOS x86_64. Portable, Linux and OpenCode passed on that exact SHA. The OpenCode profile includes the default Chat Completions task fixture and its cancellation and cleanup checks. [Hosted run](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46324604114)
+
+| Local command | Result |
+|---|---|
+| `python3 -I -B -m unittest discover -s tests -p "test_responses.py"` | PASS, 6 tests |
+| `python3 -I -B tests/cachyos-responses-project.py` | PASS, native Responses with three fixture requests and 39 input / 21 output tokens persisted |
+| `python3 -I -B -m unittest discover -s tests -p "test_chatgpt*.py"` | PASS, 32 tests |
+| `node --test tests/chatgpt-text-transport.test.mjs` | PASS, 1 file |
+
+The Responses fixture exercised the native read tool with an authorized file and a denied file, correlated tool results, checked the SQLite operation ledger, preserved both source files, and rejected remote Responses before creating state. The outer development sandbox initially denied loopback socket creation and SDK initialization. Running the affected checks with approved host access passed. CLI_OPEN retained its own isolation.
+
+The pinned catalog listed `gpt-5.6-luna-fast`. The existing private Brave OAuth profile was reused across processes. Provider-reported usage follows.
+
+| Live invocation | Result | Input | Output |
+|---|---|---:|---:|
+| New two-request chat, asking it to remember `VERDE-7391` | PASS, `entendido` | 124 | 6 |
+| Resume in a fresh process, asking for the identifier | PASS, recalled `VERDE-7391` | 145 | 16 |
+| One-attempt supervised development | PASS, one isolated unit test | 185 | 78 |
+| Total | 3 dispatches | 454 | 100 |
+
+Between chat invocations, `chatgpt-chat-status` showed one saved pair and one remaining reservation. After the second it showed two saved pairs, zero reservations and no pending request. A third chat invocation exited locally with `Conversation request budget exhausted.` Status calls and the rejection consumed no inference.
+
+For development, start a clean disposable Git repository with `example.py` defining `double(value)` as `return value + 2`, and a tracked `test_example.py` importing `double` and asserting `double(5) == 10`, `double(-3) == -6` and `double(0) == 0`. The baseline test failed as expected. With the CLI's existing OAuth and usage approval flags, select only `--include example.py`, use `--attempts 1` and ask for the minimal fix to that function. Run `python3 -B -m unittest test_example` as the validator command from its isolated working directory (`/tmp/work`). The proposal changed the expression to `value * 2`. Validation passed on candidate tree `af097ab51be1a6a33599c3c40b2a20ad668f0d1f` with `published: false`. The original ref, staged blob IDs and clean working tree were verified afterward. No matching fixture processes remained.
+
+
 ## CachyOS account-backed ChatGPT validation
 
 Runtime `c691c81177ba81fae90bfa25fe78742d1be90421`. The operator completed official OAuth consent in Brave. The pinned catalog exposed `gpt-5.6-luna-fast` mapped to `gpt-5.6-luna`. Each live row below used one request.
