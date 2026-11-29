@@ -4,6 +4,14 @@
 
 The persisted OAuth profile passed one review-only proposal on CachyOS. Use the recorded results as the gate for this transport revision. Credential renewal and supervised OAuth tool sessions remain separate qualification items. [Evidence](docs/PRUEBAS.md#chatgpt-fast-live-validation)
 
+## OAuth tool transport boundary audit
+
+The `938ebfa` text qualification is not a tool-session qualification. The text owner uses `experimental.generate.text`, denies all native permissions, and requires one approved user message and one dispatch. Its transport rejects tool definitions, tool results and function-call output. Regression coverage explicitly rejects orphan function/custom-tool argument events, even alongside valid text.
+
+The separate supervised loopback path uses `implementacion/gateway/responses.py`. It supports function call and result items, but its relay still requires the literal SSE media type and exact requested model identity. The text-path fix does not change that relay. Treat these as potential compatibility issues, not observed OAuth tool failures; do not relax its validation speculatively.
+
+Before a supervised OAuth tool implementation, establish the officially supported SDK interface, and qualify synthetic fixtures for a permitted read, a denied read, matching call/result identifiers, a final grounded answer, stream labeling/model identity, cancellation, resource and request budgets, and rejection of unsupported calls. Keep credentials with the native provider and keep the text profile separate. No new account-backed requests were made in this audit. The added regressions require execution on checkout; no new test pass is claimed.
+
 ## Bounded development candidate
 
 Qualify the candidate on CachyOS using Portable, Linux and OpenCode. Review the exact tree snapshot and independent stage processes. The synthetic project integration fixture now validates a candidate before creating any ref and compares its tree to the eventual reviewed commit. Use the existing private profile and initiate OAuth in Brave on the same host; the operator completes consent. Inspect the catalog and obtain real usage authorization before a small synthetic `chatgpt-develop` run. Start with one attempt, then separately authorize a two-attempt correction fixture if needed. Do not perform CLI_OPEN self-development yet and do not implement the reserved `find-skills` mission. Document native OAuth session/tool transport, Code Mode, MCP, skills, and persistent chat as remaining gates if not qualified.

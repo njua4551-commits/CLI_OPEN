@@ -189,3 +189,37 @@ test("stream is judged by its body, and the media type is recorded for diagnosti
   assert.equal(bad.state.completed, false)
   assert.equal(bad.state.phase, "stream-validation")
 })
+
+
+test("text profile rejects tool schemas and follow-up tool results before dispatch", async () => {
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () => assert.fail("unexpected dispatch"))
+  for (const payload of [
+    { ...body, tools: [{ type: "function", name: "read" }] },
+    { ...body, tool_choice: "required" },
+    { ...body, input: [...body.input, { type: "function_call_output", call_id: "fixture", output: "synthetic" }] },
+  ]) {
+    await assert.rejects(gate.fetch(request(payload)))
+    assert.equal(gate.state.requests, 0)
+  }
+})
+
+test("text profile rejects tool output even if a text answer is present", async () => {
+  const created = event({ type: "response.created", response: { id: "r1", model } })
+  const tail = stream.slice(created.length)
+  for (const [extra, code] of [
+    [{ type: "response.function_call_arguments.delta", delta: "{}" }, "unsupported-tool-event"],
+    [{ type: "response.function_call_arguments.done", arguments: "{}" }, "unsupported-tool-event"],
+    [{ type: "response.custom_tool_call_input.delta", delta: "fixture" }, "unsupported-tool-event"],
+    [{ type: "response.output_item.added", item: { type: "function_call", name: "read" } }, "unsupported-output-item"],
+    [{ type: "response.output_item.done", item: { type: "function_call", name: "read" } }, "unsupported-output-item"],
+  ]) {
+    const gate = oneShot(model, prompt, Date.now() + 5000, async () =>
+      new Response(created + event(extra) + tail))
+    await assert.rejects(gate.fetch(request()), { message: code })
+    assert.equal(gate.state.requests, 1)
+    assert.equal(gate.state.completed, false)
+    assert.equal(gate.state.answer, null)
+  }
+  const terminal = stream.replace('"status":"completed"', '"status":"completed","output":[{"type":"function_call"}]')
+  assert.throws(() => validateStream(terminal, model), { message: "unsupported-completed-output" })
+})

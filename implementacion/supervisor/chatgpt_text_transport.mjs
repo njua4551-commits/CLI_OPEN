@@ -57,6 +57,12 @@ export function validateStream(raw, model) {
     if (event.type === "error") rejectStream("provider-error-event")
     if (event.type === "response.failed") rejectStream("response-failed")
     if (event.type === "response.incomplete") rejectStream("response-incomplete")
+    // Tool argument events are not legal in this text-only profile, even
+    // when a malformed stream omits the corresponding output-item event.
+    if (event.type.startsWith("response.function_call_arguments.") ||
+        event.type.startsWith("response.custom_tool_call_input.")) {
+      rejectStream("unsupported-tool-event")
+    }
     if (event.type === "response.created") {
       if (id) rejectStream("duplicate-created")
       if (typeof event.response?.id !== "string" || !event.response.id) rejectStream("missing-response-id")
