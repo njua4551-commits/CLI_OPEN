@@ -1,5 +1,10 @@
 # Project state
 
+## Bounded development integration candidate
+
+Base: `8ebae0de64033f4a1926882ad8502cb8b1dfa1f0`. The existing proposal and Git publication boundary now has a pre-publication candidate validation route. The candidate and publication share Git tree construction; validation reads exact regular tracked blobs with the existing byte/file/deadline bounds. The new ChatGPT text development coordinator supports one to three explicitly approved inference rounds, fixed operator-selected tests, authorized new paths and bounded feedback. Inference and validation run in independent subprocesses to avoid reapplying inherited hard rlimits in a long-lived coordinator. The original checkout and index remain unchanged; no refs are created by candidate validation. The account-backed gate remains pending. The candidate is not native general tool calling or interactive chat. `find-skills` implementation remains reserved for the self-development mission. New tests are registered through Portable discovery and the existing project integration fixture. Execution on CachyOS and CI remains pending; no real quota was consumed during authoring.
+
+
 ## CachyOS x86_64 · Embedded ChatGPT OAuth
 
 Integrated `chatgpt/dev` at `23308e4ddb033fdd06c52c2f54dedd6798092797` by fast-forward from `b0494eb39092b73b99a5f62547f1e241c433ce8d`. Runtime checkpoint `a9e556e746fcb88c2022f91da80b6537bfbacf2a` fixes a native plugin startup race, isolates SDK configuration, reuses a connected profile, and improves safe diagnostics and cancellation. The pinned SDK dependencies, local binaries and configuration, and stash `943cc63e2394633be6f67d62a941d1029f18103b` were preserved.

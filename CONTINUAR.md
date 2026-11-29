@@ -1,5 +1,10 @@
 # Continue CLI_OPEN
 
+## Bounded development candidate
+
+Qualify the candidate on CachyOS using Portable, Linux and OpenCode. Review the exact tree snapshot and independent stage processes. The synthetic project integration fixture now validates a candidate before creating any ref and compares its tree to the eventual reviewed commit. Use the existing private profile and initiate OAuth in Brave on the same host; the operator completes consent. Inspect the catalog and obtain real usage authorization before a small synthetic `chatgpt-develop` run. Start with one attempt, then separately authorize a two-attempt correction fixture if needed. Do not perform CLI_OPEN self-development yet and do not implement the reserved `find-skills` mission. Document native OAuth session/tool transport, Code Mode, MCP, skills, and persistent chat as remaining gates if not qualified.
+
+
 ## Native ChatGPT qualification
 
 Use `chatgpt-check`, `chatgpt-login`, and `chatgpt-models` with the same private profile. Complete browser consent on the CachyOS host, then verify the catalog in a separate invocation. Obtain explicit approval for real plan usage and use a small synthetic Git project for the replacement proposal. Record the model slug, observed dispatches, provider usage when reported, local review outcome, and profile reuse. Credential renewal requires separate evidence from an actual expiry boundary. Keep the CLI_OPEN self-development exercise deferred until the next iteration. [Commands](README.md#experimental-chatgpt-text-proposal)

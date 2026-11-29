@@ -1,5 +1,10 @@
 # Pruebas y evidencia
 
+## Bounded development candidate — pending execution
+
+The new Portable discovery cases cover candidate Git tree construction without refs/index changes, exact snapshot behavior with export-ignore, bounded feedback, dirty-source rejection, duplicate scope rejection and modeled correction sequencing. The existing CachyOS project fixture additionally validates the candidate before publication and checks equality with the eventual reviewed commit tree. These are authored tests, not observed passes. Run the three existing profiles and verify the native OAuth account separately. The authoring environment could not clone GitHub because DNS was unavailable; no provider requests or self-development exercise were performed.
+
+
 ## Embedded ChatGPT qualification on CachyOS
 
 Runtime checkpoint `a9e556e746fcb88c2022f91da80b6537bfbacf2a` fast-forwards from candidate `23308e4ddb033fdd06c52c2f54dedd6798092797`. The candidate's embedded integration lookup reproduced an `IntegrationNotFoundError` before plugin activation. The same command reported SDK readiness and the native OAuth method after adding the catalog readiness barrier.

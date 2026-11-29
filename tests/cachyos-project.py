@@ -89,12 +89,26 @@ def main():
             report = json.loads(result.stdout)
             assert report["reads"] == 2 and len(report["changes"]) == 2
             assert (project / "overview.txt").read_text() == "Overview.\n"
+            candidate = subprocess.run(
+                [launch, "validate-proposal", "--approve", report["approval"], str(project), "--",
+                 "python3", "-I", "-c",
+                 "from pathlib import Path; assert Path('overview.txt').read_text() == 'Updated overview.\\n'; "
+                 "Path('generated.txt').write_text('isolated')"],
+                input=json.dumps(report["proposal"]), capture_output=True, text=True, timeout=100,
+            )
+            assert candidate.returncode == 0, candidate.stderr
+            candidate_report = json.loads(candidate.stdout)
+            assert candidate_report["exit_code"] == 0 and not candidate_report["published"]
+            assert not (project / "generated.txt").exists()
+            assert subprocess.check_output([*git, "for-each-ref", "refs/heads/cli-open/"]) == b""
+            assert subprocess.check_output([*git, "status", "--porcelain"]) == b""
             applied = subprocess.run(
                 [launch, "apply-workspace", str(project), "--approve", report["approval"]],
                 input=json.dumps(report["proposal"]), capture_output=True, text=True, timeout=45,
             )
             assert applied.returncode == 0, applied.stderr
             commit = json.loads(applied.stdout)["commit"]
+            assert subprocess.check_output([*git, "rev-parse", commit + "^{tree}"]).decode().strip() == candidate_report["tree"]
             assert subprocess.check_output([*git, "show", f"{commit}:overview.txt"]) == b"Updated overview.\n"
             assert subprocess.check_output([*git, "show", f"{commit}:nested/allowed.txt"]) == b"Updated marker.\n"
             assert (project / "nested/allowed.txt").read_text() == MARKER + "\n"

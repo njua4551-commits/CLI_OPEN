@@ -112,3 +112,28 @@ Open the official authorization URL in a browser on the same CachyOS machine. Ke
 `chatgpt-check` verifies SDK startup and method registration. `chatgpt-models` shows the pinned catalog after sign-in. Live model eligibility is determined at dispatch. Use an ID that matches its upstream slug. A proposal can fail local size or review checks after consuming quota. Inspect the diff before using the existing explicit approval and validation commands. The text bridge creates a fresh generation for each request and reuses the OAuth profile. Persistent supervised OAuth tool sessions remain pending.
 
 Reference: https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations
+
+## Bounded reviewed development candidate
+
+The new `validate-proposal` command takes the same approved proposal JSON as `apply-workspace`, constructs its prospective Git tree with a temporary index, and runs an operator-selected command inside the existing Bubblewrap boundary. It writes candidate Git objects but creates no ref and changes neither the checkout nor its index. Validation reads tracked blobs directly; export-ignore and export-subst do not change the tested bytes. Symlinks, submodules, oversized trees and unsupported snapshots are rejected.
+
+`chatgpt-develop` combines the native ChatGPT text proposal bridge with review, isolated testing and opt-in correction. It is not native interactive chat, a general tool loop, or a replacement for the supervised OAuth transport. It requires an explicitly selected project snapshot, model, test command and disclosure approval. One request is the default; up to three attempts require separate approval for bounded test-feedback disclosure. An uncertain inference, rejected review, stale base, duplicate proposal or failed validation environment stops the loop. There is no automatic application or push.
+
+```sh
+# Run from the stable runtime checkout, against a separate synthetic Git repo.
+profile="$HOME/.cli-open-chatgpt"
+bin/cli-open chatgpt-check --profile "$profile"
+bin/cli-open chatgpt-login --profile "$profile"
+bin/cli-open chatgpt-models --profile "$profile"
+
+bin/cli-open chatgpt-develop --profile "$profile" --model MODEL_SLUG \
+  --include example.py --create test_example.py \
+  --prompt 'Correct the selected function and add a focused test.' \
+  --approve-chatgpt --accept-plan-output \
+  --attempts 2 --approve-test-feedback --seconds 600 --test-seconds 90 \
+  /absolute/synthetic/project -- python3 -m unittest test_example
+```
+
+Open the official local OAuth URL in Brave on the same CachyOS machine and confirm consent personally. Do not copy profile databases or credentials into the target repository. Start with a one-attempt synthetic test. Selected existing sources must be clean tracked UTF-8 files and total at most 4096 bytes; a new path must be explicitly authorized and absent in an existing directory. The combined selection is limited to eight paths. JSON proposal limits and the upstream absence of a hard token cap remain unchanged. The test command is chosen by the operator, never the model. Tests run with network and host mounts restricted by the existing sandbox; dependencies are not installed automatically. Test feedback may contain sensitive information, so do not authorize its transmission for private data; heuristic credential screening is not a guarantee. Git approval is still a separate human action.
+
+The self-development mission (native `find-skills` integration) is deliberately not implemented here. Native Code Mode, general MCP/skills invocation, persistent native chat and supervised OAuth tool sessions retain their separate qualification gates.

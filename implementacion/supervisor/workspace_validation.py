@@ -22,9 +22,12 @@ import sys
 host_net, host_pid, *command = sys.argv[1:]
 if os.readlink("/proc/self/ns/net") == host_net or os.readlink("/proc/self/ns/pid") == host_pid:
     raise SystemExit(125)
-shutil.copytree("/snapshot", "/tmp/work")
-os.chdir("/tmp/work")
-os.execvpe(command[0], command, {"PATH": "/usr/bin:/bin", "HOME": "/tmp"})
+try:
+    shutil.copytree("/snapshot", "/tmp/work")
+    os.chdir("/tmp/work")
+    os.execvpe(command[0], command, {"PATH": "/usr/bin:/bin", "HOME": "/tmp"})
+except OSError:
+    raise SystemExit(125)
 """
 
 

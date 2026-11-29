@@ -114,6 +114,7 @@ def develop(options, sandbox, *, infer=None, review=None, validate=None):
     infer = infer_stage if infer is None else infer
     review = proposal["review_answer"] if review is None else review
     validate = validation_stage if validate is None else validate
+    deadline = time.monotonic() + options.seconds
     target = proposal["prepare"](root, root, project_scope=True)
     create = getattr(options, "create", [])
     if len(options.include) + len(create) > 8 or set(create) & set(options.include):
@@ -132,7 +133,6 @@ def develop(options, sandbox, *, infer=None, review=None, validate=None):
             raise ValueError("development Git base changed")
         workspace["verify_sources"](root, sources)
         git["check_base"](root, target[2], base_checks)
-    deadline = time.monotonic() + options.seconds
     attempts = []
     seen = set()
     feedback = None
@@ -153,7 +153,9 @@ def develop(options, sandbox, *, infer=None, review=None, validate=None):
         verify()
         report = review(result["answer"], target, binding, sandbox, read_paths=list(files),
                         **({"create_paths": create} if create else {}))
-        identity = hashlib.sha256(json.dumps(report["proposal"], sort_keys=True).encode("ascii")).hexdigest()
+        identity = hashlib.sha256(json.dumps(
+            sorted(report["proposal"]["edits"], key=lambda edit: edit["path"]),
+            sort_keys=True).encode("ascii")).hexdigest()
         if identity in seen:
             raise ValueError("model repeated a failed proposal; no automatic retry")
         seen.add(identity)

@@ -110,6 +110,14 @@ class DevelopmentTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises((ValueError, OSError)):
                 capture(self.root, [path], self.workspace)
 
+    def test_new_file_proposal_without_authorization_fails(self):
+        proposal = runpy.run_path(str(HERE / "task_proposal.py"))
+        target = proposal["prepare"](self.root, self.root, project_scope=True)
+        binding = {"new_test.py": [None, None]}
+        answer = json.dumps({"edits": [{"operation": "create", "path": "new_test.py", "text": "pass\n"}]})
+        with self.assertRaisesRegex(ValueError, "selected files"):
+            proposal["review_answer"](answer, target, binding, None, read_paths=[])
+
     def test_sensitive_feedback_and_large_feedback_rejected(self):
         report = {"proposal": {"edits": []}}
         with self.assertRaises(ValueError):

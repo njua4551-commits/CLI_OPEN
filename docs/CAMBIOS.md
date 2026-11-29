@@ -1,5 +1,15 @@
 # Cambios
 
+## Bounded development candidate
+
+- Reuse temporary Git tree construction to test a proposal without a ref.
+- Snapshot exact tracked bytes and preserve the existing isolated validation boundary.
+- Add one-to-three-round ChatGPT text proposal/test/correction with explicit feedback authorization.
+- Admit each resource-limited stage in a fresh managed process.
+- Allow creation of specifically authorized absent paths.
+- Add portable regression cases and a synthetic candidate-tree/publication equivalence check.
+
+
 ## Embedded ChatGPT OAuth stabilization
 
 - Wait for native plugin activation before inspecting the OAuth integration.

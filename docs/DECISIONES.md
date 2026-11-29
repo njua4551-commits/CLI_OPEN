@@ -1,5 +1,10 @@
 # Technical decisions
 
+## Pre-publication validation and bounded correction
+
+The prospective tree is assembled with the same temporary-index function used by reviewed publication. It has no ref until explicit approval. Validation snapshots exact regular tracked blobs instead of Git archive export transformations. The existing bounded Bubblewrap runner is reused. The text development coordinator is **PARTIAL**: it orchestrates reviewed proposals and fixed operator-approved tests, not native autonomous tools. Explicitly approved absent paths may be created in addition to selected tracked sources. Each inference or test admission runs in a fresh managed child because the existing governor sets inherited hard limits. The model cannot choose commands or grant itself additional source access. A second model request requires explicit feedback disclosure authorization and a definite test failure. Transport failures and stale sources stop. The model receives bounded test output as untrusted data. Native OAuth tool admission and persistent session integration remain **BLOCKED** on their existing security gate; Code Mode and general MCP/skill activation remain **IMPROVE**. The native find-skills mission is **DEFERRED** to CLI_OPEN itself.
+
+
 ## Local profiles and skill catalog
 
 A local profile is an operator-selected input to the existing task owner. It supplies a model ID and loopback port. The schema has no credential, URL or permission fields. Catalog search reuses Vercel's public search endpoint with a fixed HTTPS destination and bounded response and time. Discovery and native skill activation have separate boundaries. [Vercel finder source](https://github.com/vercel-labs/skills/blob/main/src/find.ts)
