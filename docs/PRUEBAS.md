@@ -809,3 +809,5 @@ Fix missing subprocess import; add a real child-process negative smoke test, ser
 ## Bounded text continuity candidate
 
 Offline tests in `tests/test_chatgpt_chat.py` cover explicit approval, selected source disclosure, private state permissions, restart, immutable lifetime budget, history approval, model/profile binding, an uncertain request, symlink rejection, bounded history, invalid provider reply and exclusive ownership. These tests use synthetic inference and are registered by Portable unittest discovery. Execution is pending; no new PASS, native session, tool use or real provider result is claimed.
+
+The follow-up adds status-only counter inspection, uncertain-state reporting, rejection of reinitialization, and pre-dispatch source disclosure limits. The history boundary fixture uses a pair whose combined serialized size with the newer pair exceeds 8192 bytes. These additions also require execution; the CI workflow now covers pushes to `chatgpt/dev` without real account-backed inference.

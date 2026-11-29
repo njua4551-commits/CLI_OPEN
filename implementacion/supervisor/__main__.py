@@ -238,6 +238,11 @@ def main(argv=None):
     chat.add_argument("--new-session", action="store_true")
     chat.add_argument("--max-requests", type=int, help="Required on creation; immutable lifetime request budget")
     chat.add_argument("--approve-history", action="store_true", help="Approve resending bounded previous turns")
+    chat_status = commands.add_parser("chatgpt-chat-status", help="Inspect private conversation counters without inference")
+    chat_status.add_argument("--profile", type=Path, required=True)
+    chat_status.add_argument("--model", required=True)
+    chat_status.add_argument("--state", type=Path, required=True)
+    chat_status.set_defaults(new_session=False, max_requests=None)
     commands.add_parser("diag", help="Start the read-only MCP broker over stdio")
     commands.add_parser("qualify-linux", help="Qualify isolation with a fixed synthetic session")
     review = commands.add_parser("review-workspace", help="Review a disposable copy with explicit changes")
@@ -361,10 +366,11 @@ def main(argv=None):
             print("ChatGPT native text operation rejected or failed; no automatic retry.", file=sys.stderr)
             return 1
         print(json.dumps(result))
-    elif options.command in ("chatgpt-ask", "chatgpt-chat"):
+    elif options.command in ("chatgpt-ask", "chatgpt-chat", "chatgpt-chat-status"):
         module = runpy.run_path(str(Path(__file__).with_name("chatgpt_chat.py")))
         try:
-            result = module["chat"](options) if options.command == "chatgpt-chat" else module["ask"](options)
+            operation = {"chatgpt-ask": "ask", "chatgpt-chat": "chat", "chatgpt-chat-status": "status"}[options.command]
+            result = module[operation](options)
         except module["ChatDiagnostic"] as error:
             print(error, file=sys.stderr)
             return 1

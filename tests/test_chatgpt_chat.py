@@ -112,7 +112,7 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
 
     def test_history_keeps_complete_recent_pairs_under_serialized_budget(self):
-        history = [{"user": "old", "assistant": "x" * 8100},
+        history = [{"user": "old", "assistant": "x" * 8150},
                    {"user": "latest", "assistant": "blue"}]
         prompt, included = self.module["prompt_for"]("current?", history)
         self.assertEqual(included, 1)
@@ -130,4 +130,42 @@ class ChatTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "active owner"):
                 with self.module["locked_state"](self.resume()):
                     self.fail("second owner admitted")
+        self.assertEqual(self.calls, [])
+
+    def test_status_is_read_only_and_does_not_disclose_transcript(self):
+        self.module["chat"](self.opts(), self.infer)
+        path = self.opts().state / "conversation.json"
+        before = path.read_bytes()
+        result = self.module["status"](self.resume(approve_chatgpt=False, approve_history=False))
+        self.assertTrue(result["can_continue"])
+        self.assertEqual(result["remaining_reservations"], 1)
+        self.assertEqual(result["inference_requests"], 0)
+        self.assertNotIn("blue", json.dumps(result))
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_status_reports_uncertain_without_reopening_budget(self):
+        def interrupted(*_):
+            raise OSError("synthetic interruption")
+        with self.assertRaises(OSError):
+            self.module["chat"](self.opts(), interrupted)
+        result = self.module["status"](self.resume())
+        self.assertTrue(result["pending"])
+        self.assertFalse(result["can_continue"])
+        self.assertEqual(result["reserved_requests"], 1)
+        self.assertEqual(result["inference_requests"], 0)
+
+    def test_existing_state_cannot_be_reinitialized(self):
+        self.module["chat"](self.opts(), self.infer)
+        with self.assertRaises(FileExistsError):
+            self.module["chat"](self.opts(max_requests=12), self.infer)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_source_secret_and_oversized_snapshot_rejected_before_dispatch(self):
+        source = self.root / "project"
+        source.mkdir()
+        for name, data in (("large.py", "x" * 4097), ("private.py", "-----BEGIN PRIVATE KEY-----")):
+            (source / name).write_text(data)
+            with self.assertRaises(ValueError):
+                self.module["ask"](self.opts(source=source, include=[name]), self.infer)
         self.assertEqual(self.calls, [])

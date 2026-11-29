@@ -125,7 +125,8 @@ def ask(options, infer=None):
 
 def validate_state(data, options):
     fields = {"version", "profile_binding", "model", "limit", "reserved", "pending", "history"}
-    if not isinstance(data, dict) or set(data) != fields or data["version"] != 1:
+    if (not isinstance(data, dict) or set(data) != fields
+            or type(data["version"]) is not int or data["version"] != 1):
         raise ValueError("invalid conversation state")
     if data["profile_binding"] != binding(options) or data["model"] != options.model:
         raise ChatDiagnostic("Conversation is bound to a different model or private profile.")
@@ -211,6 +212,20 @@ def save_state(fd, data):
             os.unlink(name, dir_fd=fd)
         except FileNotFoundError:
             pass
+
+
+def status(options):
+    """Inspect only counters and readiness, never conversation contents."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", options.model):
+        raise ValueError("invalid chat model")
+    with locked_state(options) as fd:
+        data = validate_state(load_state(fd), options)
+        return {"mode": "local-text-continuity", "native_session": False,
+                "native_tools": False, "pending": data["pending"],
+                "reserved_requests": data["reserved"], "request_limit": data["limit"],
+                "remaining_reservations": data["limit"] - data["reserved"],
+                "can_continue": not data["pending"] and data["reserved"] < data["limit"],
+                "history_pairs_saved": len(data["history"]), "inference_requests": 0}
 
 
 def chat(options, infer=None):

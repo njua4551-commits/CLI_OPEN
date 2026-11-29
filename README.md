@@ -109,9 +109,34 @@ bin/cli-open chatgpt-propose /absolute/isolated/project --profile "$profile" \
 
 Open the official authorization URL in a browser on the same CachyOS machine. Keep the URL private. Use the same profile across invocations, outside the runtime checkout and any reviewed repository. OpenCode stores authorization in that profile and handles renewal when a generation needs it. An existing connection skips browser consent. If the provider rejects a revoked connection, use a fresh private profile for new consent. Press Ctrl-C to cancel.
 
-`chatgpt-check` verifies SDK startup and method registration. `chatgpt-models` shows the pinned catalog after sign-in. Live model eligibility is determined at dispatch. Use an ID that matches its upstream slug. A proposal can fail local size or review checks after consuming quota. Inspect the diff before using the existing explicit approval and validation commands. The text bridge creates a fresh generation for each request and reuses the OAuth profile. Persistent supervised OAuth tool sessions remain pending.
+`chatgpt-check` verifies SDK startup and method registration. `chatgpt-models` shows the pinned catalog after sign-in. Live model eligibility is determined at dispatch. Use an exact catalog ID; the native catalog resolves supported aliases to the upstream model. A proposal can fail local size or review checks after consuming quota. Inspect the diff before using the existing explicit approval and validation commands. The text bridge creates a fresh generation for each request and reuses the OAuth profile. Persistent supervised OAuth tool sessions remain pending.
 
 Reference: https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations
+
+## Experimental bounded text chat
+
+These commands reuse the dedicated native text bridge without enabling native tools. Each inference requires explicit disclosure and plan-usage approval; the provider's strict upstream output-token cap is still unavailable. The stateless `chatgpt-ask` accepts a question, optionally with a small explicitly selected file snapshot. `chatgpt-chat` stores a bounded local transcript in a separate private directory and selects recent complete turns for the next request. It is not a persistent native SDK session.
+
+```sh
+# Reuse an already connected private profile.
+profile="$HOME/.cli-open-chatgpt"
+state="$HOME/.cli-open-conversation-demo"
+bin/cli-open chatgpt-ask --profile "$profile" --model MODEL_ID \
+  --prompt 'Answer in one sentence.' --approve-chatgpt --accept-plan-output
+
+# New conversation; directory must not already exist.
+bin/cli-open chatgpt-chat --profile "$profile" --state "$state" \
+  --model MODEL_ID --new-session --max-requests 2 --prompt 'Remember blue.' \
+  --approve-chatgpt --accept-plan-output
+bin/cli-open chatgpt-chat-status --profile "$profile" --state "$state" --model MODEL_ID
+bin/cli-open chatgpt-chat --profile "$profile" --state "$state" \
+  --model MODEL_ID --prompt 'Which color?' --approve-history \
+  --approve-chatgpt --accept-plan-output
+```
+
+The conversation budget is immutable (1–12 requests). Each invocation persists its reservation before dispatch, and an uncertain result blocks further requests in that conversation. The status command returns only counters and readiness, without loading the provider. Prior turns are resent only with separate approval; the local transcript is not encrypted and is stored with owner-only permissions. Do not put private material in a conversation or share its state file. The stored history is bounded, not a complete archive. The provider profile and conversation directory must be disjoint. A model change requires a new conversation; the profile binding is to the canonical local path, not a verified account identity.
+
+For a stateless selected-source question, provide `--source /absolute/project --include example.py` with `chatgpt-ask`. Selected regular UTF-8 files together must fit 4096 bytes. Native tools, arbitrary commands, edits, and publication are unavailable in either text command. Offline tests and live qualification are tracked separately in the project evidence.
 
 ## Bounded reviewed development candidate
 
