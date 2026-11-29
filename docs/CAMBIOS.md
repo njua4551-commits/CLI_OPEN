@@ -321,3 +321,17 @@ Added `run-read-task` to the existing supervisor, combining the owned SQLite gat
 - Add `--home-mode fresh|reuse` for cold and warm trials, and report `role_summary` with per-role, per-phase cold and warm medians.
 - Derive startup and recovery phases from a recovery start offset reported by the read fixture.
 - Kept `task_limits.py` unintegrated and untracked, as requested, and excluded it from the checkpoint.
+
+### F8.0 · Optional MCP lazy activation and startup tracing
+
+- Load `task_mcp.ts`, `effect/process` and the Node process adapters only for MCP tasks; stage the MCP module only when the task uses it.
+- Add `task_trace.ts` as the first import so boot, static SDK imports and SDK creation are attributed separately, and add `--startup-trace` with fixed `{event, pid, ms}` stderr events.
+- Teach `tests/f8-measure.py` to collect and summarize the trace by stage, and report the governor summary through the read profile.
+- Extract `policy_files` and `recovery_policy` in `task_owner.py` and add the governor sources to the recovery digest.
+
+### F8.1 · Bounded resource governor
+
+- Add `implementacion/supervisor/resource_limits.py` with one admission point, inherited rlimits, a sampled task-tree monitor, bounded concurrency slots, delegated cgroup v2 detection and PSI observation.
+- Add `--resource-limits off|advisory|enforce`, defaulting to `enforce`, and report enforced limits separately from advisory peaks.
+- Make `task_limits.apply` skip address-space limiting on request and allow the monitor to observe without terminating.
+- Add `tests/test_resource_limits.py` with eleven deterministic regressions for budgets, rlimits, monitoring, slots, PSI, cgroups, advisory reporting, saturation and the policy digest.

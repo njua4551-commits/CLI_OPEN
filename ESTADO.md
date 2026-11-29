@@ -1,12 +1,26 @@
 # Project state
 
-## Current checkpoint · F8.0 matched workloads
+## Current checkpoint · F8.0 activation and F8.1 governor
+
+Work continued at `1c4fa1a4ed86d022bd1ea09909dceda2ef0358bd` on `fase-1` and integrated `chatgpt/f8-sdk-activation` as a fast-forward to `30e83ee8ce86c0311f27547ab75f7d279ed7ca53`. Preserved stash `943cc63e` is unchanged. `implementacion/supervisor/task_limits.py` is now reviewed, tracked and integrated; the previous request to keep it untracked is superseded by the F8.1 milestone.
+
+Fresh read tasks no longer stage or load the optional MCP module: a polled task stage contained `input.txt`, `node_modules`, `task_run.ts`, `task_sdk.ts` and `task_trace.ts` but no `task_mcp.ts`, and the read completed. Production MCP allow, deny, forged permission, interruption, recovery and reconciliation still pass. The new `--startup-trace` flag emits only `{event, pid, ms}` on stderr and is off by default; without it the report is unchanged.
+
+Three traced fresh reads attribute the supervised first provider request at 5.28 s from the task-host start: 1.85 s runtime boot, 0.31 s static SDK imports, 0.45 s SDK creation, 0.02 s admission and recovery checks, 0.06 s workspace and session creation, 2.18 s prompt dispatch and 0.09 s to the first read. Traced and untraced wall times were 7.14 s and 7.25 s, so tracing overhead is not observable. Against the `1c4fa1a` baseline, fresh read was 7.42 → 7.87 s, restart 14.55 → 13.68 s, reviewed edit 2.60 → 2.72 s with identical 18-byte output, parallel two reads 6.33 → 5.14 s, and production MCP recovery 6.39 → 7.23 s. Lazy MCP loading is therefore an isolation improvement, not a measured speedup, and MCP recovery pays the deferred module load.
+
+F8.1 is implemented in `implementacion/supervisor/resource_limits.py` and enabled by default as `--resource-limits enforce`. One admission point applies inherited CPU, file-size and core rlimits, takes one of at most four concurrency slots, runs a sampled tree monitor that terminates on a shared CPU, RSS or process breach, and joins a delegated cgroup v2 hierarchy when available. `RLIMIT_AS` stays unset because Bun reserves large virtual memory while RSS is bounded. On this host the hierarchy is not delegated, so the reported isolation is `rlimits+monitor`; PSI and sampled peaks are advisory. A parallel pair was admitted on slots 0 and 1 and completed in 5.295 s. The recovery digest now covers the governor sources, so pre-F8.1 task state is rejected.
+
+Portable passed with the new tests and one skip, Linux passed, and the full OpenCode profile passed, including production read recovery at 6.125 s and production MCP recovery at 6.558 s. `tests/test_resource_limits.py` adds eleven deterministic regressions. [Measurements](docs/PRUEBAS.md#f80--lazy-mcp-activation-startup-tracing-and-f81-resource-governor)
+
+F8.1's enforced path is qualified, but the delegated cgroup path could not be exercised on this host, the performance evidence remains three trials on a shared host, and the MCP recovery regression needs watching. F8.2 can continue from the bounded concurrency and the measured parallel pair; F8.3 remains downstream and unstarted.
+
+## F8.0 · Matched workloads (previous checkpoint)
 
 Work continued from the local D07.14 checkpoint on `fase-1`, two commits ahead of `origin/main` at `4d922eda5d4e3d6a25de8e38b3bb87ccbb146455`. Preserved stash `943cc63e` is unchanged. Implementation is at `ce93544c9e69cc013fb8ea08b6505ce218b19ef2`.
 
 `tests/f8-measure.py` runs a matched pair in one invocation for fresh read, cancellation, restart and reviewed edit, validates each result through `tests/f8_comparison.py`, and records startup and recovery per process role. At `aa92081`, three trials of each pair ran in both a fresh-HOME (cold) and a reused-HOME (warm) condition on CachyOS x86_64. Supervised first request stayed near 6.0–6.3 s against 1.9–2.1 s natively, and recovery stayed near 6.0–6.8 s against 1.6–1.9 s. Supervisor and gateway start within about one second and account for about 0.8 s of CPU, while the embedded SDK dominates sampled CPU. Warm conditions did not narrow the gap, so page cache and reused HOME do not explain it. Reviewed edit remained within noise of native with identical validated output. Three trials on a shared host cannot separate the remaining cost from variance, so F8.1–F8.3 stay gated. Portable passed with 32 unit tests and one skip. [Measurements](docs/PRUEBAS.md#f80--automated-matched-workloads-cold-and-warm)
 
-An untracked `implementacion/supervisor/task_limits.py` scratch module was present in the working tree. It is unreferenced and was left out of the checkpoint.
+An untracked `implementacion/supervisor/task_limits.py` scratch module was present at that checkpoint. It was reviewed and integrated in the F8.1 work above.
 
 ## D07.14 · Production recovery
 

@@ -190,3 +190,13 @@ The Python owner validates the recovery credential, task, workspace, ledger and 
 Use matched outcomes and provider behavior, and report the complete process tree with its isolation placement. The one-read profiles have the same provider and tool counts. Their measured duration includes different launch paths and cannot be attributed to the Python supervisor alone. Keep F7.2 costs in the workload that produced them. Its smaller tool output accompanied more provider requests and larger aggregate request JSON.
 
 A supervisor-owned task has a fixed, locally assigned session title. Reuse native session creation with that explicit title to suppress the automatic title request in this profile. Keep the original native title behavior for regular OpenCode sessions.
+
+### F8.0 · Defer optional MCP activation without claiming a speedup
+
+Load the project-owned MCP module and its process adapters only for MCP tasks, and stage `task_mcp.ts` only when it is used. This is an isolation-surface decision, not a performance claim: the measured fresh-read difference stayed inside three-trial variance. Attribute activation with fixed stderr events emitted by the task host and summarized by the benchmark harness. The trace records only phase names, the process id and a monotonic timestamp, and is off by default.
+
+Boot, prompt dispatch and the supervisor/gateway launch dominate the remaining supervised startup. MCP tasks pay the optional module load after boot, so their recovery is slightly slower; the trade-off is accepted for the current profile and should be revisited if MCP throughput becomes a target.
+
+### F8.1 · One admission point with enforced and advisory accounting
+
+Admit one supervised task before any gateway or native child starts. Enforce what the process tree can inherit and observe the rest: rlimits for CPU, file size and core dumps, a sampled tree monitor that terminates on a shared CPU, RSS or process breach, and a bounded number of concurrent supervised tasks. Leave `RLIMIT_AS` unset because Bun reserves a large virtual mapping while resident memory stays bounded. Use a delegated cgroup v2 hierarchy when the current user can create one; otherwise report `rlimits+monitor` rather than implying cgroup enforcement. Report PSI and sampled peaks as advisory, never as enforced limits. Do not require root or change host-wide settings. Add the governor sources to the recovery policy digest so pre-F8.1 state is rejected.

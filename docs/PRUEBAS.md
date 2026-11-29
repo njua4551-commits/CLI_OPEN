@@ -632,3 +632,55 @@ Recovery attribution for the restart workload, cold | warm, from the fixture-rep
 Recovery costs 1.6–1.9 s natively and 6.0–6.8 s supervised. A second SDK activation accounts for most of the supervised recovery CPU, while the supervisor and gateway relaunch together stay near 0.8 s. The edited workload stayed within noise of native in both conditions, with identical 18-byte validated outputs, and its supervised launcher cost about 0.2 s of CPU.
 
 Warm conditions did not narrow the startup or recovery gap in these trials. That result argues against page-cache or reused-HOME effects as the explanation and points at the fixed activation path between SDK startup and the first provider request, and at a second activation during recovery. Three trials per condition on a shared host cannot separate that cost from run-to-run variance, and the sampler can miss short-lived children and counts shared RSS pages more than once.
+
+#### F8.0 · Lazy MCP activation, startup tracing and F8.1 resource governor
+
+At `30e83ee`, the production supervisor loads the optional project-owned MCP module, its process adapters and `task_mcp.ts` only for MCP tasks. A new `--startup-trace` flag emits fixed `CLI_OPEN_SDK_TRACE` events on stderr. `tests/f8-measure.py --startup-trace` collects and summarizes those events, and the recovery path reports the governor summary. Baselines were replayed from a detached worktree at `1c4fa1a` with the same pinned artifacts, host and workload commands. All runs used CachyOS x86_64 (4 logical CPUs), kernel `7.3.3-1-cachyos`, Python 3.14.9, Bun 1.4.4 and locally built OpenCode `2a04919c134da80f95ffb8b2e3661d1c9aa6ca6c31c775a7efad6b497e6b6d24`.
+
+**Lazy MCP loading.** Polling the temporary task stage during a fresh supervised read showed `input.txt`, `node_modules`, `task_run.ts`, `task_sdk.ts` and `task_trace.ts`; `task_mcp.ts` was absent and the read completed with exit 0. Because the module is not staged, a non-MCP task cannot import it. The same build passed the full production MCP fixture: allow, deny, forged permission, interruption, recovery, admission and reconciliation. No new network access was introduced: the only added output is stderr and the optional imports are local files.
+
+**Startup attribution.** Three fresh supervised reads with tracing, seconds from the task-host process start. Values are medians; `boot` covers runtime start and module parsing, and the SDK import is the static import evaluation between `import_start` and `entry`.
+
+| Stage | Fresh read | Recovery host |
+|---|---:|---:|
+| Runtime boot and parse | 1.846 | 1.650 |
+| Static SDK imports | 0.307 | 0.553 |
+| Settings and optional modules | 0.003 | 0.007 |
+| SDK creation (`host_create_begin → sdk_created`) | 0.453 | 0.425 |
+| Gateway admission | 0.006 | 0.016 |
+| Recovery checks and barrier | 0.000 | 0.054 |
+| Workspace and session creation | 0.056 | 0.000 |
+| Prompt dispatch | 2.175 | 0.000 |
+| First provider request | 5.282 | 5.222 |
+| First read | 5.369 | — |
+| Host result ready | 5.576 | 5.546 |
+
+The recovery host spends `dispatch_return → first_provider` at 2.392 s because it waits for the gated sweep instead of dispatching a prompt. Provider, gateway and driver admission are each under 20 ms. The remaining supervised wall time is the Python supervisor and gateway launch before the task host, plus teardown after the host reports. Tracing overhead was not observable: three fresh reads with tracing had a 7.140 s median wall against 7.249 s for three runs without it, and the JSON report is unchanged apart from the added trace array.
+
+**Before and after.** Supervised medians, three trials per workload, no tracing. `1c4fa1a` is the previous baseline; `30e83ee` adds lazy MCP loading. Native profiles in each pair were unchanged.
+
+| Workload | Metric | `1c4fa1a` | `30e83ee` | Delta |
+|---|---|---:|---:|---:|
+| Fresh read | Wall | 7.423 s | 7.872 s | +0.449 s |
+| | First provider request | 6.176 s | 6.355 s | +0.179 s |
+| | Peak tree RSS / processes | 386.6 MiB / 6 | 407.3 MiB / 7 | +20.7 MiB / +1 |
+| | Requests / tool calls | 2 / 1 | 2 / 1 | 0 |
+| Cancellation | Wall | 6.791 s | 6.761 s | −0.030 s |
+| | Owner exit | 0.164 s | 0.164 s | 0 |
+| Restart | Wall | 14.554 s | 13.683 s | −0.871 s |
+| | Recovery | 7.080 s | 6.296 s | −0.784 s |
+| Reviewed edit | Wall | 2.602 s | 2.721 s | +0.119 s |
+| | Validated output | 18 bytes | 18 bytes | 0 |
+| Serial two reads | Wall | 14.455 s | 14.305 s | −0.150 s |
+| Parallel two reads | Wall | 6.329 s | 5.135 s | −1.194 s |
+| Production MCP recovery | MCP restart | 6.387 s | 7.232 s | +0.845 s |
+
+Request JSON stayed at 6,693 supervised bytes, 1,674 estimated tokens and 2,870 schema bytes per read, with identical request and tool counts. The fresh read, cancellation and edit differences are within three-trial variance. The production MCP path used to load `task_mcp.ts` and its adapters during boot; it now loads them after boot, which is consistent with the observed slower MCP recovery. Lazy loading therefore does not measurably accelerate fresh tasks; it is retained for isolation surface, and the remaining startup cost is the runtime boot, the prompt dispatch and the supervisor/gateway launch rather than the optional MCP import.
+
+**F8.1 resource governor.** `implementacion/supervisor/resource_limits.py` reuses `task_limits.py` at one admission point before the gateway and native host start. In `enforce` mode (default) it applies `RLIMIT_CPU`, `RLIMIT_FSIZE` and `RLIMIT_CORE` to the supervisor so descendants inherit them, takes one of at most four concurrency slots (default `min(4, max(2, cpus // 2))`), starts a sampled task-tree monitor that terminates the owner on a shared CPU, RSS or process breach, and joins a delegated cgroup v2 hierarchy when the current user can create one. `RLIMIT_AS` is left unset because Bun reserves a large virtual mapping while resident memory stays bounded. `advisory` mode samples the tree and PSI without enforcing, and `off` disables admission.
+
+The governor reports enforced limits, the concurrency slot, the cgroup decision and advisory peaks separately. On this host the cgroup hierarchy is not delegated to the user, so the reported isolation is `rlimits+monitor`, the budget was 180 CPU seconds, 64 processes, 5.8 GiB RSS and 128 MiB per file, and observed PSI values are advisory only. A parallel pair of supervised reads was admitted on slots 0 and 1 and completed in 5.295 s, the same range as before the governor. Two concurrent supervisors during recovery tests were admitted and still rejected by the ledger binding as expected.
+
+`policy_files` now includes `resource_limits.py` and `task_limits.py`, so the recovery digest changes and historical task state from before F8.1 is rejected by the existing binding equality check. A deterministic test removes the two sources from the digest input and verifies that the result differs. Eleven tests in `tests/test_resource_limits.py` cover budget derivation and environment clamps, optional address-space limiting, synthetic monitor scoring, termination of a real child, bounded concurrent slots, PSI parsing, delegated and undelegated cgroup trees, advisory reporting, saturation rejection and the policy digest.
+
+**Validation.** Portable passed with the new tests and one skip. Linux passed. The full OpenCode profile passed, including production read recovery, production MCP reconciliation, permission denial, cancellation, descendant cleanup and the tampered-state rejection cases. Limitations: three trials per condition on a shared host, no page-cache flush, sampled RSS may count shared pages, short-lived processes can be missed, the delegated cgroup path could not be exercised on this host, and the MCP regression is within three-trial variance but should be watched.
