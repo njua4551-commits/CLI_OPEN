@@ -13,6 +13,7 @@ const settings = await Bun.stdin.json() as {
   session: string; workspace: string; directory: string; database: string
   worker: string[]; size: number; port: number; model: string; bearer: string; recover: boolean; resume: boolean
   startupTrace?: boolean
+  remoteRead?: boolean
   mcp?: { permission: "allow" | "deny"; identity: string; ledger: string; receipts: string; command: string[] }
 }
 const mark = (event: string, at = performance.now()) => emitTrace(settings.startupTrace === true, event, at)
@@ -195,8 +196,17 @@ try {
         || !complete || complete.type !== "tool" || complete.state.status !== "completed") {
       throw new Error("native read did not complete")
     }
+    const result = complete.state.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").slice(0, 8000)
+    if (settings.remoteRead) {
+      const lastRead = parts.lastIndexOf(complete)
+      const answer = parts.slice(lastRead + 1)
+        .flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").trim().slice(0, 8000)
+      if (!answer) throw new Error("remote task has no final model answer")
+      mark("result_ready")
+      return { reads, result, answer }
+    }
     mark("result_ready")
-    return { reads, result: complete.state.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").slice(0, 8000) }
+    return { reads, result }
   })))
   console.log(JSON.stringify(report))
 } catch (error) {

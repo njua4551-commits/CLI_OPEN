@@ -259,6 +259,8 @@ def run_owned(options, sandbox, stack):
             sdk.parent / "core/node_modules/@effect/platform-node")
     profile = {"HOME": str(state), "PATH": "/usr/bin:/bin"}
     governor.poll(force=True)
+    if time.monotonic() >= begun + options.seconds:
+        raise TimeoutError("task admission expired before gateway startup")
     gateway = stack.enter_context(managed(
         [sys.executable, "-I", "-B", str(HERE.parent / "gateway"), "--listen", "0",
          *(["--remote-url", options.remote_url] if options.remote_url is not None else ["--port", str(options.port)]),
@@ -282,7 +284,7 @@ def run_owned(options, sandbox, stack):
     settings = dict(session=session, workspace=workspace, directory=str(workspace_dir),
                     database=str(native_db), worker=worker, size=len(data),
                     port=int(ready[1]), model=options.model, bearer=bearer, recover=options.recover, resume=resume,
-                    startupTrace=options.startup_trace)
+                    startupTrace=options.startup_trace, remoteRead=options.remote_url is not None)
     if mcp:
         command = sandbox(backend, [(HERE / "task_mcp_service.py", "/service.py")],
                           [sys.executable, "-I", "-B", "/service.py", str(state),
@@ -312,6 +314,19 @@ def run_owned(options, sandbox, stack):
     governor.poll(force=True)
     output.seek(0)
     report = json.loads(output.read(131073))
+    if options.remote_url is not None:
+        with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
+            operations = db.execute("SELECT status, input_bytes, output_limit, prompt_tokens, completion_tokens FROM operation ORDER BY id").fetchall()
+        if not operations or any(row[0] != "complete" for row in operations):
+            raise ValueError("remote task contains incomplete provider operations")
+        report["remote"] = {
+            "endpoint": options.remote_url, "model": options.model, "requests": len(operations),
+            "reserved_input_bytes": sum(row[1] for row in operations),
+            "reserved_output_tokens": sum(row[2] for row in operations),
+            "reported_prompt_tokens": sum(row[3] for row in operations) if all(row[3] is not None for row in operations) else None,
+            "reported_completion_tokens": sum(row[4] for row in operations) if all(row[4] is not None for row in operations) else None,
+            "billing_verified": False,
+        }
     # The stack releases the slot only after managed children are reaped.
     return dict(task=options.identity, session=session, workspace=workspace, expires=expires,
                 resource_limits=governor.summary(), **report)

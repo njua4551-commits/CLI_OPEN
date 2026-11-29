@@ -206,6 +206,8 @@ def trial(options):
                            "--port", str(server.server_port), "--model", "fixture"]
                 if options.startup_trace:
                     command.append("--startup-trace")
+                if options.admission_wait:
+                    command.extend(("--admission-wait", str(options.admission_wait)))
             start = time.monotonic()
             cancellation = {}
             trace = []
@@ -281,7 +283,11 @@ def main():
     parser.add_argument("--batch", choices=("single", "serial", "parallel"), default="single")
     parser.add_argument("--startup-trace", action="store_true",
                         help="Request the supervisor's fixed SDK startup trace")
+    parser.add_argument("--admission-wait", type=int, choices=range(61), default=0,
+                        help="Bounded wait for supervised admission")
     options = parser.parse_args()
+    if options.admission_wait and (options.profile != "supervised" or options.cancel or options.recover):
+        parser.error("admission wait is for fresh supervised tasks")
     if options.profile == "native" and not options.cli:
         parser.error("native requires the pinned CLI path")
     if options.profile == "native" and options.startup_trace:

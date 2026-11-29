@@ -165,10 +165,10 @@ def open_slot(path):
         raise
 
 
-def acquire(base, limit):
+def acquire(base, limit, *, lock_wait=0.25):
     """Count all occupied slots before admitting under the current cap."""
     with open_slot(base / "admission.lock") as admission, ExitStack() as probes:
-        deadline = time.monotonic() + 0.25
+        deadline = time.monotonic() + lock_wait
         while True:
             try:
                 fcntl.flock(admission, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -176,7 +176,7 @@ def acquire(base, limit):
             except BlockingIOError:
                 if time.monotonic() >= deadline:
                     raise AdmissionBusy("supervised task admission is busy") from None
-                time.sleep(0.005)
+                time.sleep(min(0.005, max(0, deadline - time.monotonic())))
         occupied = 0
         free = []
         for index in range(MAX_CONCURRENCY):
@@ -298,11 +298,16 @@ def admit(deadline, *, mode="enforce", env=None, concurrency_base=None, root=Non
             if adaptive == "1":
                 limit = adaptive_limit(configured, _core["detect"](), pressure(), governor.budget["rss_bytes"])
             try:
-                governor.slot = acquire(base, limit)
+                lock_wait = min(0.25, max(0, until - time.monotonic())) if wait_seconds else 0.25
+                governor.slot = acquire(base, limit, lock_wait=lock_wait)
             except AdmissionBusy:
                 if time.monotonic() >= until:
                     raise
             if governor.slot is not None:
+                if wait_seconds and time.monotonic() > until:
+                    governor.slot[1].close()
+                    governor.slot = None
+                    raise AdmissionBusy("supervised task admission wait expired")
                 break
             remaining = until - time.monotonic()
             if remaining <= 0:

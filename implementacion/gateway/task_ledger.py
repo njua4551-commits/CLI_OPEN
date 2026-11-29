@@ -186,6 +186,10 @@ class Ledger:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             requests, input_bytes, output_tokens = self.reserved(db)
+            # Never dispatch another remote operation after uncertainty.
+            if "|https|" in self.model and db.execute(
+                    "SELECT 1 FROM operation WHERE status != 'complete' LIMIT 1").fetchone():
+                return None
             if (db.execute("SELECT closed FROM task").fetchone() != (0,)
                     or time.time() >= self.expires or requests >= self.requests
                     or input_bytes + size > self.input_bytes or output_tokens + tokens > self.output_tokens):
