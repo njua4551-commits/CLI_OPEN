@@ -129,3 +129,63 @@ test("local discovery probes neither dispatch nor alter diagnostic state", async
   await assert.rejects(gate.fetch("http://localhost:1234/v1/models"))
   assert.equal(gate.state.phase, "completed")
 })
+
+test("OpenCode recording accepts its documented snapshot and rejects other identities", async t => {
+  const { readFileSync } = await import("node:fs")
+  const slug = "gpt-5.5"
+  const snapshot = "gpt-5.5-2026-04-23"
+  const excerpt = stream.replaceAll('"model":"fixture"', '"model":"' + snapshot + '"')
+  assert.equal(validateStream(excerpt + "data: [DONE]\n\n", slug).answer, "answer")
+  assert.throws(() => validateStream(excerpt.replaceAll(snapshot, "gpt-5.5-2026-04-24"), slug),
+    { message: "created-model-mismatch" })
+  assert.throws(() => validateStream(excerpt.replace(snapshot + '","status', slug + '","status'), slug),
+    { message: "completed-model-mismatch" })
+
+  const path = new URL("../.fase1/opencode/packages/ai/test/fixtures/recordings/openai-responses/openai-responses-gpt-5-5-reasoning.json", import.meta.url)
+  await t.test("replay complete upstream recording when the pinned checkout is installed", t => {
+    let fixture
+    try { fixture = JSON.parse(readFileSync(path, "utf8")) }
+    catch (error) {
+      if (error.code === "ENOENT") return t.skip("pinned OpenCode checkout unavailable")
+      throw error
+    }
+    const recorded = fixture.interactions[0].response.body
+    assert.ok(validateStream(recorded, slug).answer.trim())
+  })
+})
+
+test("resolved Fast request preserves priority and requires its upstream slug", () => {
+  const upstream = "gpt-5.6-luna"
+  const fast = { ...body, model: upstream, service_tier: "priority" }
+  assert.equal(normalizeBody(fast, upstream, prompt).service_tier, "priority")
+  assert.throws(() => normalizeBody({ ...fast, model: upstream + "-fast" }, upstream, prompt))
+})
+
+test("HTTP 200 stream diagnostics contain only fixed failure codes", async () => {
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () =>
+    new Response(stream.replace('"model":"fixture"', '"model":"private unexpected value"'),
+      { headers: { "content-type": "text/event-stream" } }))
+  await assert.rejects(gate.fetch(request()), { message: "created-model-mismatch" })
+  assert.equal(gate.state.streamCheck, "created-model-mismatch")
+  assert.equal(gate.state.status, 200)
+  assert.equal(gate.state.requests, 1)
+  assert.equal(gate.state.answer, null)
+})
+
+test("stream is judged by its body, and the media type is recorded for diagnostics", async () => {
+  for (const [headers, expected] of [[{ "content-type": "application/json; charset=utf-8" }, "application/json"],
+                                    [{}, "absent"],
+                                    [{ "content-type": "text/event-stream; charset=utf-8" }, "text/event-stream"]]) {
+    const gate = oneShot(model, prompt, Date.now() + 5000, async () => new Response(new TextEncoder().encode(stream), { headers }))
+    const response = await gate.fetch(request())
+    assert.equal(await response.text(), stream)
+    assert.equal(gate.state.contentType, expected)
+    assert.equal(gate.state.completed, true)
+  }
+  const bad = oneShot(model, prompt, Date.now() + 5000, async () =>
+    new Response('{"id":"r1","status":"completed"}', { headers: { "content-type": "application/json" } }))
+  await assert.rejects(bad.fetch(request()))
+  assert.equal(bad.state.contentType, "application/json")
+  assert.equal(bad.state.completed, false)
+  assert.equal(bad.state.phase, "stream-validation")
+})

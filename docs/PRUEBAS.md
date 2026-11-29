@@ -1,5 +1,21 @@
 # Pruebas y evidencia
 
+## ChatGPT Fast live validation
+
+Offline on CachyOS x86_64, 15 Node transport tests and four Python ChatGPT tests passed. The Node cases replayed the complete pinned OpenCode recording, rejected unrecognized model identities, and checked strict body validation with an alternate or missing media type. The persisted OAuth catalog identified `gpt-5.6-luna-fast` as a native alias of `gpt-5.6-luna`.
+
+The integrated working tree, based on `6b222fd3cb314a9696f50ba670848c30320acd70` with the media-type fix from `eb0e35d`, then made one provider request using the existing OAuth profile. CLI_OPEN validated the stream and generated a review-only replacement for a public package manifest in a temporary copy. The returned description was “Soy un asistente de inteligencia artificial que ayuda a responder preguntas y realizar tareas.” Provider usage was 222 input and 194 output tokens. The proposal was left unapplied. This validates the selected Fast proposal path. The media type of this successful response was not recorded in the CLI output.
+
+## ChatGPT HTTP 200 stream rejection
+
+At `6b222fd3cb314a9696f50ba670848c30320acd70` on CachyOS x86_64, CLI_OPEN reused the persisted OAuth profile and dispatched one `gpt-6-luna` request. The provider returned HTTP 200. CLI_OPEN reported `stream-validation`, which covers both the SSE content-type check and parsing of the bounded body. The run retained neither the failed predicate nor the event metadata needed to identify it. The operator reported a successful GPT-5.6 Luna Fast (medium) run in standalone OpenCode. The installed binary reports v2.4.2.
+
+An offline replay against the unchanged guard reproduced a separate compatibility failure using OpenCode's checked-in `openai-responses-gpt-5-5-reasoning.json` recording. The request selects `gpt-5.5` and both lifecycle events report `gpt-5.5-2026-04-23`. The recording ends with status `completed`. CLI_OPEN rejects it at `response.created` because it requires literal equality with the request slug. OpenCode's Responses channel correlates lifecycle events by response ID, while its SSE framing also handles keepalives and the conventional sentinel. This replay establishes a concrete mismatch, but the historical Luna stream could have failed a different predicate.
+
+The OAuth catalog maps `openai/gpt-5.6-luna-fast` to upstream `gpt-5.6-luna`. CLI_OPEN currently rejects that selection before dispatch because its SDK adapter requires identical IDs. Its request normalization also drops native generation options, so removing only the equality check would not establish Fast (medium) equivalence. The Python owner checks the bounded result and sends it to local review after transport verification. It did not reach that stage in the historical run.
+
+The existing focused Node transport test file and four Python ChatGPT tests passed. No additional live request was sent. The next gate is evidence from a sanitized fixture for the failed Luna response, or a separately scoped diagnostic run that retains only the failing predicate, content-type classification, and allowlisted event metadata. Production code and remote refs were left untouched.
+
 ## Bounded development candidate — pending execution
 
 The new Portable discovery cases cover candidate Git tree construction without refs/index changes, exact snapshot behavior with export-ignore, bounded feedback, dirty-source rejection, duplicate scope rejection and modeled correction sequencing. The existing CachyOS project fixture additionally validates the candidate before publication and checks equality with the eventual reviewed commit tree. These are authored tests, not observed passes. Run the three existing profiles and verify the native OAuth account separately. The authoring environment could not clone GitHub because DNS was unavailable; no provider requests or self-development exercise were performed.

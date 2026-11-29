@@ -1,5 +1,9 @@
 # Continue CLI_OPEN
 
+## ChatGPT Fast qualification
+
+The persisted OAuth profile passed one review-only proposal on CachyOS. Use the recorded results as the gate for this transport revision. Credential renewal and supervised OAuth tool sessions remain separate qualification items. [Evidence](docs/PRUEBAS.md#chatgpt-fast-live-validation)
+
 ## Bounded development candidate
 
 Qualify the candidate on CachyOS using Portable, Linux and OpenCode. Review the exact tree snapshot and independent stage processes. The synthetic project integration fixture now validates a candidate before creating any ref and compares its tree to the eventual reviewed commit. Use the existing private profile and initiate OAuth in Brave on the same host; the operator completes consent. Inspect the catalog and obtain real usage authorization before a small synthetic `chatgpt-develop` run. Start with one attempt, then separately authorize a two-attempt correction fixture if needed. Do not perform CLI_OPEN self-development yet and do not implement the reserved `find-skills` mission. Document native OAuth session/tool transport, Code Mode, MCP, skills, and persistent chat as remaining gates if not qualified.

@@ -1,5 +1,9 @@
 # Project state
 
+## CachyOS x86_64 · ChatGPT Fast text proposal verified
+
+The integrated transport incorporates `eb0e35de7285afebaf76dfaed4c6ee8a051dc1fb` on baseline `6b222fd3cb314a9696f50ba670848c30320acd70`. Fifteen focused Node tests and four Python tests passed. A single real `gpt-5.6-luna-fast` request reused the saved OAuth profile, passed stream validation and produced a local review-only proposal. The provider reported 222 input and 194 output tokens. [Evidence](docs/PRUEBAS.md#chatgpt-fast-live-validation)
+
 ## Bounded development integration candidate
 
 Base: `8ebae0de64033f4a1926882ad8502cb8b1dfa1f0`. The existing proposal and Git publication boundary now has a pre-publication candidate validation route. The candidate and publication share Git tree construction; validation reads exact regular tracked blobs with the existing byte/file/deadline bounds. The new ChatGPT text development coordinator supports one to three explicitly approved inference rounds, fixed operator-selected tests, authorized new paths and bounded feedback. Inference and validation run in independent subprocesses to avoid reapplying inherited hard rlimits in a long-lived coordinator. The original checkout and index remain unchanged; no refs are created by candidate validation. The account-backed gate remains pending. The candidate is not native general tool calling or interactive chat. `find-skills` implementation remains reserved for the self-development mission. New tests are registered through Portable discovery and the existing project integration fixture. Execution on CachyOS and CI remains pending; no real quota was consumed during authoring.

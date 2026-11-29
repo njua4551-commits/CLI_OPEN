@@ -1,5 +1,9 @@
 # Technical decisions
 
+## ChatGPT response media type and model identity
+
+Classify the response media type for bounded diagnostics. Pass a body to the native SDK only after capped reading and SSE validation. Resolve enabled OpenAI model aliases with the pinned SDK catalog, enforce the resolved slug on the request, and admit only explicitly evidenced snapshot identifiers in the response.
+
 ## Pre-publication validation and bounded correction
 
 The prospective tree is assembled with the same temporary-index function used by reviewed publication. It has no ref until explicit approval. Validation snapshots exact regular tracked blobs instead of Git archive export transformations. The existing bounded Bubblewrap runner is reused. The text development coordinator is **PARTIAL**: it orchestrates reviewed proposals and fixed operator-approved tests, not native autonomous tools. Explicitly approved absent paths may be created in addition to selected tracked sources. Each inference or test admission runs in a fresh managed child because the existing governor sets inherited hard limits. The model cannot choose commands or grant itself additional source access. A second model request requires explicit feedback disclosure authorization and a definite test failure. Transport failures and stale sources stop. The model receives bounded test output as untrusted data. Native OAuth tool admission and persistent session integration remain **BLOCKED** on their existing security gate; Code Mode and general MCP/skill activation remain **IMPROVE**. The native find-skills mission is **DEFERRED** to CLI_OPEN itself.

@@ -10,7 +10,8 @@ const settings = await Bun.stdin.json() as {
 const integrationID = "openai" as never
 const methodID = "chatgpt-token-sharing" as never
 const location = Location.Ref.make({ directory: AbsolutePath.make(settings.directory) })
-const gate = oneShot(settings.model ?? "", settings.prompt ?? "", Date.now() + settings.seconds * 1000)
+const deadline = Date.now() + settings.seconds * 1000
+let gate: ReturnType<typeof oneShot> | undefined
 const denied = async () => { throw new Error("model network disabled outside proposal") }
 let phase = "sdk-startup"
 let diagnostic = "SDK initialization failed."
@@ -30,7 +31,7 @@ try {
       models: { fetch: false },
       fs: { filewatcher: false, fff: false },
       log: { level: "fatal", emit: () => {} },
-      fetch: settings.operation === "propose" ? gate.fetch : denied,
+      fetch: (...args: Parameters<typeof fetch>) => gate ? gate.fetch(...args) : denied(),
     })
     phase = "native-integration"
     diagnostic = "Native ChatGPT integration or OAuth method unavailable."
@@ -84,21 +85,25 @@ try {
     if (settings.operation === "models")
       return { catalog: "pinned-sdk-not-live-entitlement", models, inference_requests: 0 }
     if (!settings.model || !settings.prompt) throw new Error("missing generation parameters")
-    diagnostic = "Selected model unavailable or aliased. Run chatgpt-models."
-    if (!models.some(model => model.id === settings.model && model.upstream === settings.model))
-      throw new Error("selected model unavailable or aliased; use chatgpt-models")
+    diagnostic = "Selected model unavailable. Run chatgpt-models."
+    const selected = models.find(model => model.id === settings.model)
+    if (!selected?.upstream) throw new Error("selected model unavailable")
+    gate = oneShot(selected.upstream, settings.prompt, deadline)
     phase = "native-generation"
     diagnostic = "Native generation failed before a verified response."
     const model = Model.Ref.make({ providerID: Provider.ID.make("openai"), id: Model.ID.make(settings.model) })
     const answer = yield* host.experimental.generate.text({ model, prompt: settings.prompt })
-    if (!gate.state.completed || gate.state.requests !== 1 ||
-        answer.text !== gate.state.answer) throw new Error("unverified native inference result")
+    if (!gate.state.completed || gate.state.requests !== 1) throw new Error("unverified native inference result")
+    if (answer.text !== gate.state.answer) {
+      gate.state.streamCheck = "sdk-answer-mismatch"
+      throw new Error("SDK answer differs from the verified stream")
+    }
     return { answer: answer.text, requests: 1, usage: gate.state.usage }
   }).pipe(Effect.timeout(settings.seconds * 1000))))
   console.log(JSON.stringify(report))
 } catch {
   // Never dump SDK exceptions, response bodies or credential-bearing headers.
-  if (phase === "native-generation") {
+  if (phase === "native-generation" && gate) {
     const { status, networkFailure, phase: transport } = gate.state
     if (status === 401) diagnostic = "ChatGPT authorization expired or was revoked. Sign in with a new private profile."
     else if (status === 403) diagnostic = "ChatGPT denied authorization, model access or plan eligibility."
@@ -115,8 +120,10 @@ try {
   console.log(JSON.stringify({ error: diagnostic }))
   console.error(diagnostic)
   console.error("ChatGPT operation failed at " + phase +
-    "; transport stage: " + gate.state.phase +
-    "; provider HTTP status: " + (gate.state.status ?? "not observed") +
-    "; inference dispatches: " + gate.state.requests + ". No automatic retry.")
+    "; transport stage: " + (gate?.state.phase ?? "not-called") +
+    (gate?.state.streamCheck ? "; stream check: " + gate.state.streamCheck : "") +
+    "; content type: " + (gate?.state.contentType ?? "not observed") +
+    "; provider HTTP status: " + (gate?.state.status ?? "not observed") +
+    "; inference dispatches: " + (gate?.state.requests ?? 0) + ". No automatic retry.")
   process.exitCode = 1
 }

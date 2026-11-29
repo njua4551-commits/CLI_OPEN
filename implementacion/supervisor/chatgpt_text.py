@@ -36,7 +36,7 @@ NATIVE_DIAGNOSTICS = frozenset((
     "Browser authorization did not complete. Check account consent and the local callback.",
     "ChatGPT authentication is missing or incompatible. Run chatgpt-login with a dedicated profile.",
     "Native model catalog unavailable.",
-    "Selected model unavailable or aliased. Run chatgpt-models.",
+    "Selected model unavailable. Run chatgpt-models.",
     "Native generation failed before a verified response.",
     "ChatGPT authorization expired or was revoked. Sign in with a new private profile.",
     "ChatGPT denied authorization, model access or plan eligibility.",
@@ -212,7 +212,7 @@ def propose(options, sandbox, infer=invoke):
     if not options.approve_chatgpt or not options.accept_plan_output:
         raise ValueError("explicit disclosure and plan-usage approval required")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", options.model):
-        raise ValueError("use an exact ChatGPT model slug without provider prefix")
+        raise ValueError("use a ChatGPT catalog ID without provider prefix")
     project = options.source.absolute()
     if options.profile.absolute().is_relative_to(project):
         raise ValueError("native profile must remain outside the reviewed repository")

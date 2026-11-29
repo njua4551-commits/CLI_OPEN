@@ -1,5 +1,9 @@
 # Cambios
 
+## ChatGPT text transport compatibility
+
+Integrated the content-type fix from `eb0e35d` with native catalog alias resolution, validation of the recorded GPT-5.5 snapshot, and fixed SSE diagnostic codes. Added offline regressions and verified one live Fast proposal without applying it. [Evidence](PRUEBAS.md#chatgpt-fast-live-validation)
+
 ## Bounded development candidate
 
 - Reuse temporary Git tree construction to test a proposal without a ref.
