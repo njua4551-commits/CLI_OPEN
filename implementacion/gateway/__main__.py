@@ -270,7 +270,7 @@ def cancel_on_disconnect(downstream, upstream):
             watcher.join()
 
 
-def complete_streaming(port, model, request, sink, downstream, *, require_done=False, responses=None):
+def complete_streaming(port, model, request, sink, downstream, *, require_done=False, responses=None, remote=None):
     """Relay an upstream response to ``sink`` without buffering it whole.
 
     Validates every SSE event as it arrives and enforces the same size and
@@ -291,7 +291,13 @@ def complete_streaming(port, model, request, sink, downstream, *, require_done=F
     payload = json.dumps(forwarded, allow_nan=False).encode("ascii")
     if len(payload) > MAX_REQUEST:
         raise Rejected("encoded request too large")
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=TIMEOUT)
+    headers = {"Content-Type": "application/json"}
+    if remote is None:
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=TIMEOUT)
+    else:
+        if responses is not None or not require_done or request.get("store") is True:
+            raise Rejected("remote task requires bounded Chat Completions SSE without storage")
+        connection, route, headers = remote()
     try:
         connection.connect()
         with cancel_on_disconnect(downstream, connection.sock) as cancelled:
@@ -303,7 +309,7 @@ def complete_streaming(port, model, request, sink, downstream, *, require_done=F
                     raise
 
             try:
-                connection.request("POST", route, payload, {"Content-Type": "application/json"})
+                connection.request("POST", route, payload, headers)
                 with connection.getresponse() as response:
                     if responses is not None:
                         return responses["relay"](response, model, downstream_sink, cancelled, MAX_RESPONSE, check_usage)
@@ -437,7 +443,7 @@ class TaskBudget:
             return True
 
 
-def serve(listen, port, model, task=None, responses=None):
+def serve(listen, port, model, task=None, responses=None, *, remote=None):
     if not MODEL_NAME.fullmatch(model):
         raise Rejected("invalid model")
     route = "/v1/responses" if responses is not None else "/v1/chat/completions"
@@ -495,6 +501,10 @@ def serve(listen, port, model, task=None, responses=None):
                     request = responses["parse"](raw, model, MAX_TOKENS)
                     tokens = request["max_output_tokens"]
                 self.finish_parsing()
+                if remote is not None and (request.get("stream") is not True or request.get("store") is True):
+                    raise Rejected("remote profile requires SSE without requested storage")
+                if remote is not None and request.get("model") != model:
+                    raise Rejected("remote model mismatch")
                 if task is not None:
                     operation = task.reserve(len(raw), tokens)
                     if operation is None:
@@ -502,7 +512,7 @@ def serve(listen, port, model, task=None, responses=None):
                         self.reply(429, b'{"error":"task budget exhausted"}')
                         return
                 if request.get("stream") is True:
-                    if responses is not None:
+                    if responses is not None or remote is not None:
                         outcome = "uncertain"
                     self.send_response(200)
                     self.send_header("Content-Type", "text/event-stream")
@@ -518,6 +528,7 @@ def serve(listen, port, model, task=None, responses=None):
                         outcome, usage = complete_streaming(
                             port, model, request, sink, self.connection, require_done=task is not None,
                             responses=responses,
+                            **({"remote": remote} if remote is not None else {}),
                         )
                     except (Rejected, ValueError, OSError, http.client.HTTPException, RecursionError) as exc:
                         print(f"rejected: {type(exc).__name__}", file=sys.stderr, flush=True)
@@ -649,7 +660,9 @@ def serve(listen, port, model, task=None, responses=None):
 
 def main():
     parser = argparse.ArgumentParser(description="Bounded local inference over loopback.")
-    parser.add_argument("--port", type=int, required=True, help="IPv4 loopback endpoint port")
+    destination = parser.add_mutually_exclusive_group(required=True)
+    destination.add_argument("--port", type=int, help="IPv4 loopback endpoint port")
+    destination.add_argument("--remote-url", help="Explicit HTTPS Chat Completions endpoint for a fresh authorized task")
     parser.add_argument("--model", required=True, help="Exact model identifier")
     parser.add_argument("--listen", type=int, metavar="PORT",
                         help="Serve a local OpenAI-compatible endpoint (0 selects a port)")
@@ -669,6 +682,7 @@ def main():
         return 2
     try:
         task = None
+        remote = None
         persistent = args.task_state is not None
         raw_binding = os.environ.get("CLI_OPEN_GATEWAY_TASK_BINDING")
         if raw_binding is not None and (not args.task_owner or not persistent or len(raw_binding) > 8192):
@@ -676,6 +690,20 @@ def main():
         binding = load_json(raw_binding) if raw_binding is not None else None
         if raw_binding is not None and not isinstance(binding, dict):
             raise Rejected("invalid supervised task binding")
+        if args.remote_url is not None:
+            if (not persistent or not args.create_task or not args.task_owner or args.responses
+                    or args.listen is None or not isinstance(binding, dict)
+                    or binding.get("remote_url") != args.remote_url
+                    or binding.get("scope") != "read:input.txt"
+                    or binding.get("resource_mode") != "enforce"):
+                raise Rejected("remote inference requires a fresh, explicitly authorized supervised read")
+            transport = runpy.run_path(str(Path(__file__).with_name("remote_transport.py")))
+            transport["destination"](args.remote_url)
+            key = transport["credential"](os.environ.pop(transport["KEY_ENV"], None))
+            remote = lambda: transport["connection"](args.remote_url, key, TIMEOUT)
+            args.port = 443
+        elif isinstance(binding, dict) and "remote_url" in binding:
+            raise Rejected("remote binding cannot use loopback or recover")
         if (persistent != (args.task_id is not None) or (args.create_task or args.task_owner) and not persistent
                 or persistent and args.task_budget is None):
             raise Rejected("incomplete task state configuration")
@@ -699,12 +727,14 @@ def main():
                     if persistent:
                         ledger_type = runpy.run_path(str(Path(__file__).with_name("task_ledger.py")))["Ledger"]
                         ledger_model = args.model + "|responses" if args.responses else args.model
+                        if remote is not None:
+                            ledger_model = args.model + "|https|" + args.remote_url
                         with ledger_type.open(args.task_state, args.task_id, (*args.task_budget, ledger_model, args.port),
                                               seconds, create=args.create_task, owner=args.task_owner,
                                               credential=task.authorization, binding=binding) as ledger:
                             task.ledger = ledger
                             with deadline(max(0.001, ledger.expires - time.time())):
-                                serve(args.listen, args.port, args.model, task, responses)
+                                serve(args.listen, args.port, args.model, task, responses, remote=remote)
                     else:
                         with deadline(seconds):
                             serve(args.listen, args.port, args.model, task)

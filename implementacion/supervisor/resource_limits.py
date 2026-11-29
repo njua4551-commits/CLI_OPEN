@@ -34,6 +34,10 @@ class ResourceAdmissionError(ValueError):
     """A resource rejection whose message contains only controlled text."""
 
 
+class AdmissionBusy(ResourceAdmissionError):
+    """Transient capacity rejection before task state or provider dispatch."""
+
+
 def concurrency_limit(env=None, cpus=None):
     """Return the bounded number of concurrent supervised tasks."""
     env = os.environ if env is None else env
@@ -171,7 +175,7 @@ def acquire(base, limit):
                 break
             except BlockingIOError:
                 if time.monotonic() >= deadline:
-                    raise ResourceAdmissionError("supervised task admission is busy") from None
+                    raise AdmissionBusy("supervised task admission is busy") from None
                 time.sleep(0.005)
         occupied = 0
         free = []
@@ -266,14 +270,16 @@ class Governor:
         }
 
 
-def admit(deadline, *, mode="enforce", env=None, concurrency_base=None, root=None):
+def admit(deadline, *, mode="enforce", env=None, concurrency_base=None, root=None, wait_seconds=0):
     """Admit one supervised task within bounded host resources.
 
     In enforce mode admission is rejected when every concurrency slot is taken
     or the host cgroup setup fails while it was expected to be available.
     """
-    if mode not in MODES:
-        raise ValueError("invalid resource limit mode")
+    if mode not in MODES or not 0 <= wait_seconds <= 60:
+        raise ValueError("invalid resource limit mode or admission wait")
+    if wait_seconds and mode != "enforce":
+        raise ValueError("admission wait requires enforced resources")
     env = os.environ if env is None else env
     governor = Governor(mode)
     governor.budget = _core["budget"](deadline, env=env)
@@ -285,14 +291,26 @@ def admit(deadline, *, mode="enforce", env=None, concurrency_base=None, root=Non
         adaptive = env.get("CLI_OPEN_TASK_ADAPTIVE", "0")
         if adaptive not in ("0", "1"):
             raise ValueError("CLI_OPEN_TASK_ADAPTIVE must be 0 or 1")
-        limit = configured
-        if adaptive == "1":
-            limit = adaptive_limit(configured, _core["detect"](), pressure(), governor.budget["rss_bytes"])
+        started = time.monotonic()
+        until = started + wait_seconds
+        while True:
+            limit = configured
+            if adaptive == "1":
+                limit = adaptive_limit(configured, _core["detect"](), pressure(), governor.budget["rss_bytes"])
+            try:
+                governor.slot = acquire(base, limit)
+            except AdmissionBusy:
+                if time.monotonic() >= until:
+                    raise
+            if governor.slot is not None:
+                break
+            remaining = until - time.monotonic()
+            if remaining <= 0:
+                raise AdmissionBusy("host supervised task concurrency is saturated")
+            time.sleep(min(0.1, remaining))
         governor.admission = {"configured_limit": configured, "effective_limit": limit,
-                              "adaptive": adaptive == "1"}
-        governor.slot = acquire(base, limit)
-        if governor.slot is None:
-            raise ResourceAdmissionError("host supervised task concurrency is saturated")
+                              "adaptive": adaptive == "1",
+                              "wait_seconds": round(time.monotonic() - started, 3)}
     root = os.getpid() if root is None else root
     try:
         governor.observe(root)

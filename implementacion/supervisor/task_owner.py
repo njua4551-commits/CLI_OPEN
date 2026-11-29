@@ -95,7 +95,8 @@ def policy_files(mcp=False):
     files = [HERE / "task_run.ts", HERE / "task_sdk.ts", HERE / "task_trace.ts", HERE / "task_read_worker.py",
              HERE / "task_owner.py", HERE / "workspace.py", HERE / "workspace_limits.py",
              HERE / "resource_limits.py", HERE / "task_limits.py",
-             HERE.parent / "context_policy.py"]
+             HERE.parent / "context_policy.py", HERE.parent / "gateway" / "__main__.py",
+             HERE.parent / "gateway" / "task_ledger.py", HERE.parent / "gateway" / "remote_transport.py"]
     if mcp:
         files.extend((HERE / "task_mcp.ts", HERE / "task_mcp_service.py"))
     return files
@@ -119,11 +120,23 @@ def run_owned(options, sandbox, stack):
     begun = time.monotonic()
     if platform.system() != "Linux" or platform.machine() != "x86_64" or os.geteuid() == 0:
         raise ValueError("unsupported host")
-    if not 1 <= options.port <= 65535 or not 1 <= options.seconds <= 300:
-        raise ValueError("invalid local destination or deadline")
+    if not 1 <= options.seconds <= 300 or not 0 <= options.admission_wait <= 60:
+        raise ValueError("invalid task deadline or admission wait")
+    remote_env = {}
+    if options.remote_url is not None:
+        if (not options.approve_remote or options.recover or options.synthetic_mcp
+                or options.resource_limits != "enforce"):
+            raise ValueError("remote profile requires explicit approval, fresh read and enforced resources")
+        transport = runpy.run_path(str(HERE.parent / "gateway" / "remote_transport.py"))
+        transport["destination"](options.remote_url)
+        name = transport["KEY_ENV"]
+        remote_env[name] = transport["credential"](os.environ.pop(name, None))
+    elif options.approve_remote or not 1 <= options.port <= 65535:
+        raise ValueError("invalid local destination or remote approval")
     # One admission point, before any gateway or native process inherits limits.
     governor = RESOURCE_LIMITS["admit"](
-        options.seconds, mode=options.resource_limits)
+        options.seconds, mode=options.resource_limits,
+        wait_seconds=min(options.admission_wait, max(0, options.seconds - 1)))
     stack.callback(governor.close)
     backend = shutil.which("bwrap", path="/usr/bin:/bin")
     artifacts = ROOT / ".fase1"
@@ -192,6 +205,8 @@ def run_owned(options, sandbox, stack):
                    native_database=[str(native_db), native_info.st_dev, native_info.st_ino],
                    policy=policy, scope="read:input.txt", recovery_key=recovery_key,
                    resource_mode=options.resource_limits)
+    if options.remote_url is not None:
+        binding["remote_url"] = options.remote_url
     if mcp:
         if options.recover and saved.get("scope") != f"synthetic-mcp:{mcp}":
             raise ValueError("synthetic MCP permission changed")
@@ -246,10 +261,11 @@ def run_owned(options, sandbox, stack):
     governor.poll(force=True)
     gateway = stack.enter_context(managed(
         [sys.executable, "-I", "-B", str(HERE.parent / "gateway"), "--listen", "0",
-         "--port", str(options.port), "--model", options.model, "--task-id", options.identity,
+         *(["--remote-url", options.remote_url] if options.remote_url is not None else ["--port", str(options.port)]),
+         "--model", options.model, "--task-id", options.identity,
          "--task-state", str(ledger), "--task-owner", session, workspace,
          *([] if options.recover else ["--create-task"]), "--task-budget", "8", "131072", "4096", "--task-seconds", str(options.seconds)],
-        env={**profile, "CLI_OPEN_GATEWAY_TASK_TOKEN": bearer,
+        env={**profile, **remote_env, "CLI_OPEN_GATEWAY_TASK_TOKEN": bearer,
              "CLI_OPEN_GATEWAY_TASK_BINDING": json.dumps(binding, ensure_ascii=True)}, stdout=subprocess.PIPE,
     ))
     startup_deadline = min(begun + options.seconds, time.monotonic() + 10)

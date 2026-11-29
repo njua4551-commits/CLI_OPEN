@@ -122,9 +122,15 @@ def main(argv=None):
     task.add_argument("source", type=Path)
     task.add_argument("--state", type=Path, required=True)
     task.add_argument("--identity", required=True)
-    task.add_argument("--port", type=int, required=True)
+    destination = task.add_mutually_exclusive_group(required=True)
+    destination.add_argument("--port", type=int)
+    destination.add_argument("--remote-url", help="Fixed HTTPS Chat Completions endpoint")
+    task.add_argument("--approve-remote", action="store_true",
+                      help="Authorize sending this input and task context to the selected provider and possible charges")
     task.add_argument("--model", required=True)
     task.add_argument("--seconds", type=int, default=45)
+    task.add_argument("--admission-wait", type=int, default=0,
+                      help="Wait up to this many seconds for a free resource slot (0–60, within task deadline)")
     task.add_argument("--startup-trace", action="store_true",
                       help="Emit fixed SDK startup timing events on stderr (no task content)")
     task.add_argument("--recover", action="store_true",

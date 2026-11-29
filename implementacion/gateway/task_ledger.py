@@ -55,6 +55,14 @@ class Ledger:
                       "workspace_directory", "native_database", "policy", "scope", "recovery_key", "resource_mode"}
             if scope in ("synthetic-mcp:allow", "synthetic-mcp:deny"):
                 fields.add("receipts")
+            if isinstance(binding, dict) and "remote_url" in binding:
+                if (not create or scope != "read:input.txt" or binding.get("resource_mode") != "enforce"
+                        or not isinstance(binding["remote_url"], str)
+                        or not binding["remote_url"].startswith("https://")
+                        or len(binding["remote_url"]) > 512
+                        or not settings[3].endswith("|https|" + binding["remote_url"]) or settings[4] != 443):
+                    raise ValueError("invalid remote task binding")
+                fields.add("remote_url")
             if (owner is None or not isinstance(binding, dict)
                     or set(binding) != fields
                     or binding["resource_mode"] not in ("off", "advisory", "enforce")
