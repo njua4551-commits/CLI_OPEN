@@ -1,5 +1,9 @@
 # Project state
 
+## CachyOS x86_64 · Accumulated ChatGPT candidate validation
+
+The runtime checkpoint `b21c91896557680b9fe99c8876970d6eecf0ea7f` passed hosted Portable, Linux and OpenCode. Focused local checks passed 38 Python tests, 21 Node cases and the embedded SDK startup check. The synthetic Responses scenario passed and reproduced the known native edit preview race in a disposable workspace. Keep the reviewed edit route for live-source changes. Account-backed qualification requires explicit approval and a reusable private OAuth profile outside the runtime checkout. [Evidence](docs/PRUEBAS.md#cachyos-validation-of-the-accumulated-chatgpt-candidate)
+
 ## Independent continuity audit follow-up
 
 Base `8e87e0a`. The independent audit reported 14 focused tests, 98 discovery passes (4 skips), three green CI jobs, and issues A1–A3/M1–M3/B1–B5. This candidate uses a structured, bounded dispatch count in native failures (legacy errors are unknown); only verified zero dispatch releases a reservation. Explicit acknowledgment retains the reservation and does not send any request. Verified answers survive history-save errors; credential-like answers are withheld from history. UTF-8 history budgets, truncation markers, preflight checks, stdin prompts, pending timestamps and additional tests address the reported failures. No real inference or login; new tests pending execution. Provider stream-size behavior and incremental validation remain separate work, and heuristic secret detection is not a guarantee.

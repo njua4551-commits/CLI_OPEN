@@ -1,5 +1,19 @@
 # Pruebas y evidencia
 
+## CachyOS validation of the accumulated ChatGPT candidate
+
+Runtime `b21c91896557680b9fe99c8876970d6eecf0ea7f` on CachyOS x86_64 with pinned OpenCode `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`. [Hosted Portable, Linux and OpenCode jobs](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46320803322) all succeeded.
+
+| Focused local check | Observed outcome |
+|---|---|
+| Python ChatGPT discovery | 32 passed. Includes process exclusion, bounded Unicode history, durable reservations, uncertain outcomes and persistence failure after verified output. |
+| Python Responses discovery | 6 passed. Includes namespaces, in-place declarations, accumulated limits and rejection of unsupported tools. |
+| Node text transport | 21 passed, including one subtest. Covers incremental SSE cancellation, invalid UTF-8 and forbidden tool declarations and outputs. |
+| Embedded SDK check | SDK ready, OAuth method exposed, zero inference requests. |
+| Synthetic Responses | Both scenarios passed in Bubblewrap. They covered native declarations, call/result correlation, permission grants and denials, SSE, request and token accounting, and interruption before read or search result persistence. The known native edit preview race reproduced in a disposable workspace. |
+
+The account-backed cases remain pending at this offline checkpoint. The discovered private profiles were inside the runtime checkout, which profile validation rejects before opening the credential database. No login or inference was performed and no provider token usage was reported.
+
 ## Offline supervised Responses audit
 
 Baseline `b036f44b1e3f2fa5dc3ee6e49d4982737ddd69c9` on CachyOS Linux x86_64 with Python 3.14.9 and Node 26.13.1. Node transport passed 17 tests including the nested replay of the pinned recording. It covered the text profile's tool rejection, model identity, media types, cancellation and dispatch bounds. Portable passed with 83 Python cases and two environment-dependent skips. Development coverage included simulated correction under a fixed validation command, original checkout and index protection, and an actual stage subprocess rejecting incomplete input. Linux passed with Bubblewrap, loopback concurrency, cancellation, budget and local-provider regressions.

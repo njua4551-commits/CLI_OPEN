@@ -1,5 +1,9 @@
 # Continue CLI_OPEN
 
+## Accumulated ChatGPT candidate validation
+
+The focused offline tests and hosted CI are green at `b21c918`. Run the live cases sequentially after the operator explicitly approves the five-request plan and identifies the existing private profile outside the checkout. Check the pinned catalog first, then use the Fast alias if present. Stop after any failed live case. The integration gate requires satisfactory account-backed results and green CI on the final candidate.
+
 ## Independent continuity audit follow-up
 
 Base `8e87e0a`. The independent audit reported 14 focused tests, 98 discovery passes (4 skips), three green CI jobs, and issues A1–A3/M1–M3/B1–B5. This candidate uses a structured, bounded dispatch count in native failures (legacy errors are unknown); only verified zero dispatch releases a reservation. Explicit acknowledgment retains the reservation and does not send any request. Verified answers survive history-save errors; credential-like answers are withheld from history. UTF-8 history budgets, truncation markers, preflight checks, stdin prompts, pending timestamps and additional tests address the reported failures. No real inference or login; new tests pending execution. Provider stream-size behavior and incremental validation remain separate work, and heuristic secret detection is not a guarantee.

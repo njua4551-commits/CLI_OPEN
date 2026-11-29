@@ -1,5 +1,9 @@
 # Cambios
 
+## Accumulated ChatGPT candidate validation
+
+Recorded the CachyOS and hosted CI evidence for the accumulated ChatGPT candidate and the qualification gaps for native capability reuse.
+
 ## Offline supervised Responses stabilization
 
 Normalized SSE media type casing in the gateway and added a regression for HTTP media type compatibility and model identity. Added `--skip-oauth` to omit the OpenCode profile's two OAuth authorization fixtures when running the supervised loopback tests. [Evidence](PRUEBAS.md#offline-supervised-responses-audit)

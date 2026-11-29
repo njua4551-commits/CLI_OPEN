@@ -1,5 +1,15 @@
 # Technical decisions
 
+## Native capability reuse after the Responses declaration update
+
+- Supervised OAuth tools — `PARCIAL`. The loopback gateway admits bounded function declarations and OpenCode owns tool permissions. A supported credential-preserving OAuth transport for supervised sessions still needs qualification.
+- Native sessions — `EXISTENTE`. The pinned SDK exposes `sessions.create`, `sessions.get` and `sessions.move`. The continuity commands use a bounded local transcript. Restart recovery for a native supervised OAuth session remains open.
+- Code Mode — `EXISTENTE`. Reuse native `execute` after qualifying per-tool permissions and shared budgets for bundled execution.
+- On-demand MCP — `EXTENSIBLE`. Reuse native MCP and tool search. Synthetic Responses declarations exercise the wire layout. Production activation still requires permission, budget and recovery evidence.
+- Skills — `EXISTENTE`. Reuse native skills and commands. Supervised activation needs qualification.
+- Subagents — `EXISTENTE`. Reuse native child sessions and worktrees. Supervised delegation needs shared budget and cancellation evidence.
+- Bounded correction — `PARCIAL`. The current coordinator supports up to three explicitly approved attempts with bounded test feedback and isolated validation. Account-backed multi-attempt qualification remains open.
+
 ## Supervised Responses media type
 
 The loopback relay compares the SSE media type case-insensitively and keeps its existing checks for HTTP status, stream events, completion, and the exact configured model. The supervisor retains native OpenCode permission and tool execution, with gateway-owned budgets. Account-backed supervised tools still require qualification through the native OAuth interface. [HTTP media types](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.3.1)
