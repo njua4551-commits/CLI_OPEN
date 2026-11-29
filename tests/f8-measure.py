@@ -30,17 +30,27 @@ READ_PROFILES = (*NATIVE_READ_PROFILES, *SUPERVISED_READ_PROFILES)
 EDIT_PROFILES = ("native-edit", "supervised-edit")
 
 
-def command(workload, batch="single"):
-    if workload == "context":
-        return [sys.executable, "-I", "-B", FIXTURES[workload]]
+def verified_artifacts():
     suite = runpy.run_path(str(ROOT / "tests/run-suite.py"))
-    paths = []
+    paths, manifest = [], {}
     for name, expected in suite["ARTIFACTS"].items():
         path = ROOT / ".fase1" / name
+        if not path.is_file():
+            raise SystemExit(f"BLOCKED: missing pinned artifact: {name}")
         with path.open("rb") as artifact:
-            if hashlib.file_digest(artifact, "sha256").hexdigest() != expected:
-                raise SystemExit(f"Unexpected pinned artifact: {name}")
+            digest = hashlib.file_digest(artifact, "sha256").hexdigest()
+        official = path.name == "opencode" and digest == suite["OFFICIAL_OPENCODE_SHA"]
+        if digest != expected and not official:
+            raise SystemExit(f"Unexpected pinned artifact: {name}")
         paths.append(path)
+        manifest[name] = {"sha256": digest, "official_release": official}
+    return paths, manifest
+
+
+def command(workload, batch="single", artifacts=None):
+    if workload == "context":
+        return [sys.executable, "-I", "-B", FIXTURES[workload]]
+    paths, _ = verified_artifacts() if artifacts is None else artifacts
     bun, opencode = paths
     backend = shutil.which("bwrap", path="/usr/bin:/bin")
     if backend is None:
@@ -216,29 +226,64 @@ def summarize(results):
 
 
 def main():
+    comparison = runpy.run_path(str(ROOT / "tests/f8_comparison.py"))
+    pairs = comparison["PAIRS"]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("workload", choices=(*FIXTURES, "search", *READ_PROFILES, *EDIT_PROFILES))
+    parser.add_argument("workload", choices=(*FIXTURES, "search", *READ_PROFILES, *EDIT_PROFILES, *pairs))
     parser.add_argument("--runs", type=int, choices=(1, 2, 3), default=2)
     parser.add_argument("--batch", choices=("single", "serial", "parallel"), default="single")
     options = parser.parse_args()
     if platform.system() != "Linux":
         raise SystemExit("The current measurement harness requires Linux")
-    if options.batch != "single" and options.workload not in ("native-named-read", "supervised-read"):
-        parser.error("batch mode requires native-named-read or supervised-read")
-    args = command(options.workload, options.batch)
-    results = []
-    for _ in range(options.runs):
-        with tempfile.TemporaryDirectory(prefix="cli-open-measure-") as home:
-            results.append(measure(args, home))
-    print(json.dumps({
+    if options.batch != "single" and options.workload not in ("native-named-read", "supervised-read", "matched-read"):
+        parser.error("batch mode requires native-named-read, supervised-read or matched-read")
+    if options.workload != "context" and os.geteuid() == 0:
+        raise SystemExit("BLOCKED: OpenCode measurements require an unprivileged user")
+    artifacts = None if options.workload == "context" else verified_artifacts()
+    if options.workload == "search" and not shutil.which("rg", path="/usr/bin:/bin"):
+        raise SystemExit("BLOCKED: search measurements require ripgrep")
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, timeout=10).strip()
+    dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, timeout=10))
+    report = {
         "workload": options.workload, "sample_interval_seconds": INTERVAL,
         "batch": options.batch,
+        "git_head": head, "git_dirty": dirty,
+        "artifacts": {} if artifacts is None else artifacts[1],
         "host": {"architecture": platform.machine(), "logical_cpus": os.cpu_count(),
+                 "kernel": platform.release(), "python": platform.python_version(),
                  "affinity_cpus": len(os.sched_getaffinity(0)),
                  "ram_bytes": os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")},
-        "runs": results,
-        "summary": summarize(results),
-    }, indent=2))
+        "limitations": [
+            "Synthetic provider; no actual model usage or billing.",
+            "Fresh temporary HOME per run; OS caches are not flushed.",
+            "Sampled RSS may count shared pages and miss short-lived children.",
+            "Paired deltas include differing launcher and isolation placement.",
+            "Tool calls count distinct observed tool-result IDs, not native dispatches.",
+        ],
+    }
+    if options.workload in pairs:
+        commands = {name: command(name, options.batch, artifacts) for name in pairs[options.workload]}
+        trials, order = [], []
+        for index in range(options.runs):
+            trial = {}
+            profiles = comparison["order_for_trial"](options.workload, index)
+            order.append(profiles)
+            for name in profiles:
+                with tempfile.TemporaryDirectory(prefix="cli-open-measure-") as home:
+                    result = measure(commands[name], home)
+                comparison["extract"](options.workload, name, result, options.batch)
+                trial[name] = result
+            trials.append(trial)
+        report.update(execution_order=order, runs=trials,
+                      summary=comparison["summarize_pairs"](options.workload, trials, options.batch))
+    else:
+        args = command(options.workload, options.batch, artifacts)
+        results = []
+        for _ in range(options.runs):
+            with tempfile.TemporaryDirectory(prefix="cli-open-measure-") as home:
+                results.append(measure(args, home))
+        report.update(runs=results, summary=summarize(results))
+    print(json.dumps(report, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":

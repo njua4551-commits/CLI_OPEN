@@ -31,7 +31,10 @@ class MeteredProvider(fixture["Provider"]):
             self.server.reply_sent.set()
 
     def observe_request(self, raw, body):
-        self.server.requests.append((time.monotonic(), len(raw), estimate(raw.decode())))
+        tools = body.get("tools") or []
+        schemas = json.dumps(tools, ensure_ascii=False, separators=(",", ":")) if tools else ""
+        self.server.requests.append((time.monotonic(), len(raw), estimate(raw.decode()),
+                                     len(schemas.encode("utf-8")), estimate(schemas)))
         for message in body["messages"]:
             if message["role"] == "tool":
                 self.server.results[message["tool_call_id"]] = message["content"]
@@ -197,6 +200,8 @@ def trial(options):
                               "provider_requests": len(server.requests), "tool_calls": len(server.results),
                               "request_json_bytes": sum(row[1] for row in server.requests),
                               "request_json_token_estimate": sum(row[2] for row in server.requests),
+                              "tool_schema_json_bytes": sum(row[3] for row in server.requests),
+                              "tool_schema_json_token_estimate": sum(row[4] for row in server.requests),
                               "tool_output_token_estimate": sum(map(estimate, server.results.values())),
                               "actual_usage": None, **cancellation}))
         finally:
