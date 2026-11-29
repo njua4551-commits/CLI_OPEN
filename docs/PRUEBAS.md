@@ -1,5 +1,28 @@
 # Pruebas y evidencia
 
+## F8.1/F8.2 · Production admission and adaptive qualification
+
+Fetched `chatgpt/dev` at `a72b640c15cafe213d5f52d24187f598e7425a18`, a direct descendant of `2a8fd3f214a6718a68f0c01a6ab8668cac366729`. The OpenCode profile reproduced a fresh-task rejection at gateway startup. The supervisor sent `resource_mode` while the gateway's exact binding schema excluded that field. The correction and regressions are at `f3737277c8445343a7867a171f2105cdcedb9263`.
+
+Portable ran 49 Python tests, with one skipped, and passed its Python and Node fixtures. Linux passed, including bounded HTTP concurrency and upstream closure within one second of cancellation. Governor regressions retain observed CPU across exited identities and distinguish reused PID start times. Two real CPU workers exceeded the combined owner-loop budget and were reaped before the slot could be reacquired. Slot tests cover simultaneous acquisition, saturation, release, symlinks, hard links and a lower cap with a higher-numbered slot still occupied. Deterministic adaptive observations cover a healthy host, CPU and memory pressure, missing PSI, invalid values and one CPU.
+
+With real CPU affinity restricted using `taskset -c 0`, direct admission reported one visible CPU. At a configured limit of two, fixed admission reported an effective cap of two and adaptive admission reported one.
+
+Production read recovery took 7.064 s and production MCP recovery took 6.115 s. The read fixture checked mode and historical digest rejections against a production ledger and verified that rejected attempts left the operation records and credential count intact. The native direct-edit race remains contained in the existing disposable workspace fixture.
+
+The cgroup v2 mount was read-only in the test environment. Inspection found that the candidate tried to remove its cgroup while the supervisor still belonged to it. The correction checks subtree enablement and restores the original membership before removal. The real attachment and cleanup path remains unqualified. The sampled CPU total is a lower bound for observed identities, and RSS can count shared pages more than once.
+
+All three profiles passed with the correction. The synthetic batch comparison ran after OpenCode exited, on CachyOS x86-64 with four CPUs in the affinity mask and 15.5 GiB RAM. The implementation and measurement scripts matched `f3737277c8445343a7867a171f2105cdcedb9263`. The working tree contained documentation edits only. Each row covers two batches of two independent read attempts with a configured limit of two. Wall time, `wait4` CPU time and sampled peak tree RSS are medians per batch. Latency is the median for completed tasks. Requests and estimated JSON tokens are totals across both batches.
+
+| Policy | Dispatch | Completed | Wall (s) | CPU (s) | Peak RSS (MiB) | Latency (s) | Requests | Estimated JSON tokens |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| Fixed | Serial | 4/4 | 16.027 | 22.240 | 412.7 | 7.377 | 8 | 6,696 |
+| Fixed | Parallel | 4/4 | 8.055 | 16.894 | 756.2 | 7.176 | 8 | 6,696 |
+| Adaptive | Serial | 4/4 | 18.198 | 24.881 | 404.9 | 8.794 | 8 | 6,696 |
+| Adaptive | Parallel | 2/4 | 10.021 | 13.256 | 393.6 | 9.159 | 4 | 3,348 |
+
+The synthetic provider incurred zero billed cost. Each successful task used two requests and an estimated 1,674 request JSON tokens. The two adaptive rejections occurred before provider contact. CPU PSI `some avg10` observed at completion ranged from 20.00 to 35.12 across these trials. Adaptive parallel admission halved the completion count and reduced the sampled peak RSS. The unequal completion count, two trials per mode and varying host pressure prevent attribution of a contention improvement. Keep the policy opt-in and leave F8.2 and F8.3 gated.
+
 | Hito | Comprobación | Resultado |
 |---|---|---|
 | Fase 0 | Git, licencia, manifiesto, lockfiles, guía de contribución y entorno | Inventario completado. Véase [ESTADO.md](../ESTADO.md). |

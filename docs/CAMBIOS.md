@@ -335,3 +335,10 @@ Added `run-read-task` to the existing supervisor, combining the owned SQLite gat
 - Add `--resource-limits off|advisory|enforce`, defaulting to `enforce`, and report enforced limits separately from advisory peaks.
 - Make `task_limits.apply` skip address-space limiting on request and allow the monitor to observe without terminating.
 - Add `tests/test_resource_limits.py` with eleven deterministic regressions for budgets, rlimits, monitoring, slots, PSI, cgroups, advisory reporting, saturation and the policy digest.
+
+### F8.1/F8.2 · Production admission and qualification
+
+- Validate the supervisor's resource mode in the gateway ledger binding. Exercise rejection of a changed mode and the historical `2a8fd3f` policy digest before credential rotation.
+- Count all occupied slots under a bounded admission lock so a lower current cap also accounts for tasks already on higher-numbered slots. Cover simultaneous acquisition, release, saturation and link rejection.
+- Reject invalid host observations conservatively and forward the opt-in admission settings through the synthetic measurement harness. Record adaptive saturation as a task outcome with zero provider requests.
+- Check cgroup subtree controller enablement and migrate the owner back before removing the task cgroup on orderly teardown. Publish successful task output after managed cleanup completes.

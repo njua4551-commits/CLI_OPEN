@@ -1,8 +1,12 @@
 # Project state
 
-## Pending qualification · F8.1 hardening and F8.2 admission preparation
+## F8.1/F8.2 · Production admission correction
 
-The previous checkpoint at `2a8fd3f214a6718a68f0c01a6ab8668cac366729` remains the qualified baseline. This candidate keeps the existing governor and moves production sampling to the task owner's bounded wait loop so violations unwind the existing ExitStack and no monitor thread precedes the pre-exec fork. The slot stays held until managed children are reaped. CPU accounting retains the last sampled ticks of exited process identities; it is still a lower bound, not a kernel-wide cumulative counter. RSS is sampled and can double count shared pages. Slot validation rejects symbolic links and multiple links. Resource mode is bound to recovery. The optional `CLI_OPEN_TASK_ADAPTIVE=1` caps admission using host affinity, available memory and PSI; missing observations reduce the cap to one. This is not native subagent scheduling, and the adaptive policy is not enabled by default. Delegated cgroup lifecycle remains unqualified. Run all three profiles and explicit resource-breach, saturation, cancellation and recovery tests before declaring this checkpoint qualified.
+Fetched `chatgpt/dev` at `a72b640c15cafe213d5f52d24187f598e7425a18`, a fast-forward from base `2a8fd3f214a6718a68f0c01a6ab8668cac366729`. The local branch already contained the fetched commit. Stash `943cc63e2394633be6f67d62a941d1029f18103b` is preserved. The implementation checkpoint `f3737277c8445343a7867a171f2105cdcedb9263` fixes the gateway ledger schema, which had rejected the resource-mode field and prevented fresh production tasks. The shared cap also counts occupied slots above a newly lowered limit.
+
+Portable, Linux and OpenCode passed. Production fixtures passed cancellation, native read recovery in 7.064 s and synthetic MCP recovery in 6.115 s. Changed resource mode and the historical policy digest were rejected. A combined sampled CPU breach reaped both managed test workers and released the slot. The test host used `rlimits+monitor`. Delegated cgroup attachment, effective limits and cleanup require real evidence.
+
+Fixed serial and parallel batches each completed four of four reads, with median batch wall times of 16.027 s and 8.055 s. Adaptive parallel completed two of four reads and rejected two before contacting the provider. Its lower sampled RSS accompanied fewer completions. The evidence does not establish a reduction in contention at equal throughput. The adaptive policy remains opt-in, and native subagent coordination and F8.3 remain gated. [Qualification evidence](docs/PRUEBAS.md#f81f82--production-admission-and-adaptive-qualification)
 
 ## Current checkpoint · F8.0 activation and F8.1 governor
 

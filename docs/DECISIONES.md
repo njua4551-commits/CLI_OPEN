@@ -199,4 +199,8 @@ Boot, prompt dispatch and the supervisor/gateway launch dominate the remaining s
 
 ### F8.1 · One admission point with enforced and advisory accounting
 
+The owner binds the selected resource mode to the ledger and checks it before reopening a native task. Shared admission counts occupancy across all slots, including tasks admitted under an earlier or higher cap. The adaptive policy remains opt-in and rejects excess work at admission. Qualify task success and contention together before changing the default.
+
+Delegated cgroup attachment requires enabled subtree controllers and a writable original membership endpoint for orderly teardown. The owner returns to its original cgroup after managed children exit and then removes the task cgroup. The configured `cpu.max` value is unlimited, so cumulative CPU enforcement still uses sampling and inherited rlimits. A real delegated run must establish attach, effective limits and cleanup, including the owner-loss case.
+
 Admit one supervised task before any gateway or native child starts. Enforce what the process tree can inherit and observe the rest: rlimits for CPU, file size and core dumps, a sampled tree monitor that terminates on a shared CPU, RSS or process breach, and a bounded number of concurrent supervised tasks. Leave `RLIMIT_AS` unset because Bun reserves a large virtual mapping while resident memory stays bounded. Use a delegated cgroup v2 hierarchy when the current user can create one; otherwise report `rlimits+monitor` rather than implying cgroup enforcement. Report PSI and sampled peaks as advisory, never as enforced limits. Do not require root or change host-wide settings. Add the governor sources to the recovery policy digest so pre-F8.1 state is rejected.
