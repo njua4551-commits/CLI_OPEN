@@ -166,3 +166,6 @@ The self-development mission (native `find-skills` integration) is deliberately 
 The text stream is checked incrementally against the existing response and answer byte caps; local cancellation does not guarantee that provider generation or billing stops.
 
 Chat-only credential heuristics also screen common credential-shaped text; they are incomplete and cannot replace explicit disclosure approval. Private abandoned staging files are cleaned on an authorized state mutation; read-only status does not modify them.
+
+
+For the experimental local Responses read-only profile, `bin/cli-open run PROJECT --include FILE --port PORT --model MODEL --responses --prompt 'Explain the selected file.'` uses the existing native SDK and isolated snapshot. It is fresh-only, loopback-only and not a ChatGPT sign-in tool session. No automatic publication. Qualification pending; the existing default Chat Completions path is unchanged.

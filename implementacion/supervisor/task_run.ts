@@ -17,6 +17,7 @@ const settings = await Bun.stdin.json() as {
   remoteRead?: boolean
   userInstruction?: string
   structuredProposal?: boolean
+  responses?: boolean
   projectFiles?: Record<string, number>
   mcp?: { permission: "allow" | "deny"; identity: string; ledger: string; receipts: string; command: string[] }
 }
@@ -28,7 +29,7 @@ const sessionID = Session.ID.make(settings.session)
 const workspaceID = Workspace.ID.make(settings.workspace)
 const filename = join(settings.directory, "input.txt")
 const baseURL = `http://127.0.0.1:${settings.port}/v1`
-const endpoint = baseURL + "/chat/completions"
+const endpoint = baseURL + (settings.responses ? "/responses" : "/chat/completions")
 const provider = "supervised"
 const model = Model.Ref.make({ providerID: Provider.ID.make(provider), id: Model.ID.make(settings.model) })
 const info = { type: "file" as const, size: settings.size, mtimeMs: 0 }
@@ -121,6 +122,10 @@ async function sandboxSpawner(expected?: string[]) {
 }
 
 try {
+  if (settings.responses && (!settings.userInstruction || settings.remoteRead || settings.recover ||
+      settings.resume || settings.mcp || settings.structuredProposal)) {
+    throw new Error("invalid fresh local Responses profile")
+  }
   const mcpModule = settings.mcp ? await import("./task_mcp") : undefined
   const spawner = settings.mcp || project ? await sandboxSpawner(settings.mcp?.command) : memorySpawner
   mark("optional_modules_ready")
@@ -148,9 +153,10 @@ try {
             type: "local", protocol: "legacy", codemode: false, command: settings.mcp.command,
           } } } } : {}),
           providers: { [provider]: {
-            package: "@opencode/ai/providers/openai-compatible",
-            settings: { baseURL, apiKey: settings.bearer },
-            models: { [settings.model]: { capabilities: { tools: true }, limit: { context: 16000, output: settings.userInstruction ? 512 : 256 } } },
+            package: settings.responses ? "@opencode/ai/providers/openai" : "@opencode/ai/providers/openai-compatible",
+            settings: { baseURL, apiKey: settings.bearer, ...(settings.responses ? { transport: "http" } : {}) },
+            models: { [settings.model]: { capabilities: { tools: true }, limit: { context: 16000, output: settings.userInstruction ? 512 : 256 },
+              ...(settings.responses ? { settings: { store: false } } : {}) } },
           } },
         }),
       },

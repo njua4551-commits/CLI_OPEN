@@ -101,6 +101,7 @@ def policy_files(mcp=False):
              HERE / "resource_limits.py", HERE / "task_limits.py",
              HERE.parent / "context_policy.py", HERE.parent / "pins.json", HERE.parent / "gateway" / "__main__.py",
              HERE.parent / "gateway" / "task_ledger.py", HERE.parent / "gateway" / "remote_transport.py",
+             HERE.parent / "gateway" / "responses.py", HERE.parent / "gateway" / "strict_json.py",
              HERE / "task_proposal.py", HERE / "workspace_git.py"]
     files.extend(HERE / name for name in ("task_project.py", "task_project.ts", "task_project_worker.py"))
     if mcp:
@@ -158,6 +159,11 @@ def run_owned(options, sandbox, stack):
     if not 1 <= upstream_timeout <= 300:
         raise ValueError("invalid provider inactivity timeout")
     instruction = getattr(options, "user_instruction", None)
+    responses = getattr(options, "responses", False)
+    if responses and (instruction is None or options.remote_url is not None or options.approve_remote
+                      or options.recover or options.synthetic_mcp or options.resource_limits != "enforce"
+                      or getattr(options, "structured_proposal", False)):
+        raise EnvironmentUnavailable("Responses requires a fresh enforced local read task without structured proposals.")
     if instruction is not None and (options.recover or options.synthetic_mcp or options.resource_limits != "enforce"):
         raise ValueError("user instruction requires fresh enforced read profile")
     limits = (getattr(options, "max_requests", 8), getattr(options, "max_input_bytes", 131072),
@@ -330,6 +336,7 @@ def run_owned(options, sandbox, stack):
     gateway = stack.enter_context(managed(
         [sys.executable, "-I", "-B", str(HERE.parent / "gateway"), "--listen", "0",
          *(["--remote-url", options.remote_url] if options.remote_url is not None else ["--port", str(options.port)]),
+         *(["--responses"] if responses else []),
          "--model", options.model, "--task-id", options.identity,
          "--task-state", str(ledger), "--task-owner", session, workspace,
          *([] if options.recover else ["--create-task"]), "--task-budget", *map(str, limits), "--task-seconds", str(options.seconds)],
@@ -351,7 +358,8 @@ def run_owned(options, sandbox, stack):
     settings = dict(session=session, workspace=workspace, directory=str(workspace_dir),
                     database=str(native_db), worker=worker, size=len(data),
                     port=int(ready[1]), model=options.model, bearer=bearer, recover=options.recover, resume=resume,
-                    startupTrace=options.startup_trace, remoteRead=options.remote_url is not None)
+                    startupTrace=options.startup_trace, remoteRead=options.remote_url is not None,
+                    responses=responses)
     if instruction is not None:
         settings["userInstruction"] = instruction
         settings["structuredProposal"] = options.structured_proposal
@@ -396,6 +404,15 @@ def run_owned(options, sandbox, stack):
             report["_proposal_binding"] = (
                 versions if project else {"source_digest": binding["source_digest"], "source_version": binding["source_version"]}
             )
+        if responses:
+            report["local_responses"] = {
+                "model": options.model, "requests": len(operations),
+                "reserved_input_bytes": sum(row[1] for row in operations),
+                "reserved_output_tokens": sum(row[2] for row in operations),
+                "reported_prompt_tokens": sum(row[3] for row in operations) if all(row[3] is not None for row in operations) else None,
+                "reported_completion_tokens": sum(row[4] for row in operations) if all(row[4] is not None for row in operations) else None,
+                "account_backed": False, "billing_verified": False,
+            }
         if options.remote_url is not None:
             report["remote"] = {
                 "endpoint": options.remote_url, "model": options.model, "requests": len(operations),

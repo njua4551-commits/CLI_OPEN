@@ -317,6 +317,8 @@ def main(argv=None):
                      help="Review a model-proposed replacement in this Git project, without publishing")
     run.add_argument("--structured-proposal", action="store_true",
                      help="Use a JSON schema for the final proposal with a compatible local provider")
+    run.add_argument("--responses", action="store_true",
+                     help="Experimental fresh local Responses function-tool task (no OAuth or remote endpoint)")
     target = run.add_mutually_exclusive_group(required=True)
     target.add_argument("--port", type=int)
     target.add_argument("--remote-url")
