@@ -136,7 +136,15 @@ try {
           firstProvider = false
           mark("first_provider")
         }
-        return fetch(request, { redirect: "error" })
+        const response = await fetch(request, { redirect: "error" })
+        // The authenticated gateway reserves 429 for a terminal task budget denial.
+        // Translate it at the SDK boundary so provider backoff does not retry it.
+        if (response.status === 429) {
+          await response.body?.cancel()
+          console.error("Supervised task budget exhausted.")
+          return Response.json({ error: { message: "Task budget exhausted" } }, { status: 400 })
+        }
+        return response
       },
     }, provider, driver(spawner), ({ get }) => Effect.gen(function* () {
       if (settings.recover) {
@@ -189,7 +197,7 @@ try {
       current = yield* host.sessions.get({ sessionID })
     }
     mark("session_idle")
-    const history = yield* host.message.list({ sessionID })
+    const history = yield* host.message.list({ sessionID, order: "asc" })
     const parts = history.data.flatMap((message) => message.type === "assistant" ? message.content : [])
     const complete = parts.findLast((part) => part.type === "tool" && part.name === "read" && part.state.status === "completed")
     if (mcp) yield* Effect.sync(mcp.reconcile)

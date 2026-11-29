@@ -16,6 +16,21 @@ If dependencies are missing, explicitly opt in to the Arch package installation 
 
 The remote smoke fixture is opt-in only. It requires a locally supplied key, the exact HTTPS endpoint, model and operator approval. It sends only a synthetic marker for qualification. TLS uses the system trust store; proxies and custom CA environment overrides are not inherited. Token/byte limits do not guarantee a monetary limit. A missing usage field does not itself invalidate a complete SSE stream. No automatic retries or remote recovery are provided.
 
+## Run a supervised file task
+
+With a local Chat Completions server already listening on loopback, select its port and exact model ID.
+
+```sh
+bin/cli-open run ./README.md --port 8080 --model local-model \
+  --prompt 'Summarize the setup steps in this file.'
+```
+
+Use `--prompt-stdin` for a multiline instruction. Each run opens a fresh native session and prints JSON. The gateway and isolated file worker start automatically. `--state` selects a new private state directory for the session and budget ledger. See `run --help` for deadline and budget settings.
+
+For a single tracked text file of up to 4096 bytes, add `--propose-edit "$PWD"` and save the JSON report. Examine the proposed changes and approval digest before passing the `proposal` object on stdin to `bin/cli-open apply-workspace "$PWD" --approve DIGEST`. The approved commit is created on a separate review branch.
+
+Browse [Vercel's Skills Directory](https://skills.sh/) to discover skills without installing a package. The upstream `npx skills find` workflow can install a selected result. The supervised file task currently exposes its isolated read tool.
+
 ## Develop and test
 
 Use Git and Python 3.11 or later. The portable profile also uses Node.js 18 or later and ripgrep for its JavaScript and path-discovery fixtures. The full Linux and OpenCode profiles require an unprivileged Linux x86-64 user, working Bubblewrap namespaces, loopback sockets, and the tools reported by the supervisor. The suspended-restart fixture uses Linux PID file descriptors to signal only the synthetic native process it owns.

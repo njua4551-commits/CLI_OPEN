@@ -58,6 +58,7 @@ def preflight():
     if (ROOT / ".fase1/opencode/packages/sdk/node_modules/effect").is_dir():
         python("tests/d079-sdk-admission.py")
         python("tests/d0710-task.py")
+        python("tests/cachyos-run.py")
         python("tests/d0714-task.py")
     elif os.environ.get("CI") == "true":
         raise SystemExit("BLOCKED: OpenCode CI requires pinned SDK dependencies")

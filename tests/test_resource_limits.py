@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -267,23 +268,16 @@ class ResourceLimitsTest(unittest.TestCase):
         self.assertIn("peak_processes", summary["advisory"])
 
     def test_enforce_admission_rejects_when_slots_are_saturated(self):
-        code = (
-            "import os, runpy\n"
-            f"limits = runpy.run_path({str(SUPERVISOR / 'resource_limits.py')!r})\n"
-            "base = limits['slot_directory']()\n"
-            "env = {'CLI_OPEN_TASK_CONCURRENCY': '2'}\n"
-            "limit = limits['concurrency_limit'](env=env, cpus=4)\n"
-            "held = [limits['acquire'](base, limit) for _ in range(limit)]\n"
-            "assert all(held), held\n"
-            "try:\n"
-            "    limits['admit'](5, mode='enforce', env=env, concurrency_base=base)\n"
-            "    print('admitted')\n"
-            "except ValueError as error:\n"
-            "    print('rejected')\n"
-        )
-        result = run_python(code)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "rejected")
+        limits = module("resource_limits.py")
+        env = {"CLI_OPEN_TASK_CONCURRENCY": "2"}
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            base = limits["slot_directory"](directory)
+            for _ in range(2):
+                held = limits["acquire"](base, 2)
+                self.assertIsNotNone(held)
+                stack.enter_context(held[1])
+            with self.assertRaises(limits["AdmissionBusy"]):
+                limits["admit"](5, mode="enforce", env=env, concurrency_base=base)
 
     def test_bounded_wait_admits_after_slot_release(self):
         code = (
