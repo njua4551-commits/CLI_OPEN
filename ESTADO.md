@@ -6,7 +6,7 @@ Fast-forwarded `fase-1` from `8d515127c987513a90a7e911fc15ac12db9624a4` to the f
 
 Portable, Linux and OpenCode passed. Strict doctor readiness passed on the host. The supervised `run` path qualifies synthetic user-directed reading, single-file proposals, persistent request and token reservations, stale-source denial and digest-approved publication. Chat Completions streaming delivers a small complete event before the upstream closes. Cancellation remains qualified. The host uses rlimits and the process monitor fallback.
 
-Local CPU inference with Qwen3-1.7B completed a supervised native read and returned the correct random value with two completed gateway operations. Llama 3.2 1B exercised the same read path and failed the grounded answer check. Live external inference awaits explicit approval and a locally configured credential.
+Local CPU inference with Qwen3-1.7B completed a supervised native read and returned the correct random value with two completed gateway operations. A focused structured proposal also passed exact replacement checks and isolated review. Llama 3.2 1B exercised the same read path and failed the grounded answer check. Live external inference awaits explicit approval and a locally configured credential.
 
 Daily-use qualification remains open. The current user-facing run creates a fresh single-file session. Interactive continuity, model-directed project search, multi-file editing, bounded project builds and tests, persistent provider selection, automatic model startup, F8.3 activation and native skill loading remain pending. The self-development exercise requires those project tool and validation boundaries. [Qualification evidence](docs/PRUEBAS.md#cachyos-supervised-run-qualification)
 
