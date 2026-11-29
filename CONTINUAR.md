@@ -8,9 +8,9 @@ The persisted OAuth profile passed one review-only proposal on CachyOS. Use the 
 
 The `938ebfa` text qualification is not a tool-session qualification. The text owner uses `experimental.generate.text`, denies all native permissions, and requires one approved user message and one dispatch. Its transport rejects tool definitions, tool results and function-call output. Regression coverage explicitly rejects orphan function/custom-tool argument events, even alongside valid text.
 
-The separate supervised loopback path uses `implementacion/gateway/responses.py`. It supports function call and result items, but its relay still requires the literal SSE media type and exact requested model identity. The text-path fix does not change that relay. Treat these as potential compatibility issues, not observed OAuth tool failures; do not relax its validation speculatively.
+The supervised loopback path uses `implementacion/gateway/responses.py` for function-call and result items. Its relay accepts case variants of the SSE media type and requires the exact configured model identity. Record provider-specific media type or model differences before proposing a compatibility change. For offline qualification without authorization fixtures, run `python3 -I -B tests/run-suite.py opencode --skip-oauth`. [Evidence](docs/PRUEBAS.md#offline-supervised-responses-audit)
 
-Before a supervised OAuth tool implementation, establish the officially supported SDK interface, and qualify synthetic fixtures for a permitted read, a denied read, matching call/result identifiers, a final grounded answer, stream labeling/model identity, cancellation, resource and request budgets, and rejection of unsupported calls. Keep credentials with the native provider and keep the text profile separate. No new account-backed requests were made in this audit. The added regressions require execution on checkout; no new test pass is claimed.
+Before implementing supervised OAuth tools, establish the officially supported SDK interface and qualify that interface with synthetic fixtures for permitted and denied reads, matching call/result identifiers, a final grounded answer, SSE and model identity, cancellation, resource and request budgets, and rejection of unsupported calls. Keep credentials with the native provider and retain the separate text profile.
 
 ## Bounded development candidate
 

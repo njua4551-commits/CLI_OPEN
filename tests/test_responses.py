@@ -15,9 +15,10 @@ RESPONSES = runpy.run_path(str(GATEWAY / "responses.py"))
 
 class Stream(io.BytesIO):
     status = 200
+    content_type = "text/event-stream"
 
     def getheader(self, _name, _default=None):
-        return "text/event-stream"
+        return self.content_type
 
 
 def encode(event):
@@ -30,6 +31,28 @@ def summary(kind, value):
 
 
 class ResponsesTest(unittest.TestCase):
+    def test_media_type_is_case_insensitive_and_model_remains_exact(self):
+        identity = dict(id="fixture", model="fixture")
+        data = encode(dict(type="response.created", response=identity))
+        data += encode(dict(type="response.completed", response={**identity, "status": "completed"}))
+        for media_type, model, error in (
+            ("TEXT/Event-Stream; charset=utf-8", "fixture", None),
+            ("text/plain", "fixture", "upstream rejected Responses stream"),
+            ("text/event-stream", "fixture-2026-01-01", "invalid Responses identity"),
+        ):
+            with self.subTest(media_type=media_type, model=model):
+                stream = Stream(data)
+                stream.content_type = media_type
+                output = []
+                args = (stream, model, output.append, threading.Event(), 8192, None)
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        RESPONSES["relay"](*args)
+                    self.assertEqual(output, [])
+                else:
+                    self.assertEqual(RESPONSES["relay"](*args), ("complete", (None, None)))
+                    self.assertEqual(b"".join(output), data)
+
     def test_disconnect_during_upstream_read_preserves_cancelled_outcome(self):
         complete = runpy.run_path(str(GATEWAY / "__main__.py"))["complete_streaming"]
         disconnected = threading.Event()

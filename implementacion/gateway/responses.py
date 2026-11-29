@@ -117,7 +117,8 @@ def check_summary(event, kind):
 
 
 def relay(response, model, sink, cancelled, max_bytes, check_usage):
-    if response.status != 200 or response.getheader("Content-Type", "").split(";")[0].strip() != "text/event-stream":
+    media_type = response.getheader("Content-Type", "").partition(";")[0].strip().lower()
+    if response.status != 200 or media_type != "text/event-stream":
         raise ValueError("upstream rejected Responses stream")
     frame = []
     total = 0

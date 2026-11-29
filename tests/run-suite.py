@@ -61,7 +61,7 @@ def chatgpt_preflight():
     print("PASS embedded OAuth check, browser preparation, timeout cleanup and private profile", flush=True)
 
 
-def preflight():
+def preflight(skip_oauth=False):
     if not shutil.which("rg", path="/usr/bin:/bin"):
         raise SystemExit("BLOCKED: OpenCode search fixtures require ripgrep inside the Bubblewrap PATH")
     for relative, expected in ARTIFACTS.items():
@@ -92,7 +92,8 @@ def preflight():
         python("tests/cachyos-run.py")
         python("tests/cachyos-project.py")
         python("tests/d0714-task.py")
-        chatgpt_preflight()
+        if not skip_oauth:
+            chatgpt_preflight()
     elif os.environ.get("CI") == "true":
         raise SystemExit("BLOCKED: OpenCode CI requires pinned SDK dependencies")
     else:
@@ -104,6 +105,9 @@ def preflight():
         ("fase6-d07-chatgpt-auth",),
     )
     for fixture, *options in fixtures:
+        if skip_oauth and fixture == "fase6-d07-chatgpt-auth":
+            print("SKIP OAuth authorization fixtures (--skip-oauth)", flush=True)
+            continue
         run(*supervisor["bubblewrap_command"](
             shutil.which("bwrap"), mounts, [
                 "/usr/bin/env", "HOME=/tmp", "/fixture/bun", f"/tests/{fixture}.ts", "/fixture/opencode",
@@ -115,7 +119,9 @@ def preflight():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("profile", choices=("portable", "linux", "opencode"))
-    profile = parser.parse_args().profile
+    parser.add_argument("--skip-oauth", action="store_true", help="omit OAuth authorization fixtures")
+    args = parser.parse_args()
+    profile = args.profile
     if profile == "portable":
         python("-m", "unittest", "discover", "-s", "tests")
         for fixture in ("fase7-memoria", "fase7-contexto", "fase7-lineabase"):
@@ -139,7 +145,7 @@ def main():
                             "fase6-concurrencia", "fase6-d07-cancel", "fase6-d07-budget", "fase6-d07-persist"):
                 python(f"tests/{fixture}.py")
         else:
-            preflight()
+            preflight(args.skip_oauth)
     print(f"PASS profile: {profile}")
 
 

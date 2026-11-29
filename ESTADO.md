@@ -1,5 +1,9 @@
 # Project state
 
+## CachyOS x86_64 · Offline supervised transport stabilization
+
+`chatgpt/dev` advanced to `b036f44b1e3f2fa5dc3ee6e49d4982737ddd69c9` by fast-forward. Node transport, Portable and Linux passed on the baseline. The focused Responses regressions and OpenCode with `--skip-oauth` passed with the SSE media type correction. Simulated upstreams confirmed supervised reads, denial, tool result correlation, cancellation and budgets. The pinned native edit preview race reproduced on a disposable file. Keep live-source native editing outside the qualified scope. Review the branch diff and run CI for the candidate before integrating. Native OAuth tools and credential renewal remain separate gates. [Evidence](docs/PRUEBAS.md#offline-supervised-responses-audit)
+
 ## CachyOS x86_64 · ChatGPT Fast text proposal verified
 
 The integrated transport incorporates `eb0e35de7285afebaf76dfaed4c6ee8a051dc1fb` on baseline `6b222fd3cb314a9696f50ba670848c30320acd70`. Fifteen focused Node tests and four Python tests passed. A single real `gpt-5.6-luna-fast` request reused the saved OAuth profile, passed stream validation and produced a local review-only proposal. The provider reported 222 input and 194 output tokens. [Evidence](docs/PRUEBAS.md#chatgpt-fast-live-validation)

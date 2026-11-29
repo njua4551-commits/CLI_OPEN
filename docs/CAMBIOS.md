@@ -1,5 +1,9 @@
 # Cambios
 
+## Offline supervised Responses stabilization
+
+Normalized SSE media type casing in the gateway and added a regression for HTTP media type compatibility and model identity. Added `--skip-oauth` to omit the OpenCode profile's two OAuth authorization fixtures when running the supervised loopback tests. [Evidence](PRUEBAS.md#offline-supervised-responses-audit)
+
 ## ChatGPT text transport compatibility
 
 Integrated the content-type fix from `eb0e35d` with native catalog alias resolution, validation of the recorded GPT-5.5 snapshot, and fixed SSE diagnostic codes. Added offline regressions and verified one live Fast proposal without applying it. [Evidence](PRUEBAS.md#chatgpt-fast-live-validation)

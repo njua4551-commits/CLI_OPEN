@@ -1,5 +1,15 @@
 # Pruebas y evidencia
 
+## Offline supervised Responses audit
+
+Baseline `b036f44b1e3f2fa5dc3ee6e49d4982737ddd69c9` on CachyOS Linux x86_64 with Python 3.14.9 and Node 26.13.1. Node transport passed 17 tests including the nested replay of the pinned recording. It covered the text profile's tool rejection, model identity, media types, cancellation and dispatch bounds. Portable passed with 83 Python cases and two environment-dependent skips. Development coverage included simulated correction under a fixed validation command, original checkout and index protection, and an actual stage subprocess rejecting incomplete input. Linux passed with Bubblewrap, loopback concurrency, cancellation, budget and local-provider regressions.
+
+The new `python3 -I -B tests/test_responses.py` regression reproduced rejection of mixed-case SSE against the baseline relay and passed with the correction. The focused file passed all four tests. It also confirmed rejection of another media type and an unexpected model identity. No real ChatGPT requests or OAuth sign-ins were performed.
+
+The synthetic Responses fixture exercised function-call SSE, permitted and denied reads, matching result call IDs, and a final answer emitted only after verifying the permitted file content and denial. It also checked downstream cancellation, pre-dispatch limits, usage persistence and subprocess cleanup. The pinned native edit diagnostic reproduced the known stale-preview overwrite on a disposable file. Keep the product's separate copy and reviewed publication boundary for edits. [Native edit evidence](#d074--native-edit-permission-preview-race)
+
+`python3 -I -B tests/run-suite.py opencode --skip-oauth` passed with the correction. It ran the pinned OpenCode CLI and SDK, including native tool lifecycle, project proposal validation, and read-result interruption. It omitted the embedded authorization preflight and the standalone authorization fixture. The GitHub workflow does not run on a push to `chatgpt/dev` without a matching pull request trigger.
+
 ## ChatGPT Fast live validation
 
 Offline on CachyOS x86_64, 15 Node transport tests and four Python ChatGPT tests passed. The Node cases replayed the complete pinned OpenCode recording, rejected unrecognized model identities, and checked strict body validation with an alternate or missing media type. The persisted OAuth catalog identified `gpt-5.6-luna-fast` as a native alias of `gpt-5.6-luna`.

@@ -1,5 +1,9 @@
 # Technical decisions
 
+## Supervised Responses media type
+
+The loopback relay compares the SSE media type case-insensitively and keeps its existing checks for HTTP status, stream events, completion, and the exact configured model. The supervisor retains native OpenCode permission and tool execution, with gateway-owned budgets. Account-backed supervised tools still require qualification through the native OAuth interface. [HTTP media types](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.3.1)
+
 ## ChatGPT response media type and model identity
 
 Classify the response media type for bounded diagnostics. Pass a body to the native SDK only after capped reading and SSE validation. Resolve enabled OpenAI model aliases with the pinned SDK catalog, enforce the resolved slug on the request, and admit only explicitly evidenced snapshot identifiers in the response.
