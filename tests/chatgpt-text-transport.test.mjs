@@ -108,3 +108,24 @@ test("caller cancellation closes a stalled response reader", async () => {
   assert.equal(gate.state.requests, 1)
   assert.equal(gate.state.completed, false)
 })
+
+
+test("local discovery probes neither dispatch nor alter diagnostic state", async () => {
+  let sends = 0
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () => {
+    sends++
+    return new Response(stream, { headers: { "content-type": "text/event-stream" } })
+  })
+  for (const url of ["http://localhost:1234/v1/models", "http://localhost:11434/api/tags",
+    "http://127.0.0.1:8000/v1/models"]) {
+    await assert.rejects(gate.fetch(url))
+    assert.equal(gate.state.phase, "not-called")
+    assert.equal(gate.state.requests, 0)
+  }
+  await gate.fetch(request())
+  assert.equal(sends, 1)
+  assert.equal(gate.state.requests, 1)
+  assert.equal(gate.state.phase, "completed")
+  await assert.rejects(gate.fetch("http://localhost:1234/v1/models"))
+  assert.equal(gate.state.phase, "completed")
+})

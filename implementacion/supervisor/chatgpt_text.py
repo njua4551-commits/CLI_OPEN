@@ -21,8 +21,48 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 
 
+# Exact messages only; never forward provider bodies or arbitrary exception text.
+NATIVE_DIAGNOSTICS = frozenset((
+    "SDK initialization failed: pinned Bun checksum mismatch.",
+    "SDK initialization failed: pinned dependencies unavailable.",
+    "SDK initialization failed: pinned source mismatch.",
+    "Invalid native operation deadline.",
+    "ChatGPT authentication is missing. Run chatgpt-login.",
+    "Another ChatGPT operation is using this profile.",
+    "Native operation timed out. No automatic retry.",
+    "ChatGPT operation failed. No automatic retry.",
+    "SDK initialization failed.",
+    "Native ChatGPT integration or OAuth method unavailable.",
+    "Browser authorization did not complete. Check account consent and the local callback.",
+    "ChatGPT authentication is missing or incompatible. Run chatgpt-login with a dedicated profile.",
+    "Native model catalog unavailable.",
+    "Selected model unavailable or aliased. Run chatgpt-models.",
+    "Native generation failed before a verified response.",
+    "ChatGPT authorization expired or was revoked. Sign in with a new private profile.",
+    "ChatGPT denied authorization, model access or plan eligibility.",
+    "ChatGPT model or Responses route unavailable.",
+    "ChatGPT quota or rate limit reached.",
+    "ChatGPT network or TLS connection failed, or the provider redirected.",
+    "ChatGPT returned an invalid or incomplete response.",
+    "Native request rejected by the text transport.",
+    "Native generation could not resolve the model or renew ChatGPT authorization.",
+))
+
+
 class NativeOperationError(ValueError):
     """A fixed diagnostic safe to display in the terminal."""
+
+
+def native_failure(raw):
+    if len(raw) <= 4096:
+        try:
+            result = json.loads(raw)
+        except (ValueError, UnicodeError, RecursionError):
+            result = None
+        if (isinstance(result, dict) and set(result) == {"error"}
+                and isinstance(result["error"], str) and result["error"] in NATIVE_DIAGNOSTICS):
+            return NativeOperationError(result["error"])
+    return NativeOperationError("ChatGPT operation failed. No automatic retry.")
 
 
 def prompt_for(prompt, files, *, feedback=None, create_paths=()):
@@ -149,7 +189,8 @@ def invoke(options, prompt=None):
                 raise NativeOperationError("Native operation timed out. No automatic retry.")
             time.sleep(0.05)
         if child.returncode:
-            raise NativeOperationError("ChatGPT operation failed. No automatic retry.")
+            output.seek(0)
+            raise native_failure(output.read(4097))
         if time.monotonic() >= until:
             raise NativeOperationError("Native operation timed out. No automatic retry.")
         if proposal:

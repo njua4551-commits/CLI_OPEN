@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import subprocess
 import sys
 import tempfile
 import time
@@ -19,20 +20,70 @@ from types import SimpleNamespace
 HERE = Path(__file__).resolve().parent
 
 
+class DevelopmentDiagnostic(ValueError):
+    """Fixed, non-sensitive diagnostics for the public development command."""
+
+
 def feedback_for(report, validation):
     policy = runpy.run_path(str(HERE.parent / "context_policy.py"))
-    # Reject, rather than attempting to redact, potentially sensitive output.
-    # This heuristic does not prove absence of secrets; feedback disclosure
-    # is independently authorized and disabled by default.
     output = validation["output"]
-    if not isinstance(output, str) or policy["looks_secret"](output):
-        raise ValueError("test output may contain credentials")
-    data = {"previous_proposal": report["proposal"], "exit_code": validation["exit_code"],
-            "output": output[-1200:]}
-    value = json.dumps(data, ensure_ascii=True, separators=(",", ":"))
-    if len(value.encode("ascii")) > 4096 or policy["looks_secret"](value):
+    proposal = report["proposal"]
+
+    def encode(value):
+        return json.dumps(value, ensure_ascii=True, separators=(",", ":"))
+
+    # Check the original disclosure, not just its shortened representation.
+    if (not isinstance(output, str) or policy["looks_secret"](output)
+            or policy["looks_secret"](encode(proposal))):
+        raise ValueError("test feedback may contain credentials")
+
+    tail = output[-1200:]
+
+    def fit(previous, omitted=False):
+        data = {"previous_proposal": previous, "exit_code": validation["exit_code"], "output": ""}
+        if omitted:
+            data["proposal_text_omitted"] = True
+        if len(encode(data).encode("ascii")) > 4096:
+            return None, 0
+        # ASCII JSON escaping can expand Unicode, quotes and backslashes.
+        low, high = 0, len(tail)
+        while low < high:
+            size = (low + high + 1) // 2
+            data["output"] = tail[-size:] if size else ""
+            if len(encode(data).encode("ascii")) <= 4096:
+                low = size
+            else:
+                high = size - 1
+        data["output"] = tail[-low:] if low else ""
+        return encode(data), low
+
+    value, useful = fit(proposal)
+    if value is None or useful < min(300, len(tail)):
+        summary = {"edits": [{"operation": edit["operation"], "path": edit["path"]}
+                             for edit in proposal["edits"]]}
+        value, _ = fit(summary, omitted=True)
+    if value is None or policy["looks_secret"](value):
         raise ValueError("feedback exceeds its disclosure budget")
     return value
+
+
+def stage_result(raw, returncode):
+    if len(raw) > 262144:
+        raise ValueError("development stage result exceeds limit")
+    if returncode:
+        try:
+            result = json.loads(raw)
+        except (ValueError, UnicodeError, RecursionError):
+            result = None
+        chat = runpy.run_path(str(HERE / "chatgpt_text.py"))
+        if (isinstance(result, dict) and set(result) == {"error"}
+                and isinstance(result["error"], str) and result["error"] in chat["NATIVE_DIAGNOSTICS"]):
+            raise DevelopmentDiagnostic(result["error"])
+        raise ValueError("development stage failed; no automatic retry")
+    result = json.loads(raw)
+    if not isinstance(result, dict) or "error" in result:
+        raise ValueError("invalid development stage result")
+    return result
 
 
 def stage(operation, settings, seconds):
@@ -49,16 +100,8 @@ def stage(operation, settings, seconds):
         env=os.environ.copy(), stdin=subprocess.PIPE, stdout=output,
     ) as child:
         child.communicate(json.dumps(settings, ensure_ascii=True).encode("ascii"), timeout=seconds + 2)
-        if child.returncode:
-            raise ValueError("development stage failed; no automatic retry")
         output.seek(0)
-        raw = output.read(262145)
-        if len(raw) > 262144:
-            raise ValueError("development stage result exceeds limit")
-        result = json.loads(raw)
-        if not isinstance(result, dict):
-            raise ValueError("invalid development stage result")
-        return result
+        return stage_result(output.read(262145), child.returncode)
 
 
 def infer_stage(options, prompt):
@@ -82,7 +125,11 @@ def capture_new(root, names, workspace):
     directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         for name in names:
-            if workspace["snapshot"](directory, name) is not None:
+            try:
+                existing = workspace["snapshot"](directory, name)
+            except FileNotFoundError:
+                raise DevelopmentDiagnostic("The parent directory must exist.") from None
+            if existing is not None:
                 raise ValueError("new-file path already exists")
     finally:
         os.close(directory)
@@ -127,6 +174,14 @@ def develop(options, sandbox, *, infer=None, review=None, validate=None):
     # Fail on dirty/untracked selected files before consuming model quota.
     base_checks = [{**item, "operation": "create" if item["path"] in create else "replace"} for item in sources]
     git["check_base"](root, target[2], base_checks)
+    # Reject incompatible Git trees before paying for any inference.
+    try:
+        validation["snapshot_entries"](root, target[2], git,
+                                       min(deadline, time.monotonic() + options.test_seconds))
+    except ValueError:
+        raise DevelopmentDiagnostic(
+            "Validation requires a bounded Git tree containing only regular tracked files."
+        ) from None
 
     def verify():
         if git["base_commit"](root) != target[2]:

@@ -1,6 +1,7 @@
 """Portable candidate Git tree and bounded correction policy tests."""
 import hashlib
 import json
+import sys
 from pathlib import Path
 import runpy
 import tempfile
@@ -118,13 +119,71 @@ class DevelopmentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "selected files"):
             proposal["review_answer"](answer, target, binding, None, read_paths=[])
 
-    def test_sensitive_feedback_and_large_feedback_rejected(self):
+    def test_sensitive_feedback_rejected_before_truncation(self):
         report = {"proposal": {"edits": []}}
         with self.assertRaises(ValueError):
-            self.flow["feedback_for"](report, {"exit_code": 1, "output": "-----BEGIN PRIVATE KEY-----"})
+            self.flow["feedback_for"](report, {"exit_code": 1,
+                                      "output": "-----BEGIN PRIVATE KEY-----" + "x" * 1500})
+        report = {"proposal": {"edits": [{"operation": "replace", "path": "example.py",
+                                         "text": "-----BEGIN PRIVATE KEY-----"}]}}
         with self.assertRaises(ValueError):
-            self.flow["feedback_for"]({"proposal": {"edits": [{"text": "x" * 4097}]}},
-                                      {"exit_code": 1, "output": ""})
+            self.flow["feedback_for"](report, {"exit_code": 1, "output": ""})
+
+    def test_feedback_truncates_serialized_bytes_and_compacts(self):
+        for text in ("x" * 3000, "x" * 4097, "é" * 1500):
+            with self.subTest(length=len(text)):
+                report = {"proposal": {"edits": [{"operation": "replace", "path": "example.py", "text": text}]}}
+                value = self.flow["feedback_for"](report, {"exit_code": 1, "output": "é" * 1200})
+                self.assertLessEqual(len(value.encode("ascii")), 4096)
+                data = json.loads(value)
+                self.assertGreaterEqual(len(data["output"]), 300)
+                self.assertEqual(data["exit_code"], 1)
+                self.assertEqual(data["previous_proposal"]["edits"][0]["path"], "example.py")
+                if data.get("proposal_text_omitted"):
+                    self.assertNotIn("text", data["previous_proposal"]["edits"][0])
+
+    def test_feedback_preserves_normal_proposal(self):
+        report = {"proposal": {"edits": [{"operation": "replace", "path": "example.py", "text": "x" * 3000}]}}
+        value = self.flow["feedback_for"](report, {"exit_code": 1, "output": "x" * 1200})
+        data = json.loads(value)
+        self.assertEqual(data["previous_proposal"], report["proposal"])
+        self.assertGreaterEqual(len(data["output"]), 300)
+        self.assertLessEqual(len(value.encode("ascii")), 4096)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "real stage requires Linux")
+    def test_real_stage_process_fails_safely_without_network(self):
+        # A real subprocess with deliberately incomplete input, no SDK or auth.
+        # Previously stage() failed with NameError before spawning the child.
+        with self.assertRaisesRegex(ValueError, "development stage failed"):
+            self.flow["stage"]("infer", {}, 5)
+
+    def test_fixed_stage_diagnostics_only(self):
+        chat = runpy.run_path(str(HERE / "chatgpt_text.py"))
+        for message in ("ChatGPT authentication is missing. Run chatgpt-login.",
+                        "ChatGPT quota or rate limit reached."):
+            raw = json.dumps({"error": message}).encode()
+            self.assertEqual(str(chat["native_failure"](raw)), message)
+            with self.assertRaises(self.flow["DevelopmentDiagnostic"]) as error:
+                self.flow["stage_result"](raw, 1)
+            self.assertEqual(str(error.exception), message)
+        raw = b'{"error":"synthetic private error"}'
+        self.assertEqual(str(chat["native_failure"](raw)), "ChatGPT operation failed. No automatic retry.")
+        with self.assertRaisesRegex(ValueError, "development stage failed"):
+            self.flow["stage_result"](raw, 1)
+        self.assertEqual(self.flow["stage_result"](b'{"requests":1}', 0), {"requests": 1})
+
+    def test_missing_create_parent_rejected_before_inference(self):
+        with self.assertRaisesRegex(self.flow["DevelopmentDiagnostic"], "parent directory must exist"):
+            self.flow["develop"](self.options(create=["missing/new.py"]), None,
+                                 infer=lambda *_: self.fail("unexpected inference"))
+
+    def test_symlink_tree_rejected_before_inference(self):
+        (self.root / "link.py").symlink_to("example.py")
+        self.git["git"](self.root, "add", "link.py")
+        self.git["git"](self.root, "commit", "-m", "unsupported symlink")
+        with self.assertRaisesRegex(self.flow["DevelopmentDiagnostic"], "regular tracked files"):
+            self.flow["develop"](self.options(), None,
+                                 infer=lambda *_: self.fail("unexpected inference"))
 
 
 if __name__ == "__main__":

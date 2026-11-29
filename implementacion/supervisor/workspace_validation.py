@@ -50,8 +50,8 @@ def extract_snapshot(archive, target):
                 destination.chmod(0o700 if member.mode & 0o100 else 0o600)
 
 
-def exact_snapshot(root, tree, target, git, deadline):
-    """Read tracked blobs, not git-archive's export-ignore/export-subst view."""
+def snapshot_entries(root, tree, git, deadline):
+    """Preflight the exact Git tree without materializing any tracked content."""
     def remaining():
         value = deadline - time.monotonic()
         if value <= 0:
@@ -79,6 +79,7 @@ def exact_snapshot(root, tree, target, git, deadline):
     if len(entries) > 4096:
         raise ValueError("validation tree has too many files")
     total = 0
+    result = []
     for entry in entries:
         metadata, name = entry.split(b"\t", 1)
         mode, kind, oid, size = metadata.split()
@@ -92,12 +93,22 @@ def exact_snapshot(root, tree, target, git, deadline):
         total += length
         if total > MAX_ARCHIVE:
             raise ValueError("validation snapshot exceeds byte limit")
+        result.append((mode, oid, length, path))
+    return result
+
+
+def exact_snapshot(root, tree, target, git, deadline):
+    """Read tracked blobs, not git-archive's export-ignore/export-subst view."""
+    for mode, oid, length, path in snapshot_entries(root, tree, git, deadline):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("snapshot deadline exceeded")
         destination = target / path
         destination.parent.mkdir(parents=True, exist_ok=True)
         with destination.open("xb") as output:
             subprocess.run([git["GIT"], "-C", str(root), "cat-file", "blob", oid.decode("ascii")],
                            env=git["ENV"], stdout=output, stderr=subprocess.DEVNULL,
-                           timeout=remaining(), check=True)
+                           timeout=remaining, check=True)
             if output.tell() != length:
                 raise ValueError("validation blob length changed")
         destination.chmod(0o700 if mode == b"100755" else 0o600)

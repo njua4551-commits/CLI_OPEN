@@ -73,9 +73,12 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
     phase: "not-called", networkFailure: false }
   const fetch = async (input, init) => {
     if (state.requests !== 0) fail()
-    state.phase = "request-validation"
     const request = new Request(input, init)
-    if (request.url !== ENDPOINT || request.method !== "POST") fail()
+    // Reject all non-provider URLs, including local discovery probes, without
+    // changing the diagnostic state or sending any network request.
+    if (request.url !== ENDPOINT) fail()
+    state.phase = "request-validation"
+    if (request.method !== "POST") fail()
     if (!request.headers.get("authorization")?.startsWith("Bearer ")) fail()
     // The native provider is configured with the public base URL, which
     // disables automatic compression at this pinned revision.

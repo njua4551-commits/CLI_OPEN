@@ -378,6 +378,7 @@ def main(argv=None):
             print("Supervised read task rejected or failed.", file=sys.stderr)
             return 1
     elif options.command in ("validate-proposal", "chatgpt-develop"):
+        development = runpy.run_path(str(Path(__file__).with_name("development_flow.py")))
         try:
             if options.command == "validate-proposal":
                 workspace = runpy.run_path(str(Path(__file__).with_name("workspace.py")))
@@ -387,8 +388,10 @@ def main(argv=None):
                 result = module["validate"](options.source, {"edits": edits}, options.approve,
                                             command, options.seconds, bubblewrap_command)
             else:
-                module = runpy.run_path(str(Path(__file__).with_name("development_flow.py")))
-                result = module["develop"](options, bubblewrap_command)
+                result = development["develop"](options, bubblewrap_command)
+        except development["DevelopmentDiagnostic"] as error:
+            print(error, file=sys.stderr)
+            return 1
         except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError, RecursionError):
             print("Development or candidate validation stopped. No automatic retry or publication.", file=sys.stderr)
             return 1

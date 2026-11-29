@@ -21,7 +21,13 @@ def main():
             chat = runpy.run_path(str(HERE / "chatgpt_text.py"))
             options = SimpleNamespace(command="chatgpt-propose", profile=Path(settings["profile"]),
                                       model=settings["model"], seconds=settings["seconds"])
-            result = chat["invoke"](options, settings["prompt"])
+            try:
+                result = chat["invoke"](options, settings["prompt"])
+            except chat["NativeOperationError"] as error:
+                if str(error) in chat["NATIVE_DIAGNOSTICS"]:
+                    print(json.dumps({"error": str(error)}, ensure_ascii=True))
+                    return 1
+                raise ValueError("unrecognized native diagnostic") from None
         else:
             candidate = runpy.run_path(str(HERE / "candidate_validation.py"))
             supervisor = runpy.run_path(str(HERE / "__main__.py"))
