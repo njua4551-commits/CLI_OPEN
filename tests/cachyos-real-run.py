@@ -16,7 +16,10 @@ fixture = runpy.run_path(str(ROOT / "tests/fase6-modelo-local.py"))
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--review", action="store_true", help="Qualify an isolated model edit proposal instead of the read smoke test")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--review", action="store_true", help="Qualify an isolated model edit proposal")
+    mode.add_argument("--project", action="store_true", help="Qualify native search and reading within a project snapshot")
+    mode.add_argument("--project-review", action="store_true", help="Qualify a structured two-file model proposal")
     options = parser.parse_args()
     runtime, model = (fixture[name] for name in ("RUNTIME", "MODEL"))
     alias = os.environ.get("CLI_OPEN_LOCAL_MODEL_ALIAS", fixture["ALIAS"])
@@ -33,8 +36,10 @@ def main():
         ) as server:
             try:
                 fixture["wait_ready"](port, server)
-                check = review if options.review else read
-                check(root, port, alias)
+                if options.review or options.project_review:
+                    review(root, port, alias, multiple=options.project_review)
+                else:
+                    (search if options.project else read)(root, port, alias)
             except (AssertionError, subprocess.SubprocessError):
                 log.seek(max(0, log.seek(0, 2) - 4096))
                 print(log.read().decode("utf-8", errors="replace"), file=sys.stderr)
@@ -69,24 +74,36 @@ def read(root, port, alias):
     print("PASS supervised real-model grounded final answer", flush=True)
 
 
-def review(root, port, alias):
+def review(root, port, alias, *, multiple=False):
     project = root / "project"
     project.mkdir()
     source = project / "settings.py"
     original = 'status = "draft"\nkeep = True\n'
     source.write_text(original)
+    expected = [{"operation": "replace", "path": source.name, "text": 'status = "ready"\nkeep = True\n'}]
+    selected = [str(source)]
+    prompt = (
+        'Change only the value of status to "ready". Keep the other assignment. '
+        'End the JSON text value with an escaped newline (\\n).'
+    )
+    if multiple:
+        (project / "version.py").write_text("version = 1\n")
+        expected.append({"operation": "replace", "path": "version.py", "text": "version = 2\n"})
+        selected = [str(project), "--include", source.name, "--include", "version.py"]
+        prompt = (
+            'Read settings.py and version.py before responding. Then set status to "ready" in settings.py '
+            'and version to 2 in version.py. Keep the other assignment. End both JSON text values with \\n.'
+        )
     git = ["git", "-c", "user.name=CLI Open Fixture", "-c", "user.email=fixture@example.invalid",
            "-C", str(project)]
     subprocess.run([*git, "init", "-q"], check=True)
-    subprocess.run([*git, "add", source.name], check=True)
+    subprocess.run([*git, "add", "."], check=True)
     subprocess.run([*git, "commit", "-qm", "Fixture"], check=True)
     state = root / "review"
     result = subprocess.run(
-        [str(ROOT / "bin/cli-open"), "run", str(source), "--state", str(state),
+        [str(ROOT / "bin/cli-open"), "run", *selected, "--state", str(state),
          "--port", str(port), "--model", alias, "--seconds", "240", "--upstream-timeout", "120",
-         "--propose-edit", str(project), "--structured-proposal", "--prompt",
-         'Change only the value of status to "ready". Keep the other assignment. '
-         'End the JSON text value with an escaped newline (\\n).'],
+         "--propose-edit", str(project), "--structured-proposal", "--prompt", prompt],
         capture_output=True, text=True, timeout=250,
     )
     if result.returncode:
@@ -103,11 +120,33 @@ def review(root, port, alias):
         raise AssertionError(result.stderr.strip())
     report = json.loads(result.stdout)
     assert report["mode"] == "review-only" and report["approval"]
-    assert report["proposal"]["edits"] == [
-        {"operation": "replace", "path": source.name, "text": 'status = "ready"\nkeep = True\n'}
-    ], repr(report["proposal"])
+    assert sorted(report["proposal"]["edits"], key=lambda edit: edit["path"]) == expected, repr(report["proposal"])
     assert source.read_text() == original
-    print("PASS supervised real-model edit proposal and isolated review", flush=True)
+    if multiple:
+        assert (project / "version.py").read_text() == "version = 1\n"
+    print(f"PASS supervised real-model edit proposal and isolated review ({len(expected)} files)", flush=True)
+
+
+def search(root, port, alias):
+    marker = str(secrets.randbelow(900000) + 100000)
+    (root / "notes.txt").write_text("General notes.\n")
+    (root / "settings.txt").write_text("release_number = " + marker + "\n")
+    state = root / "state"
+    report = json.loads(subprocess.check_output(
+        [str(ROOT / "bin/cli-open"), "run", str(root), "--state", str(state),
+         "--include", "notes.txt", "--include", "settings.txt", "--port", str(port),
+         "--model", alias, "--seconds", "240", "--upstream-timeout", "120",
+         "--prompt", "Search for release_number using grep. Then use read on the matching file and report the number."],
+        timeout=250,
+    ))
+    assert marker in report["result"] and marker in report["answer"], repr(report["answer"])
+    with sqlite3.connect((state / "native.sqlite").as_uri() + "?mode=ro", uri=True) as db:
+        tools = {name for name, in db.execute(
+            "SELECT json_extract(part.value, '$.name') FROM session_message, json_each(data, '$.content') AS part "
+            "WHERE json_extract(part.value, '$.state.status') = 'completed'"
+        )}
+    assert {"grep", "read"} <= tools, tools
+    print("PASS supervised real-model project search, read and grounded answer")
 
 
 if __name__ == "__main__":

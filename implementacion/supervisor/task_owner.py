@@ -102,6 +102,7 @@ def policy_files(mcp=False):
              HERE.parent / "context_policy.py", HERE.parent / "pins.json", HERE.parent / "gateway" / "__main__.py",
              HERE.parent / "gateway" / "task_ledger.py", HERE.parent / "gateway" / "remote_transport.py",
              HERE / "task_proposal.py", HERE / "workspace_git.py"]
+    files.extend(HERE / name for name in ("task_project.py", "task_project.ts", "task_project_worker.py"))
     if mcp:
         files.extend((HERE / "task_mcp.ts", HERE / "task_mcp_service.py"))
     return files
@@ -118,20 +119,28 @@ def recovery_policy(mcp=False):
 def run(options, sandbox):
     target = None
     if getattr(options, "prompt", None) is not None:
+        if options.include and options.remote_url is not None:
+            raise ValueError("project snapshots require a local provider")
         if options.structured_proposal and (options.propose_edit is None or options.remote_url is not None):
             raise ValueError("structured proposals require a local edit proposal")
         module = runpy.run_path(str(HERE / "task_proposal.py"))
-        options.user_instruction = module["instruction"](options.prompt, options.propose_edit is not None)
+        options.user_instruction = (
+            runpy.run_path(str(HERE / "task_project.py"))["project_instruction"](
+                options.prompt, options.propose_edit is not None,
+            )
+            if options.include else module["instruction"](options.prompt, options.propose_edit is not None)
+        )
         if options.propose_edit is not None:
-            target = module["prepare"](options.source, options.propose_edit)
+            target = module["prepare"](options.source, options.propose_edit, project_scope=bool(options.include))
     else:
         options.user_instruction = None
     with ExitStack() as stack:
         report = run_owned(options, sandbox, stack)
     if options.user_instruction is not None:
         binding = report.pop("_proposal_binding")
+        read_paths = report.pop("_read_paths", None)
         if target is not None:
-            review = module["review_answer"](report["answer"], target, binding, sandbox)
+            review = module["review_answer"](report["answer"], target, binding, sandbox, read_paths=read_paths)
             report.update(review)
         report["state"] = str(options.state.absolute())
     print(json.dumps(report))
@@ -207,22 +216,34 @@ def run_owned(options, sandbox, stack):
     source = options.source.absolute()
     if options.recover and saved.get("source") != str(source):
         raise ValueError("supervised source is outside the original authorization")
-    if source.resolve(strict=True) != source:
-        raise ValueError("authorized input must have a canonical path")
-    read = runpy.run_path(str(HERE / "workspace.py"))
-    if read["sensitive_path"](source.as_posix()):
-        raise ValueError("sensitive source is outside the read profile")
-    directory = os.open(source.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        source_dir = os.fstat(directory)
-        snapshot = read["snapshot"](directory, source.name)
-    finally:
-        os.close(directory)
-    if snapshot is None:
-        raise ValueError("authorized input missing")
-    data = snapshot[1].encode()
-    if getattr(options, "propose_edit", None) is not None and len(data) > 4096:
-        raise ValueError("single-file replacement candidate is limited to 4096 input bytes")
+    includes = getattr(options, "include", [])
+    project = None
+    if includes:
+        if not Path("/usr/bin/rg").is_file():
+            raise EnvironmentUnavailable("Project search requires /usr/bin/rg.")
+        project = runpy.run_path(str(HERE / "task_project.py"))
+        source, source_dir, files, digest, versions = project["capture"](source, includes)
+        data, version = b"", []
+    else:
+        if source.resolve(strict=True) != source:
+            raise ValueError("authorized input must have a canonical path")
+        read = runpy.run_path(str(HERE / "workspace.py"))
+        if read["sensitive_path"](source.as_posix()):
+            raise ValueError("sensitive source is outside the read profile")
+        directory = os.open(source.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            source_dir = os.fstat(directory)
+            snapshot = read["snapshot"](directory, source.name)
+        finally:
+            os.close(directory)
+        if snapshot is None:
+            raise ValueError("authorized input missing")
+        version, content = snapshot
+        data = content.encode()
+        digest = hashlib.sha256(data).hexdigest()
+    source_bytes = sum(map(len, files.values())) if project else len(data)
+    if getattr(options, "propose_edit", None) is not None and source_bytes > 4096:
+        raise ValueError("replacement proposals are limited to 4096 selected input bytes")
     if not options.recover:
         state.mkdir(mode=0o700)
         descriptor = os.open(native_db, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
@@ -239,10 +260,10 @@ def run_owned(options, sandbox, stack):
     mcp = options.synthetic_mcp
     policy = recovery_policy(bool(mcp))
     binding = dict(source=str(source), source_directory=[source_dir.st_dev, source_dir.st_ino],
-                   source_version=snapshot[0], source_digest=hashlib.sha256(data).hexdigest(),
+                   source_version=version, source_digest=digest,
                    workspace_directory=[str(workspace_dir), info.st_dev, info.st_ino],
                    native_database=[str(native_db), native_info.st_dev, native_info.st_ino],
-                   policy=policy, scope="read:input.txt", recovery_key=recovery_key,
+                   policy=policy, scope="project:read" if project else "read:input.txt", recovery_key=recovery_key,
                    resource_mode=options.resource_limits)
     if options.remote_url is not None:
         binding["remote_url"] = options.remote_url
@@ -281,20 +302,24 @@ def run_owned(options, sandbox, stack):
             fcntl.flock(receipt_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     bearer = secrets.token_urlsafe(32)
     stage = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="cli-open-task-", dir="/tmp")))
-    staged = stage / "input.txt"
-    staged.write_bytes(data)
-    worker = sandbox(backend, [(staged, "/input.txt"), (HERE / "task_read_worker.py", "/worker.py"),
-                               (HERE / "workspace_limits.py", "/workspace_limits.py")],
-                     [sys.executable, "-I", "-B", "/worker.py", str(state),
-                      os.readlink("/proc/self/ns/net"), os.readlink("/proc/self/ns/pid")])
+    if project:
+        worker = project["stage_project"](stage, files, sandbox, backend, state)
+    else:
+        staged = stage / "input.txt"
+        staged.write_bytes(data)
+        worker = sandbox(backend, [(staged, "/input.txt"), (HERE / "task_read_worker.py", "/worker.py"),
+                                   (HERE / "workspace_limits.py", "/workspace_limits.py")],
+                         [sys.executable, "-I", "-B", "/worker.py", str(state),
+                          os.readlink("/proc/self/ns/net"), os.readlink("/proc/self/ns/pid")])
     (stage / "node_modules/@opencode").mkdir(parents=True)
     for name, target in {"@opencode/sdk": sdk, "@opencode/core": sdk.parent / "core",
                          "effect": sdk / "node_modules/effect"}.items():
         (stage / "node_modules" / name).symlink_to(target)
-    for module in ("task_trace.ts", "task_sdk.ts", "task_run.ts"):
+    for module in ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_project.ts"):
         shutil.copyfile(HERE / module, stage / module)
     if mcp:
         shutil.copyfile(HERE / "task_mcp.ts", stage / "task_mcp.ts")
+    if mcp or project:
         (stage / "node_modules/@effect").mkdir()
         (stage / "node_modules/@effect/platform-node").symlink_to(
             sdk.parent / "core/node_modules/@effect/platform-node")
@@ -330,6 +355,8 @@ def run_owned(options, sandbox, stack):
     if instruction is not None:
         settings["userInstruction"] = instruction
         settings["structuredProposal"] = options.structured_proposal
+    if project:
+        settings["projectFiles"] = {name: len(content) for name, content in files.items()}
     if mcp:
         command = sandbox(backend, [(HERE / "task_mcp_service.py", "/service.py")],
                           [sys.executable, "-I", "-B", "/service.py", str(state),
@@ -366,7 +393,9 @@ def run_owned(options, sandbox, stack):
         if closed or not operations or any(row[0] != "complete" for row in operations):
             raise ValueError("task contains incomplete provider operations")
         if instruction is not None:
-            report["_proposal_binding"] = {"source_digest": binding["source_digest"], "source_version": binding["source_version"]}
+            report["_proposal_binding"] = (
+                versions if project else {"source_digest": binding["source_digest"], "source_version": binding["source_version"]}
+            )
         if options.remote_url is not None:
             report["remote"] = {
                 "endpoint": options.remote_url, "model": options.model, "requests": len(operations),

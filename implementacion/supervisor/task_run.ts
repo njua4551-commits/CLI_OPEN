@@ -4,6 +4,7 @@ import { AbsolutePath, EnvironmentFiles, Location, Model, Provider, Session, Wor
 import { makeMemoryDriver } from "@opencode/core/environment/index"
 import { DateTime, Effect, Layer } from "effect"
 import { createTaskHost } from "./task_sdk"
+import { projectScope } from "./task_project"
 // Optional MCP implementation and its process adapter are loaded only for MCP tasks.
 const entryAt = performance.now()
 
@@ -16,6 +17,7 @@ const settings = await Bun.stdin.json() as {
   remoteRead?: boolean
   userInstruction?: string
   structuredProposal?: boolean
+  projectFiles?: Record<string, number>
   mcp?: { permission: "allow" | "deny"; identity: string; ledger: string; receipts: string; command: string[] }
 }
 const mark = (event: string, at = performance.now()) => emitTrace(settings.startupTrace === true, event, at)
@@ -30,17 +32,24 @@ const endpoint = baseURL + "/chat/completions"
 const provider = "supervised"
 const model = Model.Ref.make({ providerID: Provider.ID.make(provider), id: Model.ID.make(settings.model) })
 const info = { type: "file" as const, size: settings.size, mtimeMs: 0 }
+const project = settings.projectFiles ? projectScope(settings.directory, settings.projectFiles) : undefined
+const stat = (path: string) => project
+  ? project.stat(path)
+  : resolve(settings.directory, path) === filename ? info : undefined
 let reads = 0
 let firstRead = true
-let sourceRead = false
+const completeFiles = new Set<string>()
 const deny = (path: string) => Effect.fail(new EnvironmentFiles.Failed({ path, cause: "operation unavailable" }))
 const memorySpawner = makeMemoryDriver().spawner
 const environment = {
   overrides: {
-    stat: (path: string) => resolve(settings.directory, path) === filename
-      ? Effect.succeed(info) : Effect.fail(new EnvironmentFiles.NotFound({ path })),
+    stat: (path: string) => {
+      const entry = stat(path)
+      return entry ? Effect.succeed(entry) : Effect.fail(new EnvironmentFiles.NotFound({ path }))
+    },
     read: (path: string, range?: { offset: number; length: number }) => {
-      if (resolve(settings.directory, path) !== filename) return Effect.fail(new EnvironmentFiles.NotFound({ path }))
+      const entry = stat(path)
+      if (entry?.type !== "file") return Effect.fail(new EnvironmentFiles.NotFound({ path }))
       return Effect.tryPromise({
         try: async (signal) => {
           if (firstRead) {
@@ -48,14 +57,17 @@ const environment = {
             mark("first_read")
           }
           const offset = range?.offset ?? 0
-          const child = Bun.spawn([...settings.worker, String(offset), String(range?.length ?? info.size)], {
+          const operation = project ? ["read", project.name(path)] : []
+          const child = Bun.spawn([...settings.worker, ...operation, String(offset), String(range?.length ?? entry.size)], {
             stdin: "ignore", stdout: "pipe", stderr: "ignore", env: {}, signal,
           })
           const [bytes, status] = await Promise.all([child.stdout.bytes(), child.exited])
-          if (status !== 0 || bytes.length > info.size) throw new Error("isolated worker failed")
-          if (offset === 0 && bytes.length === info.size) sourceRead = true
+          if (status !== 0 || bytes.length > entry.size) throw new Error("isolated worker failed")
+          if (offset === 0 && bytes.length === entry.size) {
+            completeFiles.add(project ? project.name(path) : "input.txt")
+          }
           reads++
-          return { info, bytes }
+          return { info: entry, bytes }
         },
         catch: () => new EnvironmentFiles.Failed({ path, cause: "isolated read failed" }),
       })
@@ -74,7 +86,7 @@ const driver = (spawner: typeof memorySpawner) => ({
   destroy: () => Effect.void,
 })
 
-async function sandboxSpawner(expected: string[]) {
+async function sandboxSpawner(expected?: string[]) {
   const [{ ChildProcess }, { ChildProcessSpawner, make: makeSpawner }, process, filesystem, path] = await Promise.all([
     import("effect/process"),
     import("effect/process/ChildProcessSpawner"),
@@ -86,7 +98,7 @@ async function sandboxSpawner(expected: string[]) {
     process.layer.pipe(Layer.provide([filesystem.layer, path.layer])),
   )))
   return makeSpawner((command) => {
-    if (ChildProcess.isStandardCommand(command) && command.command === expected[0]
+    if (expected && ChildProcess.isStandardCommand(command) && command.command === expected[0]
         && command.args.length === expected.length - 1
         && command.args.every((arg, index) => arg === expected[index + 1])) {
       return native.spawn(ChildProcess.make(expected[0]!, expected.slice(1), {
@@ -94,13 +106,23 @@ async function sandboxSpawner(expected: string[]) {
         cwd: settings.directory, env: {}, extendEnv: false, forceKillAfter: "2 seconds",
       }))
     }
+    if (project && ChildProcess.isStandardCommand(command)
+        && (command.command === "/usr/bin/rg" || command.command === "/bin/rg")) {
+      const cwd = project.searchDirectory(String(command.options.cwd ?? settings.directory))
+      if (cwd !== undefined) {
+        return native.spawn(ChildProcess.make(settings.worker[0]!, [...settings.worker.slice(1), "search", cwd, ...command.args], {
+          stdin: "ignore", stdout: "pipe", stderr: "pipe",
+          cwd: settings.directory, env: {}, extendEnv: false, forceKillAfter: "2 seconds",
+        }))
+      }
+    }
     return memorySpawner.spawn(command)
   })
 }
 
 try {
   const mcpModule = settings.mcp ? await import("./task_mcp") : undefined
-  const spawner = settings.mcp ? await sandboxSpawner(settings.mcp.command) : memorySpawner
+  const spawner = settings.mcp || project ? await sandboxSpawner(settings.mcp?.command) : memorySpawner
   mark("optional_modules_ready")
   let firstProvider = true
   const report = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -118,7 +140,8 @@ try {
           model: `${provider}/${settings.model}`,
           permissions: [
             { action: "*", resource: "*", effect: "deny" },
-            { action: "read", resource: "input.txt", effect: "allow" },
+            { action: "read", resource: project ? "*" : "input.txt", effect: "allow" },
+            ...(project ? ["glob", "grep"].map((action) => ({ action, resource: "*", effect: "allow" })) : []),
             ...(settings.mcp && mcpModule ? [{ action: mcpModule.action, resource: "*", effect: settings.mcp.permission }] : []),
           ],
           ...(settings.mcp ? { mcp: { servers: { probe: {
@@ -140,18 +163,28 @@ try {
           firstProvider = false
           mark("first_provider")
         }
-        if (settings.structuredProposal && sourceRead) {
+        const proposalPaths = Object.keys(settings.projectFiles ?? {})
+        if (settings.structuredProposal && completeFiles.size === (proposalPaths.length || 1)) {
           // Keep native tool selection for the read. Constrain the answer once the full source is available.
           const body = await request.json()
           body.tool_choice = "none"
+          const text = { type: "string" }
+          const properties = project
+            ? { edits: { type: "array", minItems: 1, maxItems: proposalPaths.length, items: {
+              type: "object", properties: {
+                operation: { type: "string", enum: ["replace"] },
+                path: { type: "string", enum: proposalPaths }, text,
+              }, required: ["operation", "path", "text"], additionalProperties: false,
+            } } }
+            : { text }
           body.response_format = {
             type: "json_schema",
             json_schema: {
               name: "replacement",
               strict: true,
               schema: {
-                type: "object", properties: { text: { type: "string" } },
-                required: ["text"], additionalProperties: false,
+                type: "object", properties,
+                required: Object.keys(properties), additionalProperties: false,
               },
             },
           }
@@ -237,7 +270,7 @@ try {
         .flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").trim()
       if (!answer || new TextEncoder().encode(answer).length > 8192) throw new Error("missing or oversized final model answer")
       mark("result_ready")
-      return { reads, result, answer }
+      return { reads, result, answer, ...(project ? { _read_paths: [...completeFiles] } : {}) }
     }
     mark("result_ready")
     return { reads, result }

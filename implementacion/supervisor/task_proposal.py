@@ -1,4 +1,4 @@
-"""Validate a model's single-file proposal using the existing review policy.
+"""Validate model proposals using the existing review policy.
 
 Model output is data, not authority. No automatic publication or native write
 permission is granted. The caller must separately approve the reviewed digest.
@@ -6,7 +6,6 @@ permission is granted. The caller must separately approve the reviewed digest.
 import hashlib
 import io
 import json
-import os
 from pathlib import Path
 import runpy
 
@@ -31,25 +30,29 @@ def instruction(prompt, propose=False):
     )
 
 
-def prepare(source, project):
+def prepare(source, project, *, project_scope=False):
     workspace = runpy.run_path(str(HERE / "workspace.py"))
     git = runpy.run_path(str(HERE / "workspace_git.py"))
     project = project.absolute()
     if project.resolve(strict=True) != project or not project.is_dir():
         raise ValueError("project root must be canonical")
     source = source.absolute()
-    name = source.relative_to(project).as_posix()
-    # Use the existing path, operation and sensitive-file validator.
-    workspace["parse_request"](io.BytesIO(json.dumps({
-        "edits": [{"operation": "replace", "path": name, "text": ""}]
-    }).encode("ascii")))
+    name = None
+    if project_scope:
+        if source != project:
+            raise ValueError("project scope and review root must match")
+    else:
+        name = source.relative_to(project).as_posix()
+        workspace["parse_request"](io.BytesIO(json.dumps({
+            "edits": [{"operation": "replace", "path": name, "text": ""}]
+        }).encode("ascii")))
     base = git["base_commit"](project)
     if base is None:
         raise ValueError("proposal requires a Git project root")
     return project, name, base
 
 
-def review_answer(answer, target, binding, sandbox):
+def review_answer(answer, target, binding, sandbox, *, read_paths=None):
     workspace = runpy.run_path(str(HERE / "workspace.py"))
     git = runpy.run_path(str(HERE / "workspace_git.py"))
     def unique(pairs):
@@ -62,41 +65,42 @@ def review_answer(answer, target, binding, sandbox):
     project, name, base = target
     if not isinstance(answer, str) or len(answer.encode("utf-8")) > MAX_ANSWER_BYTES:
         raise ValueError("invalid model proposal size")
-    decoded = json.loads(answer, object_pairs_hook=unique)
-    if not isinstance(decoded, dict) or set(decoded) != {"text"} or not isinstance(decoded["text"], str):
-        raise ValueError("model proposal must contain exactly one text field")
-    edits = workspace["parse_request"](io.BytesIO(json.dumps({
-        "edits": [{"operation": "replace", "path": name, "text": decoded["text"]}]
-    }).encode("ascii")))
+    try:
+        decoded = json.loads(answer, object_pairs_hook=unique)
+    except RecursionError:
+        raise ValueError("model proposal nesting exceeds the parser limit") from None
+    if name is not None:
+        if not isinstance(decoded, dict) or set(decoded) != {"text"} or not isinstance(decoded["text"], str):
+            raise ValueError("model proposal must contain exactly one text field")
+        decoded = {"edits": [{"operation": "replace", "path": name, "text": decoded["text"]}]}
+        binding = {name: [binding["source_version"], binding["source_digest"]]}
+        read_paths = [name]
+    edits = workspace["parse_request"](io.BytesIO(json.dumps(decoded).encode("ascii")))
+    if any(edit["operation"] != "replace" or edit["path"] not in binding for edit in edits):
+        raise ValueError("model proposal exceeds the selected files")
+    if not {edit["path"] for edit in edits} <= set(read_paths or ()):
+        raise ValueError("model proposed a replacement without reading its complete source")
+    if any(hashlib.sha256(edit["text"].encode("utf-8")).hexdigest() == binding[edit["path"]][1] for edit in edits):
+        raise ValueError("model proposed an unchanged replacement")
+    sources = [
+        {"path": path, "before_version": version, "before_sha256": digest}
+        for path, (version, digest) in binding.items()
+    ]
     if git["base_commit"](project) != base:
         raise workspace["SourceChanged"]("Git base changed during inference")
-    # Reject a stale input before allocating an editing worker.
-    directory = project / name
-    if directory.resolve(strict=True) != directory:
-        raise workspace["SourceChanged"]("source path changed during inference")
-    fd = os.open(project, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        current = workspace["snapshot"](fd, name)
-    finally:
-        os.close(fd)
-    if (current is None or tuple(current[0]) != tuple(binding["source_version"])
-            or hashlib.sha256(current[1].encode("utf-8")).hexdigest() != binding["source_digest"]):
-        raise workspace["SourceChanged"]("source changed during inference")
+    workspace["verify_sources"](project, sources)
     changes = workspace["review"](project, edits, sandbox)
-    change = changes[0]
-    if (change["before_sha256"] != binding["source_digest"]
-            or tuple(change["before_version"] or ()) != tuple(binding["source_version"])
-            or git["base_commit"](project) != base):
+    if any([change["before_version"], change["before_sha256"]] != binding[change["path"]] for change in changes):
         raise workspace["SourceChanged"]("source changed during inference")
-    if hashlib.sha256(decoded["text"].encode("utf-8")).hexdigest() == binding["source_digest"]:
-        raise ValueError("model proposed no change")
+    if git["base_commit"](project) != base:
+        raise workspace["SourceChanged"]("Git base changed during inference")
     git["check_base"](project, base, changes)
-    workspace["verify_sources"](project, changes)
+    workspace["verify_sources"](project, sources)
     return {
         "mode": "review-only",
         "project": str(project),
         "base": base,
         "approval": git["approval"](project, base, changes, edits),
         "proposal": {"edits": edits},
-        "changes": [{key: value for key, value in change.items() if key != "before_version"}],
+        "changes": [{key: value for key, value in change.items() if key != "before_version"} for change in changes],
     }

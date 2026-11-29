@@ -143,13 +143,15 @@ def doctor():
     }
 
 
-def bubblewrap_command(backend, mounts, program, *, writable_workspace=None):
+def bubblewrap_command(backend, mounts, program, *, writable_workspace=None, tmpfs_bytes=None):
     command = [
         backend, "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid",
         "--unshare-ipc", "--unshare-net", "--unshare-uts", "--disable-userns",
-        "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--clearenv",
-        "--setenv", "PATH", "/usr/bin:/bin",
+        "--dev", "/dev", "--proc", "/proc",
     ]
+    if tmpfs_bytes is not None:
+        command.extend(["--size", str(tmpfs_bytes)])
+    command.extend(["--tmpfs", "/tmp", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin"])
     for directory in ("/usr/bin", "/usr/lib", "/usr/lib64", "/lib", "/lib64"):
         if Path(directory).is_dir():
             command.extend(["--ro-bind", directory, directory])
@@ -208,6 +210,11 @@ def main(argv=None):
     apply = commands.add_parser("apply-workspace", help="Publish an approved review to a separate Git branch")
     apply.add_argument("source", type=Path)
     apply.add_argument("--approve", required=True)
+    validate = commands.add_parser("validate-review", help="Run an operator-selected command on an isolated reviewed commit")
+    validate.add_argument("--seconds", type=int, default=45)
+    validate.add_argument("--approve", required=True, metavar="REVIEW_DIGEST")
+    validate.add_argument("source", type=Path)
+    validate.add_argument("argv", nargs=argparse.REMAINDER, help="Command and arguments after the repository root")
     task = commands.add_parser("run-read-task", help="Run or reopen a read-only native task with a local provider")
     task.add_argument("source", type=Path)
     task.add_argument("--state", type=Path, required=True)
@@ -229,8 +236,10 @@ def main(argv=None):
                       help="Enable the fixed local MCP receipt probe with the selected native permission")
     task.add_argument("--resource-limits", choices=("off", "advisory", "enforce"), default="enforce",
                       help="Bounded resource admission for the supervised task")
-    run = commands.add_parser("run", help="Ask about one authorized file or prepare a reviewed single-file replacement")
+    run = commands.add_parser("run", help="Read authorized files or prepare a reviewed single-file replacement")
     run.add_argument("source", type=Path)
+    run.add_argument("--include", action="append", default=[], metavar="RELATIVE_FILE",
+                     help="Use source as the project root and select a local read-only snapshot file")
     prompt = run.add_mutually_exclusive_group(required=True)
     prompt.add_argument("--prompt", help="User instruction; do not include secrets")
     prompt.add_argument("--prompt-stdin", action="store_true", help="Read a bounded user instruction from stdin")
@@ -311,6 +320,18 @@ def main(argv=None):
             return 1
         except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError):
             print("Supervised read task rejected or failed.", file=sys.stderr)
+            return 1
+    elif options.command == "validate-review":
+        validation = runpy.run_path(str(Path(__file__).with_name("workspace_validation.py")))
+        command = options.argv[1:] if options.argv[:1] == ["--"] else options.argv
+        try:
+            result = validation["validate"](options.source, options.approve, command,
+                                            options.seconds, bubblewrap_command)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            print("Reviewed validation failed or exceeded its limits.", file=sys.stderr)
+            return 1
+        print(json.dumps(result))
+        if result["exit_code"]:
             return 1
     elif options.command in ("review-workspace", "apply-workspace"):
         workspace = runpy.run_path(str(Path(__file__).with_name("workspace.py")))

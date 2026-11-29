@@ -56,7 +56,7 @@ class Ledger:
             if scope in ("synthetic-mcp:allow", "synthetic-mcp:deny"):
                 fields.add("receipts")
             if isinstance(binding, dict) and "prompt_sha256" in binding:
-                if (not create or scope != "read:input.txt" or binding.get("resource_mode") != "enforce"
+                if (not create or scope not in ("read:input.txt", "project:read") or binding.get("resource_mode") != "enforce"
                         or not isinstance(binding["prompt_sha256"], str)
                         or not re.fullmatch(r"[0-9a-f]{64}", binding["prompt_sha256"])):
                     raise ValueError("invalid fresh user-instruction binding")
@@ -72,7 +72,8 @@ class Ledger:
             if (owner is None or not isinstance(binding, dict)
                     or set(binding) != fields
                     or binding["resource_mode"] not in ("off", "advisory", "enforce")
-                    or scope not in ("read:input.txt", "synthetic-mcp:allow", "synthetic-mcp:deny")):
+                    or scope not in ("read:input.txt", "synthetic-mcp:allow", "synthetic-mcp:deny", "project:read")
+                    or (scope == "project:read" and "prompt_sha256" not in binding)):
                 raise ValueError("invalid supervised task binding")
             binding = json.dumps(binding, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
             if len(binding) > 8192:
