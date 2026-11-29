@@ -118,6 +118,8 @@ def recovery_policy(mcp=False):
 def run(options, sandbox):
     target = None
     if getattr(options, "prompt", None) is not None:
+        if options.structured_proposal and (options.propose_edit is None or options.remote_url is not None):
+            raise ValueError("structured proposals require a local edit proposal")
         module = runpy.run_path(str(HERE / "task_proposal.py"))
         options.user_instruction = module["instruction"](options.prompt, options.propose_edit is not None)
         if options.propose_edit is not None:
@@ -327,6 +329,7 @@ def run_owned(options, sandbox, stack):
                     startupTrace=options.startup_trace, remoteRead=options.remote_url is not None)
     if instruction is not None:
         settings["userInstruction"] = instruction
+        settings["structuredProposal"] = options.structured_proposal
     if mcp:
         command = sandbox(backend, [(HERE / "task_mcp_service.py", "/service.py")],
                           [sys.executable, "-I", "-B", "/service.py", str(state),

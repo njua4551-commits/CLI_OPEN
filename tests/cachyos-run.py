@@ -18,10 +18,13 @@ class Provider(fixture["Provider"]):
     def next_chunk(self, body):
         update = super().next_chunk(body)
         if self.server.observed:
+            assert body["tool_choice"] == "none"
+            assert body["response_format"]["json_schema"]["schema"]["required"] == ["text"]
             if self.server.change_source:
                 self.server.source.write_text("Changed during inference.\n")
             return {"content": json.dumps({"text": "revised\n"})}, "stop"
         assert PROMPT in body["messages"][-1]["content"]
+        assert "response_format" not in body
         return update
 
 
@@ -50,7 +53,7 @@ def main():
         try:
             launch = [str(ROOT / "bin/cli-open")]
             command = [*launch, "run", str(source), "--prompt-stdin", "--model", "fixture",
-                       "--port", str(server.server_port), "--propose-edit", str(project),
+                       "--port", str(server.server_port), "--propose-edit", str(project), "--structured-proposal",
                        "--max-requests", "2", "--max-input-bytes", "32000",
                        "--max-output-tokens", "1024"]
 

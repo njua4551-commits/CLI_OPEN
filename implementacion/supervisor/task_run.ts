@@ -15,6 +15,7 @@ const settings = await Bun.stdin.json() as {
   startupTrace?: boolean
   remoteRead?: boolean
   userInstruction?: string
+  structuredProposal?: boolean
   mcp?: { permission: "allow" | "deny"; identity: string; ledger: string; receipts: string; command: string[] }
 }
 const mark = (event: string, at = performance.now()) => emitTrace(settings.startupTrace === true, event, at)
@@ -31,6 +32,7 @@ const model = Model.Ref.make({ providerID: Provider.ID.make(provider), id: Model
 const info = { type: "file" as const, size: settings.size, mtimeMs: 0 }
 let reads = 0
 let firstRead = true
+let sourceRead = false
 const deny = (path: string) => Effect.fail(new EnvironmentFiles.Failed({ path, cause: "operation unavailable" }))
 const memorySpawner = makeMemoryDriver().spawner
 const environment = {
@@ -45,11 +47,13 @@ const environment = {
             firstRead = false
             mark("first_read")
           }
-          const child = Bun.spawn([...settings.worker, String(range?.offset ?? 0), String(range?.length ?? info.size)], {
+          const offset = range?.offset ?? 0
+          const child = Bun.spawn([...settings.worker, String(offset), String(range?.length ?? info.size)], {
             stdin: "ignore", stdout: "pipe", stderr: "ignore", env: {}, signal,
           })
           const [bytes, status] = await Promise.all([child.stdout.bytes(), child.exited])
           if (status !== 0 || bytes.length > info.size) throw new Error("isolated worker failed")
+          if (offset === 0 && bytes.length === info.size) sourceRead = true
           reads++
           return { info, bytes }
         },
@@ -130,11 +134,32 @@ try {
       models: { fetch: false },
       fs: { filewatcher: false, fff: false },
       fetch: async (input, init) => {
-        const request = new Request(input, init)
+        let request = new Request(input, init)
         if (request.url !== endpoint || request.method !== "POST") throw new Error("destination denied")
         if (firstProvider) {
           firstProvider = false
           mark("first_provider")
+        }
+        if (settings.structuredProposal && sourceRead) {
+          // Keep native tool selection for the read. Constrain the answer once the full source is available.
+          const body = await request.json()
+          body.tool_choice = "none"
+          body.response_format = {
+            type: "json_schema",
+            json_schema: {
+              name: "replacement",
+              strict: true,
+              schema: {
+                type: "object", properties: { text: { type: "string" } },
+                required: ["text"], additionalProperties: false,
+              },
+            },
+          }
+          const headers = new Headers(request.headers)
+          headers.delete("content-length")
+          request = new Request(request.url, {
+            method: request.method, headers, body: JSON.stringify(body), signal: request.signal,
+          })
         }
         const response = await fetch(request, { redirect: "error" })
         // The authenticated gateway reserves 429 for a terminal task budget denial.

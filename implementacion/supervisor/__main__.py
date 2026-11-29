@@ -237,6 +237,8 @@ def main(argv=None):
     run.add_argument("--state", type=Path, help="New private task directory; defaults to a private directory under /tmp")
     run.add_argument("--propose-edit", type=Path, metavar="PROJECT_ROOT",
                      help="Review a model-proposed replacement in this Git project, without publishing")
+    run.add_argument("--structured-proposal", action="store_true",
+                     help="Use a JSON schema for the final proposal with a compatible local provider")
     target = run.add_mutually_exclusive_group(required=True)
     target.add_argument("--port", type=int)
     target.add_argument("--remote-url")
