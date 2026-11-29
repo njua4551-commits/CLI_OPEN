@@ -1,5 +1,13 @@
 # Project state
 
+## CachyOS x86_64 · Embedded ChatGPT OAuth
+
+Integrated `chatgpt/dev` at `23308e4ddb033fdd06c52c2f54dedd6798092797` by fast-forward from `b0494eb39092b73b99a5f62547f1e241c433ce8d`. Runtime checkpoint `a9e556e746fcb88c2022f91da80b6537bfbacf2a` fixes a native plugin startup race, isolates SDK configuration, reuses a connected profile, and improves safe diagnostics and cancellation. The pinned SDK dependencies, local binaries and configuration, and stash `943cc63e2394633be6f67d62a941d1029f18103b` were preserved.
+
+Portable, Linux and OpenCode passed locally on CachyOS x86_64. The offline fixture confirmed embedded SDK initialization, native OAuth method availability, callback timeout and cleanup, and private credential storage permissions. Real requests consumed in this qualification checkpoint: zero.
+
+The account-backed gate requires browser consent, persistence across authenticated invocations, credential renewal and revocation evidence, live model eligibility, and explicitly authorized inference. The text bridge admits one approved stateless Responses dispatch and applies the existing local review. The upstream plan does not provide a strict output-token limit. The supervised tool path remains blocked on a credential-preserving transport with durable admission. The self-development exercise is deferred. [Evidence](docs/PRUEBAS.md#embedded-chatgpt-qualification-on-cachyos) · [Transport decision](docs/DECISIONES.md#chatgpt-oauth-transport-boundary)
+
 ## ChatGPT bridge audit follow-up
 
 An independent reviewer reported five passing Node tests and three passing Python tests for `dbaa74b`. The Python tests already run through unittest discovery in Portable. The pinned SDK fallback set contains 22 slugs, including GPT-6.2; it is not a live account entitlement check. This follow-up adds native SDK startup/OAuth-method qualification without login, a non-inference pinned model catalog command, stage-only diagnostics, an input size preflight accounting for JSON escaping, and bounded request-body reads. Local browser callback is the supported CachyOS path; remote/headless OAuth is deferred. Live sign-in and inference remain unqualified. The new offline SDK check is registered in the existing OpenCode profile, not a paid request.

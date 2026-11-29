@@ -95,15 +95,20 @@ The HTTP listener defaults to five seconds of client inactivity and ten seconds 
 
 ## Experimental ChatGPT text proposal
 
-This candidate uses the pinned native OpenCode OAuth service in a separate private profile. It is not the general supervised tool session. The operator chooses up to eight small existing source files (4096 total input bytes), approves their disclosure, and accepts the plan preview's lack of an upstream hard output-token cap. One stateless generation proposes replacements; the established Git review and validation workflow remains unchanged. No automatic publication, tools, remote recovery or API-key fallback are enabled.
+The text proposal command uses the pinned native OpenCode OAuth service in a dedicated private profile. Select up to eight existing source files with a combined limit of 4096 bytes. Each invocation requires approval to disclose those files and acknowledgment that the plan has no strict upstream output-token cap. It admits one stateless Responses dispatch and hands the resulting replacements to the existing Git review workflow.
 
 ```sh
-bin/cli-open chatgpt-login --profile /absolute/private/new-profile
-bin/cli-open chatgpt-propose /absolute/isolated/project --profile /absolute/private/new-profile \
+profile="$HOME/.cli-open-chatgpt"
+bin/cli-open chatgpt-check --profile "$profile"
+bin/cli-open chatgpt-login --profile "$profile"
+bin/cli-open chatgpt-models --profile "$profile"
+bin/cli-open chatgpt-propose /absolute/isolated/project --profile "$profile" \
   --include example.py --model MODEL_SLUG --prompt 'Improve the selected file without changing unrelated code.' \
   --approve-chatgpt --accept-plan-output
 ```
 
-Open the official browser authorization URL only after initiating login yourself, on a browser on the same CachyOS machine. Remote/headless callback submission is intentionally not implemented. Before login, `chatgpt-check --profile /absolute/private/test-profile` checks the pinned embedded SDK and OAuth method without sign-in or inference. After login, `chatgpt-models --profile /absolute/private/new-profile` lists the pinned SDK's locally available model IDs, not live account entitlement. Use a listed ID whose upstream slug matches, and respect any provider eligibility or quota rejection. The selected source also has a preflight JSON-escaping size check with reserved growth room; a larger generated result may still fail after consuming quota. Never put the OAuth profile in the repository. Native credential storage is managed by OpenCode, not exported or copied by CLI_OPEN. Inspect the returned review and use the existing explicit approval and validation commands only after checking the diff. The model request guard is not an OS-wide egress sandbox or a durable tool budget. Native OAuth integration has not yet been run against a live account in this candidate.
+Open the official authorization URL in a browser on the same CachyOS machine. Keep the URL private. Use the same profile across invocations, outside the runtime checkout and any reviewed repository. OpenCode stores authorization in that profile and handles renewal when a generation needs it. An existing connection skips browser consent. If the provider rejects a revoked connection, use a fresh private profile for new consent. Press Ctrl-C to cancel.
+
+`chatgpt-check` verifies SDK startup and method registration. `chatgpt-models` shows the pinned catalog after sign-in. Live model eligibility is determined at dispatch. Use an ID that matches its upstream slug. A proposal can fail local size or review checks after consuming quota. Inspect the diff before using the existing explicit approval and validation commands. The text bridge creates a fresh generation for each request and reuses the OAuth profile. Persistent supervised OAuth tool sessions remain pending.
 
 Reference: https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations

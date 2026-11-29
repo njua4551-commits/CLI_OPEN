@@ -1,5 +1,12 @@
 # Cambios
 
+## Embedded ChatGPT OAuth stabilization
+
+- Wait for native plugin activation before inspecting the OAuth integration.
+- Reuse a connected private profile and isolate per-invocation SDK configuration.
+- Report bounded failure diagnostics and close a stalled response reader on cancellation.
+- Verify embedded browser preparation, timeout cleanup, credential file permissions and rejection of concurrent duplicate dispatches offline.
+
 ## Native ChatGPT evidence and handoff
 
 - Recorded a successful native account-backed inference comparison and three passing synthetic tests.

@@ -1,8 +1,8 @@
 # Continue CLI_OPEN
 
-## Native ChatGPT proposal candidate
+## Native ChatGPT qualification
 
-First run Portable and the native SDK profiles. The new `chatgpt-login` and `chatgpt-propose` commands are an opt-in text-only bridge for the self-development exercise, not a general agent. Use a new private profile outside the repository. Test the exact pinned SDK in an empty workspace, obtain browser consent and run a synthetic selected-file proposal before disclosing real source. Verify the native fetch guard observes exactly one request. A failure must not trigger API-key fallback, native tools, a repeated dispatch, or token extraction. The general supervised OAuth tool path remains blocked; retain all existing local profiles.
+Use `chatgpt-check`, `chatgpt-login`, and `chatgpt-models` with the same private profile. Complete browser consent on the CachyOS host, then verify the catalog in a separate invocation. Obtain explicit approval for real plan usage and use a small synthetic Git project for the replacement proposal. Record the model slug, observed dispatches, provider usage when reported, local review outcome, and profile reuse. Credential renewal requires separate evidence from an actual expiry boundary. Keep the CLI_OPEN self-development exercise deferred until the next iteration. [Commands](README.md#experimental-chatgpt-text-proposal)
 
 ## Operator-led self-development exercise
 

@@ -1,5 +1,13 @@
 # Pruebas y evidencia
 
+## Embedded ChatGPT qualification on CachyOS
+
+Runtime checkpoint `a9e556e746fcb88c2022f91da80b6537bfbacf2a` fast-forwards from candidate `23308e4ddb033fdd06c52c2f54dedd6798092797`. The candidate's embedded integration lookup reproduced an `IntegrationNotFoundError` before plugin activation. The same command reported SDK readiness and the native OAuth method after adding the catalog readiness barrier.
+
+Portable passed with 68 Python tests, one skip and nine Node transport cases. The transport cases exercised duplicate rejection, stream cancellation, model and content validation, a request size rejection and a synthetic rate-limit response. Linux passed the Bubblewrap, gateway and durable-budget fixtures. A separate offline SDK probe used a dummy API key and an in-memory Responses fixture. The pinned SDK returned the expected text and the transport reported one synthetic dispatch with five input and two output tokens.
+
+OpenCode passed the supervised workspace, MCP, gateway and native CLI regressions. The embedded OAuth fixture created a local callback, observed timeout and confirmed the port closed. A fresh CLI invocation correctly reported missing authentication. The fixture verified mode `0700` for the profile directory and `0600` for the SQLite database. The existing native editor overwrite race was reproduced in its dedicated fixture. The reviewed workspace flow passed. Browser consent, real account persistence and refresh remain pending. This checkpoint consumed zero real inference requests.
+
 ## Native ChatGPT comparison
 
 The installed OpenCode 2.4.2 client listed OpenAI models with the existing account configuration. One standalone runtime invocation used `openai/gpt-6.2-sol` in an empty directory with an explicit deny-all tool policy and the API key environment variable unset. The synthetic prompt described path validation and attached no files. The resulting Python answer emitted no tool-use events. Its three included tests passed after inspection.
