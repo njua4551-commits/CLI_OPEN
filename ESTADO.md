@@ -1,5 +1,9 @@
 # Project state
 
+## Audit follow-up · CachyOS usability
+
+The `050fe0c` candidate was externally reviewed: Portable passed (58 passing tests, 3 skipped as reported by the reviewer); Linux/OpenCode and real HTTPS were not exercised. The follow-up adds a checkout launcher, optional package/bootstrap script, fixed doctor checks and controlled environment diagnostics. The existing cgroup backend remains unqualified; diagnostics report a possible parent delegation without migrating processes or changing controllers. This checkpoint requires CI and native qualification. No cross-platform expansion is attempted.
+
 ## Candidate · CachyOS first-release priorities
 
 The qualified baseline is `20131f691e8d9b44aa1e752a603e48ab9ca598f1`. The release target is now CachyOS Linux x86_64; other platform qualification remains deferred, not removed. This candidate adds bounded pre-dispatch admission waiting and an explicit fresh, read-only HTTPS Chat Completions path inside the existing trusted gateway. Real inference, TLS integration, billing, and performance are not qualified by source inspection. No remote call is part of CI. Remote tasks require explicit operator approval, enforced resources and an API credential; remote recovery and MCP remain blocked. The gateway retains reservations on uncertainty, checks the destination and model, and reports actual token usage only if supplied. A read result alone is insufficient: the smoke fixture requires the final model answer to reproduce a random synthetic marker. The existing local zero-cost response check remains in place; paid provider compatibility is not established. The byte and output reservation budgets are not monetary ceilings. Verify provider price, quota, terms and disclosure before enabling a live run.

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd -P)
+exec /usr/bin/python3 -I -B "$root/implementacion/supervisor" "$@"

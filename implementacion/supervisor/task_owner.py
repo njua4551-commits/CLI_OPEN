@@ -28,6 +28,10 @@ RESOURCE_LIMITS = runpy.run_path(str(HERE / "resource_limits.py"))
 ResourceAdmissionError = RESOURCE_LIMITS["ResourceAdmissionError"]
 
 
+class EnvironmentUnavailable(ValueError):
+    """Only fixed, non-sensitive environment diagnostics may use this type."""
+
+
 @contextmanager
 def managed(command, **options):
     parent = os.getpid()
@@ -118,8 +122,10 @@ def run(options, sandbox):
 
 def run_owned(options, sandbox, stack):
     begun = time.monotonic()
-    if platform.system() != "Linux" or platform.machine() != "x86_64" or os.geteuid() == 0:
-        raise ValueError("unsupported host")
+    if platform.system() != "Linux" or platform.machine() != "x86_64":
+        raise EnvironmentUnavailable("Linux x86_64 required.")
+    if os.geteuid() == 0:
+        raise EnvironmentUnavailable("Run CLI_OPEN as an unprivileged user.")
     if not 1 <= options.seconds <= 300 or not 0 <= options.admission_wait <= 60:
         raise ValueError("invalid task deadline or admission wait")
     remote_env = {}
@@ -142,11 +148,15 @@ def run_owned(options, sandbox, stack):
     artifacts = ROOT / ".fase1"
     bun = artifacts / "tools/bun-linux-x64-baseline/bun"
     sdk = artifacts / "opencode/packages/sdk"
-    if not backend or not (sdk / "node_modules/effect").is_dir():
-        raise ValueError("missing sandbox or prepared SDK")
+    if not backend:
+        raise EnvironmentUnavailable("Bubblewrap missing from system PATH.")
+    if not (sdk / "node_modules/effect").is_dir():
+        raise EnvironmentUnavailable("Pinned SDK dependencies missing; run scripts/setup-cachyos.sh.")
+    if not bun.is_file():
+        raise EnvironmentUnavailable("Pinned Bun missing; run scripts/setup-cachyos.sh.")
     with bun.open("rb") as binary:
         if hashlib.file_digest(binary, "sha256").hexdigest() != BUN_SHA:
-            raise ValueError("unexpected Bun artifact")
+            raise EnvironmentUnavailable("Pinned Bun checksum mismatch; refusing execution.")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", options.identity):
         raise ValueError("invalid task identity")
 

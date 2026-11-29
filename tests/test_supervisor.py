@@ -32,6 +32,15 @@ class SupervisorTest(unittest.TestCase):
         self.assertFalse(report["isolation"]["verified"])
         self.assertEqual(report["capabilities"], {"execute": False, "write": False, "remote": False})
 
+    def test_doctor_check_does_not_grant_capabilities(self):
+        result = self.run_supervisor("doctor", "--check")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertIn("namespace_probe", report["checks"])
+        self.assertEqual(len(report["checks"]["artifacts"]), 2)
+        self.assertEqual(report["capabilities"], {"execute": False, "write": False, "remote": False})
+        self.assertFalse(report["isolation"]["verified"])
+
     def test_context_paths_share_one_cumulative_budget(self):
         entry = {"id": "0123456789abcdef", "text": "Keep this memory entry."}
         paths = [f"src/fixture{index:02}.py" for index in range(60)]

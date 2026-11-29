@@ -10,7 +10,6 @@ from pathlib import Path
 import resource
 import signal
 import threading
-import time
 
 MIB = 1024 * 1024
 DEFAULT_PROCESSES = 64

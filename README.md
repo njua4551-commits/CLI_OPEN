@@ -1,6 +1,20 @@
 # CLI_OPEN
 
-CLI_OPEN adapts a pinned OpenCode engine for supervised local development. The current checkout provides isolated workspace review and Git publication, an authenticated loopback inference gateway with persistent task budgets, and selective project memory. It is a development checkout. Installable releases and a supervised remote provider are pending.
+CLI_OPEN adapts a pinned OpenCode engine for supervised local development. The current checkout provides isolated workspace review and Git publication, an authenticated loopback inference gateway with persistent task budgets, and selective project memory. It is a development checkout with an explicit, unqualified HTTPS read candidate. A general-purpose installable agent is still pending.
+
+## Prepare on CachyOS
+
+From a trusted checkout, as a normal user:
+
+```sh
+bash scripts/setup-cachyos.sh
+bin/cli-open doctor --check
+bin/cli-open plan
+```
+
+If dependencies are missing, explicitly opt in to the Arch package installation with `bash scripts/setup-cachyos.sh --install-system-deps`. The script preserves an existing pinned SDK and known local executable, refuses incompatible tracked changes, and never changes host-wide sandbox settings. The launcher is checkout-local; optionally add its bin directory to PATH. The doctor check verifies pinned binaries and attempts a fixed namespace probe; this is not full integration qualification. Run all profiles below.
+
+The remote smoke fixture is opt-in only. It requires a locally supplied key, the exact HTTPS endpoint, model and operator approval. It sends only a synthetic marker for qualification. TLS uses the system trust store; proxies and custom CA environment overrides are not inherited. Token/byte limits do not guarantee a monetary limit. A missing usage field does not itself invalidate a complete SSE stream. No automatic retries or remote recovery are provided.
 
 ## Develop and test
 

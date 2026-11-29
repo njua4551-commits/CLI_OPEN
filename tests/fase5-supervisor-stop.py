@@ -1,7 +1,6 @@
 """Stop and restart the actual review-workspace entry point under Bubblewrap."""
 from pathlib import Path
 import json
-import os
 import runpy
 import subprocess
 import sys

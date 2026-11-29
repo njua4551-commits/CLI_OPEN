@@ -1,6 +1,7 @@
 """Expose the PLAN profile and inspect the current runtime."""
 import argparse
 import ctypes
+import hashlib
 import json
 import os
 import platform
@@ -20,6 +21,80 @@ def elevated(system):
         except (AttributeError, OSError):
             return None
     return os.geteuid() == 0 if hasattr(os, "geteuid") else None
+
+
+def check_runtime():
+    """Read-only, fixed diagnostics; never grant an execution capability."""
+    project = Path(__file__).resolve().parents[2]
+    pins = runpy.run_path(str(project / "tests/run-suite.py"))
+    artifacts = {}
+    for relative, expected in pins["ARTIFACTS"].items():
+        path = project / ".fase1" / relative
+        try:
+            if path.is_symlink() or not path.is_file():
+                raise ValueError("missing or unsafe artifact")
+            with path.open("rb") as binary:
+                digest = hashlib.file_digest(binary, "sha256").hexdigest()
+            valid = digest == expected or (path.name == "opencode" and digest == pins["OFFICIAL_OPENCODE_SHA"])
+            artifacts[relative] = {"verified": valid, "sha256": digest}
+        except (OSError, ValueError):
+            artifacts[relative] = {"verified": False, "sha256": None}
+    sdk = project / ".fase1/opencode"
+    sdk_ready = False
+    if (sdk / "packages/sdk/node_modules/effect").is_dir():
+        try:
+            env = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+                   "GIT_OPTIONAL_LOCKS": "0"}
+            def git(*args):
+                return subprocess.check_output(["/usr/bin/git", "-C", str(sdk), *args],
+                                               env=env, stderr=subprocess.DEVNULL, timeout=10).strip()
+            sdk_ready = (git("rev-parse", "HEAD") == b"c0ad18b402eb2827fc1ee71c171b1177b3fc02d1"
+                         and git("hash-object", "bun.lock") == b"0ea44ccaa17fcfccbc057839ae8aa8fe31e38af3"
+                         and not git("status", "--porcelain", "--untracked-files=no"))
+        except (OSError, subprocess.SubprocessError):
+            pass
+    result = {"artifacts": artifacts, "sdk_source_verified": sdk_ready,
+              "namespace_probe": {"passed": False, "reason": "unsupported host"},
+              "user_namespaces": None, "apparmor_userns_restricted": None,
+              "cgroup": None}
+    if platform.system() != "Linux" or platform.machine() != "x86_64":
+        return result
+    for key, filename in (("user_namespaces", "/proc/sys/user/max_user_namespaces"),
+                          ("apparmor_userns_restricted", "/proc/sys/kernel/apparmor_restrict_unprivileged_userns")):
+        try:
+            result[key] = int(Path(filename).read_text().strip())
+        except (OSError, ValueError):
+            pass
+    if elevated("Linux"):
+        result["namespace_probe"]["reason"] = "unprivileged user required"
+        return result
+    backend = shutil.which("bwrap", path="/usr/bin:/bin")
+    if not backend:
+        result["namespace_probe"]["reason"] = "Bubblewrap missing from system PATH"
+        return result
+    try:
+        version = subprocess.check_output([backend, "--version"], env={}, stderr=subprocess.DEVNULL, timeout=5)
+        result["bubblewrap_version"] = version.decode("ascii", errors="replace").strip()[:80]
+        # Same namespace construction as the worker, but no user files or model.
+        subprocess.run(bubblewrap_command(backend, [], ["/usr/bin/true"]),
+                       env={}, check=True, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        result["namespace_probe"] = {"passed": True, "reason": None}
+    except (OSError, subprocess.SubprocessError):
+        result["namespace_probe"]["reason"] = "namespace probe failed; check kernel and local security policy"
+    try:
+        governor = runpy.run_path(str(Path(__file__).with_name("resource_limits.py")))
+        result["cgroup"] = governor["cgroup"]()
+        membership = next(line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines()
+                          if line.startswith("0::"))
+        parent = (governor["CGROUP_ROOT"] / membership.lstrip("/")).parent
+        if parent.is_relative_to(governor["CGROUP_ROOT"]):
+            result["cgroup"]["parent_candidate"] = governor["cgroup"](parent)
+    except (OSError, ValueError, StopIteration):
+        pass
+    result["ready_for_integration_tests"] = (result["namespace_probe"]["passed"] and sdk_ready
+                                            and all(row["verified"] for row in artifacts.values())
+                                            and bool(shutil.which("rg", path="/usr/bin:/bin")))
+    return result
 
 
 def doctor():
@@ -109,7 +184,8 @@ def main(argv=None):
         description="CLI_OPEN supervisor. PLAN displays the active profile without host tools.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("doctor", help="Inspeccionar el entorno efectivo")
+    diagnosis = commands.add_parser("doctor", help="Inspeccionar el entorno efectivo")
+    diagnosis.add_argument("--check", action="store_true", help="Verify pinned artifacts and run a fixed namespace probe")
     commands.add_parser("plan", help="Mostrar capacidades del perfil activo")
     commands.add_parser("diag", help="Start the read-only MCP broker over stdio")
     commands.add_parser("qualify-linux", help="Qualify isolation with a fixed synthetic session")
@@ -145,14 +221,17 @@ def main(argv=None):
     inject.add_argument("--max-context-bytes", type=int, help="Presupuesto del sobre de memoria, 128–16384 bytes")
     options = parser.parse_args(argv)
     if options.command == "doctor":
-        print(json.dumps(doctor(), ensure_ascii=True, indent=2))
+        report = doctor()
+        if options.check:
+            report["checks"] = check_runtime()
+        print(json.dumps(report, ensure_ascii=True, indent=2))
     elif options.command == "qualify-linux":
         return qualify_linux()
     elif options.command == "run-read-task":
         owner = runpy.run_path(str(Path(__file__).with_name("task_owner.py")))
         try:
             owner["run"](options, bubblewrap_command)
-        except owner["ResourceAdmissionError"] as error:
+        except (owner["ResourceAdmissionError"], owner["EnvironmentUnavailable"]) as error:
             print(error, file=sys.stderr)
             return 1
         except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError):

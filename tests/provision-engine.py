@@ -59,10 +59,13 @@ def extract(archive, artifact, output):
                 shutil.copyfileobj(binary, output)
 
 
-def provision(root, artifact, local_archive):
+def provision(root, artifact, local_archive, *, accept_local_build=False):
     target = root / artifact.relative
     if target.exists():
-        if target.is_symlink() or not target.is_file() or digest(target) != artifact.executable_sha:
+        allowed = {artifact.executable_sha}
+        if accept_local_build and artifact == OPENCODE:
+            allowed.add("2a04919c134da80f95ffb8b2e3661d1c9aa6ca6c31c775a7efad6b497e6b6d24")
+        if target.is_symlink() or not target.is_file() or digest(target) not in allowed:
             raise ValueError(f"existing executable differs from the official pin: {target}")
         print(f"Verified existing {artifact.relative}")
         return
@@ -93,10 +96,11 @@ def main():
     parser.add_argument("--artifact-root", type=Path, default=ROOT / ".fase1")
     parser.add_argument("--bun-archive", type=Path)
     parser.add_argument("--opencode-archive", type=Path)
+    parser.add_argument("--accept-local-build", action="store_true", help="Preserve the known checksum-pinned local OpenCode build")
     options = parser.parse_args()
     try:
         provision(options.artifact_root, BUN, options.bun_archive)
-        provision(options.artifact_root, OPENCODE, options.opencode_archive)
+        provision(options.artifact_root, OPENCODE, options.opencode_archive, accept_local_build=options.accept_local_build)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError, tarfile.TarError, zipfile.BadZipFile) as error:
         raise SystemExit(f"BLOCKED: engine provisioning failed ({error})") from None
 
