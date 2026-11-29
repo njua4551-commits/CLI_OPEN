@@ -1,5 +1,9 @@
 # Project state
 
+## Candidate · Native ChatGPT reviewed text proposal
+
+The qualified baseline is `b0494eb`. This candidate adds an opt-in dedicated native SDK OAuth profile and one stateless text proposal using explicitly selected source content, followed by the existing isolated review. No OAuth credential is copied into a task database, environment variable, gateway or tool process. The public Responses fetch guard checks the exact model, submitted content, destination and completed SSE; it rejects tools, redirects, retries and incomplete output. Native login/refresh remain owned by the pinned SDK and are not mediated by the model fetch guard. The native text route is separate from the persistent supervised tool gateway. The upstream plan preview lacks a strict output-token cap, and the operator must explicitly accept that limitation. The account-backed path, SDK binding, and self-development qualification are pending execution. No remote inference runs automatically in CI.
+
 ## CachyOS qualification handoff
 
 Published checkpoint `e4469ad269dab6b3cc1e048e68f8b2803476d8e7`. The three deterministic profiles passed on runtime `db6c761a1e3c4bc10f8e1ca5a018dd73140d21c3`. The previous provider configuration checkpoint `12e05bc5843f707faaf08565f8a5e7edf514582f` also passed hosted CI. [Prior CI](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46287541662) · [Project checkpoint CI](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46289217284)

@@ -1,0 +1,132 @@
+// One explicitly approved text generation. Native OpenCode owns OAuth.
+// This is not the general tool/session gateway and never receives a raw token
+// from the caller. The native provider attaches authentication to its Request.
+export const ENDPOINT = "https://api.openai.com/v1/responses"
+const MAX_REQUEST = 32768
+const MAX_RESPONSE = 262144
+const MAX_ANSWER = 8192
+const bytes = new TextEncoder()
+
+function fail() { throw new Error("ChatGPT text transport rejected") }
+
+export function normalizeBody(body, model, prompt) {
+  if (!body || typeof body !== "object" || Array.isArray(body) || body.model !== model) fail()
+  if (body.store !== false && body.store !== undefined || body.stream !== true) fail()
+  if (body.tools !== undefined && (!Array.isArray(body.tools) || body.tools.length)) fail()
+  if (body.tool_choice !== undefined && body.tool_choice !== "none" && body.tool_choice !== "auto") fail()
+  if (!Array.isArray(body.input) || body.input.length !== 1) fail()
+  const item = body.input[0]
+  if (!item || item.type !== "message" || item.role !== "user") fail()
+  const content = item.content
+  let text
+  if (typeof content === "string") text = content
+  else if (Array.isArray(content) && content.every(p => p?.type === "input_text" && typeof p.text === "string")) {
+    text = content.map(p => p.text).join("")
+  } else fail()
+  if (text !== prompt || body.instructions) fail()
+  // Construct the documented minimal public Responses request. Do not pass
+  // arbitrary native options, hosted tools, server-side conversation state,
+  // or unsupported generation controls to the plan-usage endpoint.
+  return { model, input: [{ role: "user", content: text }], store: false, stream: true }
+}
+
+export function validateStream(raw, model) {
+  let id, completed = false, usage = null, answer = ""
+  for (const frame of raw.split(/\r?\n\r?\n/)) {
+    const data = frame.split(/\r?\n/).filter(line => line.startsWith("data:"))
+      .map(line => line.slice(5).trimStart()).join("\n")
+    if (!data) continue
+    if (completed) fail()
+    const event = JSON.parse(data)
+    if (event.type === "error" || event.type === "response.failed" || event.type === "response.incomplete") fail()
+    if (event.type === "response.created") {
+      if (id || typeof event.response?.id !== "string" || !event.response.id || event.response.model !== model) fail()
+      id = event.response.id
+    }
+    if (!id) fail()
+    if (event.type === "response.output_item.added" || event.type === "response.output_item.done") {
+      if (!["message", "reasoning"].includes(event.item?.type)) fail()
+    }
+    if (event.type === "response.output_text.delta") {
+      if (typeof event.delta !== "string") fail()
+      answer += event.delta
+      if (bytes.encode(answer).length > MAX_ANSWER) fail()
+    }
+    if (event.type === "response.completed") {
+      const end = event.response
+      if (end?.id !== id || end.model !== model || end.status !== "completed" || !answer.trim()) fail()
+      if (Array.isArray(end.output) && end.output.some(item => !["message", "reasoning"].includes(item.type))) fail()
+      const counts = end.usage
+      if (counts && Number.isSafeInteger(counts.input_tokens) && counts.input_tokens >= 0 &&
+          Number.isSafeInteger(counts.output_tokens) && counts.output_tokens >= 0) {
+        usage = { input: counts.input_tokens, output: counts.output_tokens }
+      }
+      completed = true
+    }
+  }
+  if (!completed) fail()
+  return { usage, answer }
+}
+
+export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
+  const state = { requests: 0, completed: false, usage: null, status: null, answer: null }
+  const fetch = async (input, init) => {
+    const request = new Request(input, init)
+    if (request.url !== ENDPOINT || request.method !== "POST" || state.requests !== 0) fail()
+    if (!request.headers.get("authorization")?.startsWith("Bearer ")) fail()
+    // The native provider is configured with the public base URL, which
+    // disables automatic compression at this pinned revision.
+    if (request.headers.has("content-encoding")) fail()
+    const raw = await request.text()
+    if (bytes.encode(raw).length > MAX_REQUEST) fail()
+    const body = JSON.stringify(normalizeBody(JSON.parse(raw), model, prompt))
+    if (bytes.encode(body).length > MAX_REQUEST) fail()
+    const remaining = deadlineMs - Date.now()
+    if (remaining <= 0 || request.signal.aborted) fail()
+    // Reserve synchronously before any asynchronous network operation.
+    if (state.requests !== 0) fail()
+    state.requests++
+    const headers = new Headers(request.headers)
+    headers.delete("content-length")
+    headers.set("content-type", "application/json")
+    headers.set("accept", "text/event-stream")
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(remaining)])
+    const response = await send(ENDPOINT, { method: "POST", headers, body, redirect: "error", signal })
+    state.status = response.status
+    if (!response.ok) {
+      await response.body?.cancel()
+      fail()
+    }
+    const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase()
+    if (!response.body || (type && type !== "text/event-stream")) {
+      await response.body?.cancel()
+      fail()
+    }
+    const reader = response.body.getReader()
+    const chunks = []
+    let size = 0
+    try {
+      for (;;) {
+        signal.throwIfAborted()
+        const part = await reader.read()
+        if (part.done) break
+        size += part.value.byteLength
+        if (size > MAX_RESPONSE) fail()
+        chunks.push(part.value)
+      }
+    } finally {
+      await reader.cancel().catch(() => {})
+      reader.releaseLock()
+    }
+    const data = new Uint8Array(size)
+    let offset = 0
+    for (const chunk of chunks) { data.set(chunk, offset); offset += chunk.byteLength }
+    const report = validateStream(new TextDecoder("utf-8", { fatal: true }).decode(data), model)
+    state.completed = true
+    state.usage = report.usage
+    state.answer = report.answer
+    // Only a verified terminal stream is returned to native generation.
+    return new Response(data, { status: 200, headers: { "content-type": "text/event-stream" } })
+  }
+  return { state, fetch }
+}

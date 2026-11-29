@@ -1,5 +1,9 @@
 # Continue CLI_OPEN
 
+## Native ChatGPT proposal candidate
+
+First run Portable and the native SDK profiles. The new `chatgpt-login` and `chatgpt-propose` commands are an opt-in text-only bridge for the self-development exercise, not a general agent. Use a new private profile outside the repository. Test the exact pinned SDK in an empty workspace, obtain browser consent and run a synthetic selected-file proposal before disclosing real source. Verify the native fetch guard observes exactly one request. A failure must not trigger API-key fallback, native tools, a repeated dispatch, or token extraction. The general supervised OAuth tool path remains blocked; retain all existing local profiles.
+
 ## Operator-led self-development exercise
 
 Use the installed checkout as the launcher and the isolated copy at `.fase1/self-development.amtWTgFn/project` as the proposal target. The local llama.cpp and Qwen3-1.7B artifacts are in `.fase1/model-fixtures/qwen3`. The requested change is to make `canonical_relative` reject backslashes and NUL characters while preserving valid POSIX relative paths, rejection of empty and dot segments, the module docstring and `MAX_FILE`. Review the model's diff before using `apply-workspace`. Validate an approved commit with `validate-review` in the isolated copy. The exercise's review ref must remain separate from the installed runtime.

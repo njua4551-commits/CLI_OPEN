@@ -89,6 +89,7 @@ def main():
         for fixture in ("fase7-memoria", "fase7-contexto", "fase7-lineabase"):
             python(f"tests/{fixture}.py")
         run("node", "tests/lectura-web-unit.mjs")
+        run("node", "--test", "tests/chatgpt-text-transport.test.mjs")
     else:
         if platform.system() != "Linux" or platform.machine() != "x86_64":
             raise SystemExit("BLOCKED: this profile requires Linux x86_64")

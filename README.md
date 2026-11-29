@@ -92,3 +92,18 @@ The HTTP listener defaults to five seconds of client inactivity and ten seconds 
 - [Technical report](INFORME_TECNICO.md) and [architecture decisions](docs/DECISIONES.md)
 - [Regression evidence](docs/PRUEBAS.md) and [change history](docs/CAMBIOS.md)
 - [Threat model and supported boundaries](SECURITY.md)
+
+## Experimental ChatGPT text proposal
+
+This candidate uses the pinned native OpenCode OAuth service in a separate private profile. It is not the general supervised tool session. The operator chooses up to eight small existing source files (4096 total input bytes), approves their disclosure, and accepts the plan preview's lack of an upstream hard output-token cap. One stateless generation proposes replacements; the established Git review and validation workflow remains unchanged. No automatic publication, tools, remote recovery or API-key fallback are enabled.
+
+```sh
+bin/cli-open chatgpt-login --profile /absolute/private/new-profile
+bin/cli-open chatgpt-propose /absolute/isolated/project --profile /absolute/private/new-profile \
+  --include example.py --model MODEL_SLUG --prompt 'Improve the selected file without changing unrelated code.' \
+  --approve-chatgpt --accept-plan-output
+```
+
+Open the official browser authorization URL only after initiating login yourself. Use a model available to the connected account. Never put the OAuth profile in the repository. Native credential storage is managed by OpenCode, not exported or copied by CLI_OPEN. Inspect the returned review and use the existing explicit approval and validation commands only after checking the diff. The model request guard is not an OS-wide egress sandbox or a durable tool budget. Native OAuth integration has not yet been run against a live account in this candidate.
+
+Reference: https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations

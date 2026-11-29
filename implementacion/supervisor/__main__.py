@@ -203,6 +203,20 @@ def main(argv=None):
     diagnosis.add_argument("--check", action="store_true", help="Verify pinned artifacts and run a fixed namespace probe")
     diagnosis.add_argument("--require-ready", action="store_true", help="Perform checks and exit nonzero if integration prerequisites are missing")
     commands.add_parser("plan", help="Mostrar capacidades del perfil activo")
+    chat_login = commands.add_parser("chatgpt-login", help="Connect a dedicated native ChatGPT OAuth profile")
+    chat_login.add_argument("--profile", type=Path, required=True)
+    chat_login.add_argument("--seconds", type=int, default=300)
+    chat_propose = commands.add_parser("chatgpt-propose", help="Prepare a reviewed proposal with one native ChatGPT text request")
+    chat_propose.add_argument("source", type=Path)
+    chat_propose.add_argument("--profile", type=Path, required=True)
+    chat_propose.add_argument("--include", action="append", required=True)
+    chat_propose.add_argument("--prompt", required=True)
+    chat_propose.add_argument("--model", required=True)
+    chat_propose.add_argument("--seconds", type=int, default=180)
+    chat_propose.add_argument("--approve-chatgpt", action="store_true",
+                              help="Authorize disclosure of selected source and use of eligible ChatGPT plan quota")
+    chat_propose.add_argument("--accept-plan-output", action="store_true",
+                              help="Accept that plan usage has no strict upstream output-token cap")
     commands.add_parser("diag", help="Start the read-only MCP broker over stdio")
     commands.add_parser("qualify-linux", help="Qualify isolation with a fixed synthetic session")
     review = commands.add_parser("review-workspace", help="Review a disposable copy with explicit changes")
@@ -290,6 +304,15 @@ def main(argv=None):
         except ValueError as error:
             print(error, file=sys.stderr)
             return 1
+    elif options.command in ("chatgpt-login", "chatgpt-propose"):
+        module = runpy.run_path(str(Path(__file__).with_name("chatgpt_text.py")))
+        try:
+            result = (module["invoke"](options) if options.command == "chatgpt-login"
+                      else module["propose"](options, bubblewrap_command))
+        except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError):
+            print("ChatGPT native text operation rejected or failed; no automatic retry.", file=sys.stderr)
+            return 1
+        print(json.dumps(result))
     elif options.command in ("run-read-task", "run"):
         if options.command == "run":
             if options.local_profile is not None:
