@@ -231,7 +231,9 @@ def main(argv=None):
                       help="Bounded resource admission for the supervised task")
     run = commands.add_parser("run", help="Ask about one authorized file or prepare a reviewed single-file replacement")
     run.add_argument("source", type=Path)
-    run.add_argument("--prompt", required=True, help="User instruction; do not include secrets")
+    prompt = run.add_mutually_exclusive_group(required=True)
+    prompt.add_argument("--prompt", help="User instruction; do not include secrets")
+    prompt.add_argument("--prompt-stdin", action="store_true", help="Read a bounded user instruction from stdin")
     run.add_argument("--state", type=Path, help="New private task directory; defaults to a private directory under /tmp")
     run.add_argument("--propose-edit", type=Path, metavar="PROJECT_ROOT",
                      help="Review a model-proposed replacement in this Git project, without publishing")
@@ -242,6 +244,9 @@ def main(argv=None):
                      help="Authorize sending the instruction and selected file to the exact provider and possible charges")
     run.add_argument("--model", required=True)
     run.add_argument("--seconds", type=int, default=90)
+    run.add_argument("--max-requests", type=int, default=8, choices=range(1, 9))
+    run.add_argument("--max-input-bytes", type=int, default=131072)
+    run.add_argument("--max-output-tokens", type=int, default=4096)
     run.add_argument("--admission-wait", type=int, default=15)
     run.add_argument("--startup-trace", action="store_true")
     run.set_defaults(recover=False, synthetic_mcp=None, resource_limits="enforce")
@@ -263,6 +268,11 @@ def main(argv=None):
         owner = runpy.run_path(str(Path(__file__).with_name("task_owner.py")))
         try:
             if options.command == "run":
+                if options.prompt_stdin:
+                    raw = sys.stdin.buffer.read(4097)
+                    if len(raw) > 4096:
+                        raise ValueError("user instruction too large")
+                    options.prompt = raw.decode("utf-8")
                 options.identity = "run_" + secrets.token_hex(16)
                 if options.state is None:
                     options.state = Path(tempfile.mkdtemp(prefix="cli-open-run-", dir="/tmp")) / "task"

@@ -6,6 +6,7 @@ permission is granted. The caller must separately approve the reviewed digest.
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import runpy
 
@@ -50,11 +51,17 @@ def prepare(source, project):
 def review_answer(answer, target, binding, sandbox):
     workspace = runpy.run_path(str(HERE / "workspace.py"))
     git = runpy.run_path(str(HERE / "workspace_git.py"))
-    strict = runpy.run_path(str(HERE.parent / "gateway" / "strict_json.py"))["load"]
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate proposal key")
+            result[key] = value
+        return result
     project, name, base = target
     if not isinstance(answer, str) or len(answer.encode("utf-8")) > MAX_ANSWER_BYTES:
         raise ValueError("invalid model proposal size")
-    decoded = strict(answer)
+    decoded = json.loads(answer, object_pairs_hook=unique)
     if not isinstance(decoded, dict) or set(decoded) != {"text"} or not isinstance(decoded["text"], str):
         raise ValueError("model proposal must contain exactly one text field")
     edits = workspace["parse_request"](io.BytesIO(json.dumps({
@@ -62,6 +69,18 @@ def review_answer(answer, target, binding, sandbox):
     }).encode("ascii")))
     if git["base_commit"](project) != base:
         raise workspace["SourceChanged"]("Git base changed during inference")
+    # Reject a stale input before allocating an editing worker.
+    directory = project / name
+    if directory.resolve(strict=True) != directory:
+        raise workspace["SourceChanged"]("source path changed during inference")
+    fd = os.open(project, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        current = workspace["snapshot"](fd, name)
+    finally:
+        os.close(fd)
+    if (current is None or tuple(current[0]) != tuple(binding["source_version"])
+            or hashlib.sha256(current[1].encode("utf-8")).hexdigest() != binding["source_digest"]):
+        raise workspace["SourceChanged"]("source changed during inference")
     changes = workspace["review"](project, edits, sandbox)
     change = changes[0]
     if (change["before_sha256"] != binding["source_digest"]

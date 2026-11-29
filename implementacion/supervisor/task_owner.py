@@ -146,6 +146,10 @@ def run_owned(options, sandbox, stack):
     instruction = getattr(options, "user_instruction", None)
     if instruction is not None and (options.recover or options.synthetic_mcp or options.resource_limits != "enforce"):
         raise ValueError("user instruction requires fresh enforced read profile")
+    limits = (getattr(options, "max_requests", 8), getattr(options, "max_input_bytes", 131072),
+              getattr(options, "max_output_tokens", 4096))
+    if not (1 <= limits[0] <= 8 and 1024 <= limits[1] <= 131072 and 512 <= limits[2] <= 4096):
+        raise ValueError("invalid task budget")
     remote_env = {}
     if options.remote_url is not None:
         if (not options.approve_remote or options.recover or options.synthetic_mcp
@@ -212,6 +216,8 @@ def run_owned(options, sandbox, stack):
     if snapshot is None:
         raise ValueError("authorized input missing")
     data = snapshot[1].encode()
+    if getattr(options, "propose_edit", None) is not None and len(data) > 4096:
+        raise ValueError("single-file replacement candidate is limited to 4096 input bytes")
     if not options.recover:
         state.mkdir(mode=0o700)
         descriptor = os.open(native_db, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
@@ -296,7 +302,7 @@ def run_owned(options, sandbox, stack):
          *(["--remote-url", options.remote_url] if options.remote_url is not None else ["--port", str(options.port)]),
          "--model", options.model, "--task-id", options.identity,
          "--task-state", str(ledger), "--task-owner", session, workspace,
-         *([] if options.recover else ["--create-task"]), "--task-budget", "8", "131072", "4096", "--task-seconds", str(options.seconds)],
+         *([] if options.recover else ["--create-task"]), "--task-budget", *map(str, limits), "--task-seconds", str(options.seconds)],
         env={**profile, **remote_env, "CLI_OPEN_GATEWAY_TASK_TOKEN": bearer,
              "CLI_OPEN_GATEWAY_TASK_BINDING": json.dumps(binding, ensure_ascii=True)}, stdout=subprocess.PIPE,
     ))
@@ -349,7 +355,8 @@ def run_owned(options, sandbox, stack):
     if options.remote_url is not None or instruction is not None:
         with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
             operations = db.execute("SELECT status, input_bytes, output_limit, prompt_tokens, completion_tokens FROM operation ORDER BY id").fetchall()
-        if not operations or any(row[0] != "complete" for row in operations):
+            closed, = db.execute("SELECT closed FROM task").fetchone()
+        if closed or not operations or any(row[0] != "complete" for row in operations):
             raise ValueError("task contains incomplete provider operations")
         if instruction is not None:
             report["_proposal_binding"] = {"source_digest": binding["source_digest"], "source_version": binding["source_version"]}
