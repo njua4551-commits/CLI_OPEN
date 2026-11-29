@@ -59,6 +59,14 @@ class MatchedComparisonTests(unittest.TestCase):
         metrics = helpers["extract"]("matched-cancel", "native-cancel", result)
         self.assertEqual(metrics["cancellation_disconnect_seconds"], 0.1)
 
+    def test_restart_accepts_replayed_tool_result(self):
+        row = read_result("native", 10, 1)["read_comparison"][0]
+        row.update(tool_calls=2, recovery_seconds=1)
+        result = {key: 10 for key in helpers["RESOURCE_METRICS"]}
+        result.update(evidence=["PASS equivalent one-read workload"], read_comparison=[row])
+        metrics = helpers["extract"]("matched-restart", "native-restart", result)
+        self.assertEqual(metrics["tool_calls"], 2)
+
     def test_edit_sizes_must_match(self):
         a, b = helpers["PAIRS"]["matched-edit"]
         def result(side, size):

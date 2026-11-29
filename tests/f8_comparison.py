@@ -55,8 +55,12 @@ def extract(pair, profile, result, batch="single"):
     rows = result.get("read_comparison", [])
     if len(rows) != expected or any(row.get("read_profile") != side for row in rows):
         raise ValueError("Unexpected read profile or row count")
-    if any(number(row, "tool_calls") != 1 for row in rows):
-        raise ValueError("Each read must return exactly one observed tool result")
+    for row in rows:
+        calls = number(row, "tool_calls")
+        # A recovered turn replays the interrupted tool call, so restart may observe
+        # the same read twice. Fresh, cancelled and edited workloads must not.
+        if calls < 1 or (pair != "matched-restart" and calls != 1):
+            raise ValueError("Each read must return exactly one observed tool result")
     for key in REQUEST_METRICS:
         metrics[key] = sum(number(row, key) for row in rows)
     for key in ("completion_seconds", "time_to_first_request_seconds"):

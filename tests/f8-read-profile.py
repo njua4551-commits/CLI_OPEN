@@ -129,7 +129,13 @@ def recover_read(options, command, env, root, workspace, server):
     original_requests = len(server.requests)
     started = time.monotonic()
     if native_profile:
-        recovery_command = [options.cli, "serve", "--hostname", "127.0.0.1", "--port", "0"]
+        # Restart continuity belongs to the managed server, not to the foreground
+        # `serve` command, so recover through the service mode on a free port.
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            free_port = probe.getsockname()[1]
+        recovery_command = [options.cli, "serve", "--service", "--hostname", "127.0.0.1",
+                            "--port", str(free_port)]
         with subprocess.Popen(recovery_command, cwd=workspace, env={**env, "OPENCODE_PASSWORD": "synthetic"},
                               stdout=subprocess.DEVNULL) as recovery:
             try:
@@ -194,7 +200,12 @@ def trial(options):
                 result = subprocess.check_output(command, cwd=workspace, env=env, timeout=40)
                 assert MARKER.encode() in result and server.observed
             elapsed = time.monotonic() - start
-            assert len(server.results) == 1 and MARKER in next(iter(server.results.values()))
+            # Recovery replays the interrupted turn, so the same read can be observed
+            # again after the restart. Keep the strict single-result check elsewhere.
+            if options.recover:
+                assert server.results and all(MARKER in value for value in server.results.values())
+            else:
+                assert len(server.results) == 1 and MARKER in next(iter(server.results.values()))
             print(json.dumps({"read_profile": options.profile, "time_to_first_request_seconds":
                               round(server.requests[0][0] - start, 3), "completion_seconds": round(elapsed, 3),
                               "provider_requests": len(server.requests), "tool_calls": len(server.results),
