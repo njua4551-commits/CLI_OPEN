@@ -85,7 +85,8 @@ def review(root, port, alias):
         [str(ROOT / "bin/cli-open"), "run", str(source), "--state", str(state),
          "--port", str(port), "--model", alias, "--seconds", "240", "--upstream-timeout", "120",
          "--propose-edit", str(project), "--structured-proposal", "--prompt",
-         'Change only the value of status to "ready". Keep the other assignment and trailing newline.'],
+         'Change only the value of status to "ready". Keep the other assignment. '
+         'End the JSON text value with an escaped newline (\\n).'],
         capture_output=True, text=True, timeout=250,
     )
     if result.returncode:

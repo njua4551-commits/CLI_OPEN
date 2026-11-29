@@ -1,5 +1,17 @@
 # Technical decisions
 
+## CachyOS run and native capability audit
+
+The supervised adapter requests ascending native message order before extracting the answer after the read. The authenticated gateway uses HTTP 429 for exhausted task reservations. The adapter maps that response to a terminal SDK error to avoid provider backoff and preserves the gateway's existing HTTP contract for other clients.
+
+Chat Completions SSE uses incremental reads and buffers incomplete lines until validation. A supervised run may select a provider inactivity timeout between 1 and 300 seconds. The supervisor clamps it to the configured task duration and retains its independent overall deadline. The CPU model server launched by the opt-in fixture runs outside the task resource governor.
+
+Structured local proposals are opt-in for providers that can generate against a JSON schema. The adapter lets OpenCode select and execute the native read. Once the isolated driver has returned the full source, the adapter requests a JSON replacement with tool selection disabled. The existing stale check, schema validation and human approval digest still gate publication.
+
+At the pinned OpenCode revision, `codemode/tool.ts` builds a native catalog and search index, and `codemode/instructions.ts` presents schemas on demand. These remain **EXISTING**. Native subagent lifecycle and skill permission filtering are also **EXISTING**. Optional MCP lifecycle and context limits remain **IMPROVE** under the F8.3 plan. The general supervised profile still needs qualified invocation permissions, nested accounting, cancellation and network boundaries before activation.
+
+Vercel's MIT-licensed skills CLI lists OpenCode support and implements query-based discovery on Skills Directory. The interactive finder can lead to installation when a result is selected. CLI_OPEN documents the browser catalog as the discovery entry point. Native supervised skill activation remains pending. [Vercel skills](https://github.com/vercel-labs/skills) · [Finder source](https://github.com/vercel-labs/skills/blob/main/src/find.ts)
+
 - **D01 · Engine and scope.** OpenCode supplies the existing CLI, TUI, sessions, and extensions. Codex develops the project. Keep the original clone in place and use a separate copy for tests. The core is outside the change scope.
 - **D02 · P-1 base.** Qualify `v2.3.2` at `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`. Advancement depends on qualification results. [Official release](https://github.com/anomalyco/opencode/releases/tag/v2.3.2)
 - **D03 · Continuity.** The containing directory has its own Git repository, excluding `upstream/` and temporary `.fase1/`. Start at `ESTADO.md`. Preserve milestone rationale, changes, and evidence in `docs/`, and request review of any evidence that conflicts with an approved decision.

@@ -1,5 +1,16 @@
 # Pruebas y evidencia
 
+## CachyOS supervised run qualification
+
+Deterministic profile checkpoint `11e3284891fe0541104636b2896100a928345c57`. The local read smoke ran against `ed6abefb3897ad8b968110dd37d15469178230f5`. CachyOS x86_64, kernel `7.3.3-1-cachyos`, Python `3.14.9`, Bubblewrap `0.13.1`, pinned OpenCode `v2.3.2` and Bun `1.4.4`. Doctor strict readiness passed outside the coding sandbox. The host uses the rlimits and process monitor fallback without delegated cgroups.
+
+- Portable passed with 61 tests, one skipped test and the Python and Node fixtures. Linux and OpenCode passed. An earlier overlapping run exceeded the OpenCode profile's existing aggregate Responses timeout. The serial rerun passed with the same watchdog and assertions.
+- The composed synthetic run forwarded the user instruction, executed a native read and returned the model's JSON replacement. It preserved explicit request, input byte and reserved output token budgets in SQLite, rejected exhaustion and a stale source, rejected an incorrect approval digest and published the approved commit to a separate review branch.
+- The SSE cancellation fixture observed a small complete event while the upstream connection remained open. Disconnect closed the stalled upstream within one second. The portable transport test also covers a split SSE line.
+- llama.cpp `b12753` with the known Llama 3.2 1B Instruct Q4_K_M completed the authorized read and three gateway operations. An earlier run reached the 30-second socket inactivity limit. After allowing longer bounded inactivity, the model still failed to reproduce the exact random value from the tool result in its final reply. [Runtime release](https://github.com/ggml-org/llama.cpp/releases/tag/b12753) · [Model artifact](https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/blob/9971ce1/Llama-3.2-1B-Instruct-Q4_K_M.gguf)
+- Qwen3-1.7B Q4_K_M ran through the same llama.cpp release in CPU mode. The read smoke test observed the model's native read call, correct six-digit value in its final answer and two completed requests in SQLite. Both runtime and model archives were verified against published SHA-256 digests. [Qwen model artifact](https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF/blob/main/Qwen_Qwen3-1.7B-Q4_K_M.gguf)
+- Qwen produced a reviewable replacement with the structured proposal option and preserved the unrelated assignment. The exact-content check detected a missing final newline. Exact real-model editing qualification remained open at publication.
+
 ## CachyOS x86_64 · Consolidated qualification
 
 The candidate `6d5f3530beaf3b20420c7d4628b59aee90e668d4` integrated by fast-forward from `20131f691e8d9b44aa1e752a603e48ab9ca598f1`. Final qualification targets implementation `5eb41016214bcccd16178479c75003edf8b35526` on kernel `7.3.3-1-cachyos`, Python 3.14.9 and Bubblewrap 0.13.1. Both shell syntax checks and `bin/cli-open doctor --require-ready` passed on the effective host. The managed Codex sandbox blocked the namespace probe. The host probe passed with delegated cgroup v2 unavailable. Both executable digests and the SDK revision, lockfile and tracked tree verified. The existing source, SDK dependencies and executables were reused. In a temporary checkout with an incomplete SDK directory, setup exited with its explicit diagnostic and preserved the directory.

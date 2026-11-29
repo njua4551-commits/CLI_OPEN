@@ -1,5 +1,13 @@
 # Cambios
 
+## CachyOS supervised run checkpoint
+
+- Integrated candidate `36915a85398a0027775959f85532c4f32c1df71f` by fast-forward.
+- Requested chronological history in the embedded SDK adapter and made the gateway's terminal task-budget response non-retryable at that boundary.
+- Streamed validated SSE lines as they arrive and added a first-event check to the cancellation fixture. Added a bounded per-run provider inactivity setting.
+- Added a composed `run` regression and an opt-in real CPU model fixture. Scoped the saturation unit test to a temporary slot directory.
+- Added an opt-in JSON-schema response format for the final step of a local edit proposal after reading the complete source.
+
 ## 2026-11-28 · CachyOS candidate qualification
 
 - Report whether SDK dependencies, Git metadata or source verification blocked checkout readiness, and require Git to identify the SDK as its own checkout.

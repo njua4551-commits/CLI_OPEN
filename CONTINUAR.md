@@ -1,5 +1,9 @@
 # Continue CLI_OPEN
 
+## CachyOS supervised run handoff
+
+The supervised file entry point and reviewed single-file replacement workflow are described in the README. Use the opt-in real-model fixture with known local artifacts. General project search, interactive continuity, multi-file model edits and build validation must qualify in the same permission and budget boundary before the self-development exercise. The exercise must use a separate development repository and a stable runtime. Remote qualification needs the provider, model, credential configured locally, approved fixture disclosure and cost approval.
+
 ## Resume point
 
 CachyOS x86_64 is the first-release target. The candidate at `6d5f353` integrated by fast-forward from `20131f6`. The qualification code is at `5eb4101`. Run `bin/cli-open doctor --require-ready` before using the supervised task. The existing SDK source was a Git archive. Its source matched the pinned tree, so the local SDK Git metadata could be restored without reinstalling the SDK or replacing either executable.

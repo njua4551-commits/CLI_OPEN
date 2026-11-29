@@ -1,5 +1,15 @@
 # Project state
 
+## CachyOS x86_64 · Supervised run checkpoint
+
+Fast-forwarded `fase-1` from `8d515127c987513a90a7e911fc15ac12db9624a4` to the fetched `chatgpt/dev` candidate `36915a85398a0027775959f85532c4f32c1df71f`. The runtime checkpoint is `11e3284891fe0541104636b2896100a928345c57`. The pinned SDK, dependencies, launcher artifacts and stash `943cc63e2394633be6f67d62a941d1029f18103b` were preserved.
+
+Portable, Linux and OpenCode passed. Strict doctor readiness passed on the host. The supervised `run` path qualifies synthetic user-directed reading, single-file proposals, persistent request and token reservations, stale-source denial and digest-approved publication. Chat Completions streaming delivers a small complete event before the upstream closes. Cancellation remains qualified. The host uses rlimits and the process monitor fallback.
+
+Local CPU inference with Qwen3-1.7B completed a supervised native read and returned the correct random value with two completed gateway operations. Llama 3.2 1B exercised the same read path and failed the grounded answer check. Live external inference awaits explicit approval and a locally configured credential.
+
+Daily-use qualification remains open. The current user-facing run creates a fresh single-file session. Interactive continuity, model-directed project search, multi-file editing, bounded project builds and tests, persistent provider selection, automatic model startup, F8.3 activation and native skill loading remain pending. The self-development exercise requires those project tool and validation boundaries. [Qualification evidence](docs/PRUEBAS.md#cachyos-supervised-run-qualification)
+
 ## CachyOS x86_64 · Consolidated release checkpoint
 
 Fast-forwarded `fase-1` from baseline `20131f691e8d9b44aa1e752a603e48ab9ca598f1` to `chatgpt/dev` at `6d5f3530beaf3b20420c7d4628b59aee90e668d4`. The implementation checkpoint is `5eb41016214bcccd16178479c75003edf8b35526`. Stash `943cc63e2394633be6f67d62a941d1029f18103b` was preserved.

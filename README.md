@@ -25,11 +25,15 @@ bin/cli-open run ./README.md --port 8080 --model local-model \
   --prompt 'Summarize the setup steps in this file.'
 ```
 
-Use `--prompt-stdin` for a multiline instruction. Each run opens a fresh native session and prints JSON. The gateway and isolated file worker start automatically. `--state` selects a new private state directory for the session and budget ledger. See `run --help` for deadline and budget settings.
+Use `--prompt-stdin` for a multiline instruction. Each run opens a fresh native session and prints JSON. The gateway and isolated file worker start automatically. `--state` selects a new private state directory for the session and budget ledger. See `run --help` for cumulative budgets, the task deadline and `--upstream-timeout`. The deadline bounds the gateway even if the local model needs a longer inactivity timeout.
 
 For a single tracked text file of up to 4096 bytes, add `--propose-edit "$PWD"` and save the JSON report. Examine the proposed changes and approval digest before passing the `proposal` object on stdin to `bin/cli-open apply-workspace "$PWD" --approve DIGEST`. The approved commit is created on a separate review branch.
 
+For a local provider with Chat Completions JSON-schema support, add `--structured-proposal` to constrain the final replacement after the tool reads the full file. The CLI still validates the replacement and requires approval before publication.
+
 Browse [Vercel's Skills Directory](https://skills.sh/) to discover skills without installing a package. The upstream `npx skills find` workflow can install a selected result. The supervised file task currently exposes its isolated read tool.
+
+The checkout launcher follows the Git revision in its checkout. To update a clean checkout on the release branch, use a fast-forward Git update, then rerun setup and `bin/cli-open doctor --require-ready`. To stop using the launcher, remove its bin directory from your PATH if you added it. Keep any state directories, local model files and Git reviews you want to retain.
 
 ## Develop and test
 
