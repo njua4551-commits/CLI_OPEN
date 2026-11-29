@@ -292,3 +292,8 @@ Started at `4330cf77af03a5b2045c3a20bdcf0b09dfef1882`, synchronized with `origin
 Started at `65ff8e6a0d4a93d14460429116a4a86182935230` on `fase-1`. The ledger commits its schema, task, owner and first listener credential together. Initialization failure leaves an incomplete file that fails closed. The ledger rejects paths with symlinked ancestors. Production reopening and MCP reconciliation still gate D07 acceptance and F8. [Evidence](docs/PRUEBAS.md#d0711--ledger-initialization-and-trusted-path)
 
 </details>
+
+
+### Incremental text stream validation
+
+The text bridge now applies the same SSE validator incrementally while consuming bounded response bytes. A malformed event or oversized answer cancels the reader before waiting for completion; a complete validated stream is still required before SDK replay. This is local cancellation, not a guarantee of provider-side token or billing interruption. Split UTF-8/CRLF, early cancellation and late/malformed events have synthetic regressions. No native tools or new provider authority are introduced. Execution of these new tests is pending.

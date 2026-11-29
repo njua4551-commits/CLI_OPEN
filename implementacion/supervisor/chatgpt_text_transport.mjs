@@ -39,16 +39,16 @@ export function normalizeBody(body, model, prompt) {
     ...(body.service_tier === "priority" ? { service_tier: "priority" } : {}) }
 }
 
-export function validateStream(raw, model) {
+function streamValidator(model) {
   let id, responseModel, completed = false, sentinel = false, usage = null, answer = ""
-  for (const frame of raw.split(/\r?\n\r?\n/)) {
+  function accept(frame) {
     const data = frame.split(/\r?\n/).filter(line => line.startsWith("data:"))
       .map(line => line.slice(5).trimStart()).join("\n")
-    if (!data || data === "null") continue
+    if (!data || data === "null") return
     if (data === "[DONE]") {
       if (!completed || sentinel) rejectStream("unexpected-sentinel")
       sentinel = true
-      continue
+      return
     }
     if (completed) rejectStream("event-after-completion")
     let event
@@ -100,8 +100,17 @@ export function validateStream(raw, model) {
       completed = true
     }
   }
-  if (!completed) rejectStream("missing-completed")
-  return { usage, answer }
+  function finish() {
+    if (!completed) rejectStream("missing-completed")
+    return { usage, answer }
+  }
+  return { accept, finish }
+}
+
+export function validateStream(raw, model) {
+  const validator = streamValidator(model)
+  for (const frame of raw.split(/\r?\n\r?\n/)) validator.accept(frame)
+  return validator.finish()
 }
 
 export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
@@ -180,7 +189,27 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
     const cancel = () => { void reader.cancel().catch(() => {}) }
     signal.addEventListener("abort", cancel, { once: true })
     const chunks = []
-    let size = 0
+    let size = 0, pending = ""
+    const decoder = new TextDecoder("utf-8", { fatal: true })
+    const validator = streamValidator(model)
+    let report
+    function validateChunk(chunk, final = false) {
+      try {
+        pending += decoder.decode(chunk, { stream: !final })
+        // Split only complete SSE frames, retaining a partial UTF-8/CRLF frame.
+        const frames = pending.split(/\r?\n\r?\n/)
+        pending = frames.pop()
+        for (const frame of frames) validator.accept(frame)
+        if (final) {
+          validator.accept(pending)
+          report = validator.finish()
+        }
+      } catch (error) {
+        state.phase = "stream-validation"
+        state.streamCheck = error instanceof StreamRejection ? error.message : "invalid-stream-encoding"
+        throw error
+      }
+    }
     try {
       for (;;) {
         signal.throwIfAborted()
@@ -193,7 +222,9 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
           fail()
         }
         chunks.push(part.value)
+        validateChunk(part.value)
       }
+      validateChunk(undefined, true)
     } finally {
       signal.removeEventListener("abort", cancel)
       await reader.cancel().catch(() => {})
@@ -202,14 +233,6 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
     const data = new Uint8Array(size)
     let offset = 0
     for (const chunk of chunks) { data.set(chunk, offset); offset += chunk.byteLength }
-    state.phase = "stream-validation"
-    let report
-    try {
-      report = validateStream(new TextDecoder("utf-8", { fatal: true }).decode(data), model)
-    } catch (error) {
-      state.streamCheck = error instanceof StreamRejection ? error.message : "invalid-stream-encoding"
-      throw error
-    }
     state.completed = true
     state.phase = "completed"
     state.usage = report.usage

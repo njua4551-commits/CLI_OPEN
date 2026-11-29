@@ -223,3 +223,50 @@ test("text profile rejects tool output even if a text answer is present", async 
   const terminal = stream.replace('"status":"completed"', '"status":"completed","output":[{"type":"function_call"}]')
   assert.throws(() => validateStream(terminal, model), { message: "unsupported-completed-output" })
 })
+
+
+test("incremental SSE validates split UTF-8 and CRLF frames before replay", async () => {
+  const source = stream.replace('"delta":"answer"', '"delta":"雪🌋"').replaceAll("\n", "\r\n")
+  const encoded = new TextEncoder().encode(source)
+  let offset = 0
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () =>
+    new Response(new ReadableStream({
+      pull(controller) {
+        if (offset === encoded.length) controller.close()
+        else controller.enqueue(encoded.slice(offset, ++offset))
+      },
+    })))
+  assert.equal(await (await gate.fetch(request())).text(), source)
+  assert.equal(gate.state.answer, "雪🌋")
+})
+
+test("oversized answer cancels a still-open stream before completion", async () => {
+  const encoder = new TextEncoder()
+  let sent = false, cancelled = false
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () =>
+    new Response(new ReadableStream({
+      pull(controller) {
+        if (sent) return
+        sent = true
+        controller.enqueue(encoder.encode(event({ type: "response.created", response: { id: "r1", model } })
+          + event({ type: "response.output_text.delta", delta: "x".repeat(8193) })))
+      },
+      cancel() { cancelled = true },
+    })))
+  await assert.rejects(gate.fetch(request()), { message: "answer-too-large" })
+  assert.equal(cancelled, true)
+  assert.equal(gate.state.completed, false)
+  assert.equal(gate.state.requests, 1)
+})
+
+test("incremental SSE still rejects events after completion and malformed final UTF-8", async () => {
+  const encoder = new TextEncoder()
+  for (const [body, code] of [
+    [encoder.encode(stream + event({ type: "response.output_text.delta", delta: "late" })), "event-after-completion"],
+    [new Uint8Array([...encoder.encode(stream), 0xc3]), "invalid-stream-encoding"],
+  ]) {
+    const gate = oneShot(model, prompt, Date.now() + 5000, async () => new Response(body))
+    await assert.rejects(gate.fetch(request()), { message: code })
+    assert.equal(gate.state.completed, false)
+  }
+})

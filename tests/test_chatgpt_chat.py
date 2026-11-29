@@ -257,3 +257,13 @@ class ChatTests(unittest.TestCase):
                 self.module["chat"](self.opts(), self.infer)
         self.assertEqual(self.calls, [])
         self.assertEqual(self.module["status"](self.resume())["reserved_requests"], 0)
+
+    def test_withheld_answer_and_heavily_escaped_question_fit_history(self):
+        question = "\\" * 4096
+        answer = "-----BEGIN PRIVATE KEY-----"
+        pair, content = self.module["history_pair"](question, answer)
+        self.assertEqual(content, "withheld")
+        self.assertEqual(pair["assistant"], "[withheld from history]")
+        self.assertLessEqual(len(self.module["encode"]([pair]).encode("utf-8")), 8192)
+        _, included = self.module["prompt_for"]("next", [pair])
+        self.assertEqual(included, 1)

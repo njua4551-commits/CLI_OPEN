@@ -278,10 +278,10 @@ def resolve_pending(options):
 def history_pair(question, answer):
     withheld = POLICY["looks_secret"](answer)
     if withheld:
-        return {"user": question, "assistant": "[withheld from history]"}, "withheld"
+        answer = "[withheld from history]"
     pair = {"user": question, "assistant": answer}
     if len(encode([pair]).encode("utf-8")) <= MAX_HISTORY_BYTES:
-        return pair, "complete"
+        return pair, "withheld" if withheld else "complete"
     # Preserve the question where possible and a UTF-8-safe response prefix.
     # Worst-case JSON escaping of a 4096-byte question can itself exceed the
     # history cap; reserve a bounded prefix for it too.
@@ -289,6 +289,8 @@ def history_pair(question, answer):
     for key, value, budget in (("user", question, MAX_HISTORY_BYTES // 2),
                                ("assistant", answer, MAX_HISTORY_BYTES)):
         if key == "user" and len(encode(value).encode("utf-8")) <= budget:
+            continue
+        if key == "assistant" and len(encode([pair]).encode("utf-8")) <= budget:
             continue
         low, high = 0, len(value)
         while low < high:
@@ -301,7 +303,7 @@ def history_pair(question, answer):
             else:
                 high = mid - 1
         pair[key] = value[:low] + marker
-    return pair, "truncated"
+    return pair, "withheld" if withheld else "truncated"
 
 
 def chat(options, infer=None):

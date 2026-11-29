@@ -816,3 +816,8 @@ The follow-up adds status-only counter inspection, uncertain-state reporting, re
 ## Independent continuity audit follow-up
 
 Base `8e87e0a`. The independent audit reported 14 focused tests, 98 discovery passes (4 skips), three green CI jobs, and issues A1–A3/M1–M3/B1–B5. This candidate uses a structured, bounded dispatch count in native failures (legacy errors are unknown); only verified zero dispatch releases a reservation. Explicit acknowledgment retains the reservation and does not send any request. Verified answers survive history-save errors; credential-like answers are withheld from history. UTF-8 history budgets, truncation markers, preflight checks, stdin prompts, pending timestamps and additional tests address the reported failures. No real inference or login; new tests pending execution. Provider stream-size behavior and incremental validation remain separate work, and heuristic secret detection is not a guarantee.
+
+
+### Incremental text stream validation
+
+The text bridge now applies the same SSE validator incrementally while consuming bounded response bytes. A malformed event or oversized answer cancels the reader before waiting for completion; a complete validated stream is still required before SDK replay. This is local cancellation, not a guarantee of provider-side token or billing interruption. Split UTF-8/CRLF, early cancellation and late/malformed events have synthetic regressions. No native tools or new provider authority are introduced. Execution of these new tests is pending.
