@@ -117,11 +117,58 @@ class ResourceLimitsTest(unittest.TestCase):
         limits = module("resource_limits.py")
         self.assertEqual(limits["concurrency_limit"](env={}, cpus=4), 2)
         self.assertEqual(limits["concurrency_limit"](env={}, cpus=16), 4)
-        self.assertEqual(limits["concurrency_limit"](env={}, cpus=1), 2)
+        self.assertEqual(limits["concurrency_limit"](env={}, cpus=1), 1)
         self.assertEqual(limits["concurrency_limit"](env={"CLI_OPEN_TASK_CONCURRENCY": "3"}, cpus=2), 3)
         for invalid in ("0", "9", "two"):
             with self.assertRaises(ValueError):
                 limits["concurrency_limit"](env={"CLI_OPEN_TASK_CONCURRENCY": invalid}, cpus=2)
+
+    def test_adaptive_cap_conservative_under_pressure(self):
+        limits = module("resource_limits.py")
+        policy = limits["adaptive_limit"]
+        host = {"cpus": 8, "mem_available_bytes": 8 * 1024 * MIB}
+        psi = {"cpu": {"some": {"avg10": 1}}, "memory": {"some": {"avg10": 0}}}
+        self.assertEqual(policy(4, host, psi, 1024 * MIB), 4)
+        self.assertEqual(policy(4, {**host, "mem_available_bytes": 2048 * MIB}, psi, 1024 * MIB), 1)
+        self.assertEqual(policy(4, host, {}, 1024 * MIB), 1)
+        self.assertEqual(policy(4, host, {**psi, "cpu": {"some": {"avg10": 25}}}, 1024 * MIB), 1)
+        self.assertEqual(policy(4, host, {**psi, "memory": {"some": {"avg10": float("nan")}}}, 1024 * MIB), 1)
+
+    def test_slot_refuses_symlink_and_hardlink(self):
+        limits = module("resource_limits.py")
+        with tempfile.TemporaryDirectory() as directory:
+            base = limits["slot_directory"](Path(directory) / "governor")
+            outside = Path(directory) / "outside"
+            outside.write_text("untouched")
+            slot = base / "slot-0.lock"
+            slot.symlink_to(outside)
+            with self.assertRaises(OSError):
+                limits["acquire"](base, 1)
+            slot.unlink()
+            os.link(outside, slot)
+            with self.assertRaises(ValueError):
+                limits["acquire"](base, 1)
+            self.assertEqual(outside.read_text(), "untouched")
+
+    def test_governor_breach_unwinds_in_owner(self):
+        limits = module("resource_limits.py")
+        governor = limits["Governor"]("enforce")
+        governor.budget = {"processes": 4, "rss_bytes": MIB, "cpu_seconds": 1}
+        governor.observe(os.getpid())
+        self.assertFalse(governor.monitor.is_alive())
+        governor.monitor.check = lambda: "processes"
+        with self.assertRaisesRegex(ValueError, "resource budget exceeded"):
+            governor.poll(force=True)
+        self.assertEqual(governor.monitor.result["violation"], "processes")
+        governor.close()
+
+    def test_cumulative_cpu_keeps_exited_processes_and_pid_reuse(self):
+        limits = module("task_limits.py")
+        accounting = limits["CpuAccounting"]()
+        ticks = limits["TICKS"]
+        self.assertEqual(accounting.update({(10, 1): ticks, (11, 1): ticks}), 2)
+        self.assertEqual(accounting.update({(10, 1): 2 * ticks}), 3)
+        self.assertEqual(accounting.update({(10, 1): 2 * ticks, (11, 2): ticks}), 4)
 
     def test_pressure_parses_synthetic_sources(self):
         limits = module("resource_limits.py")

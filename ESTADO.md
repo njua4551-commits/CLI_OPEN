@@ -1,5 +1,9 @@
 # Project state
 
+## Pending qualification · F8.1 hardening and F8.2 admission preparation
+
+The previous checkpoint at `2a8fd3f214a6718a68f0c01a6ab8668cac366729` remains the qualified baseline. This candidate keeps the existing governor and moves production sampling to the task owner's bounded wait loop so violations unwind the existing ExitStack and no monitor thread precedes the pre-exec fork. The slot stays held until managed children are reaped. CPU accounting retains the last sampled ticks of exited process identities; it is still a lower bound, not a kernel-wide cumulative counter. RSS is sampled and can double count shared pages. Slot validation rejects symbolic links and multiple links. Resource mode is bound to recovery. The optional `CLI_OPEN_TASK_ADAPTIVE=1` caps admission using host affinity, available memory and PSI; missing observations reduce the cap to one. This is not native subagent scheduling, and the adaptive policy is not enabled by default. Delegated cgroup lifecycle remains unqualified. Run all three profiles and explicit resource-breach, saturation, cancellation and recovery tests before declaring this checkpoint qualified.
+
 ## Current checkpoint · F8.0 activation and F8.1 governor
 
 Work continued at `1c4fa1a4ed86d022bd1ea09909dceda2ef0358bd` on `fase-1` and integrated `chatgpt/f8-sdk-activation` as a fast-forward to `30e83ee8ce86c0311f27547ab75f7d279ed7ca53`. Preserved stash `943cc63e` is unchanged. `implementacion/supervisor/task_limits.py` is now reviewed, tracked and integrated; the previous request to keep it untracked is superseded by the F8.1 milestone.

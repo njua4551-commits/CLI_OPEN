@@ -187,7 +187,8 @@ def run_owned(options, sandbox, stack):
                    source_version=snapshot[0], source_digest=hashlib.sha256(data).hexdigest(),
                    workspace_directory=[str(workspace_dir), info.st_dev, info.st_ino],
                    native_database=[str(native_db), native_info.st_dev, native_info.st_ino],
-                   policy=policy, scope="read:input.txt", recovery_key=recovery_key)
+                   policy=policy, scope="read:input.txt", recovery_key=recovery_key,
+                   resource_mode=options.resource_limits)
     if mcp:
         if options.recover and saved.get("scope") != f"synthetic-mcp:{mcp}":
             raise ValueError("synthetic MCP permission changed")
@@ -239,6 +240,7 @@ def run_owned(options, sandbox, stack):
         (stage / "node_modules/@effect/platform-node").symlink_to(
             sdk.parent / "core/node_modules/@effect/platform-node")
     profile = {"HOME": str(state), "PATH": "/usr/bin:/bin"}
+    governor.poll(force=True)
     gateway = stack.enter_context(managed(
         [sys.executable, "-I", "-B", str(HERE.parent / "gateway"), "--listen", "0",
          "--port", str(options.port), "--model", options.model, "--task-id", options.identity,
@@ -247,8 +249,12 @@ def run_owned(options, sandbox, stack):
         env={**profile, "CLI_OPEN_GATEWAY_TASK_TOKEN": bearer,
              "CLI_OPEN_GATEWAY_TASK_BINDING": json.dumps(binding, ensure_ascii=True)}, stdout=subprocess.PIPE,
     ))
-    if not select.select([gateway.stdout], [], [], min(10, options.seconds))[0]:
-        raise ValueError("gateway startup timed out")
+    startup_deadline = min(begun + options.seconds, time.monotonic() + 10)
+    while not select.select([gateway.stdout], [], [], 0.1)[0]:
+        governor.poll()
+        if gateway.poll() is not None or time.monotonic() >= startup_deadline:
+            raise ValueError("gateway startup timed out")
+    governor.poll(force=True)
     ready = re.fullmatch(rb"LISTEN ([0-9]+)\n", gateway.stdout.readline(64))
     if ready is None:
         raise ValueError("gateway admission failed")
@@ -278,13 +284,15 @@ def run_owned(options, sandbox, stack):
     host.stdin.close()
     deadline = time.monotonic() + remaining
     while host.poll() is None:
+        governor.poll()
         if gateway.poll() is not None or time.monotonic() >= deadline:
             raise TimeoutError("task gateway ended or deadline expired")
         time.sleep(0.025)
     if host.returncode != 0 or gateway.poll() is not None or time.monotonic() >= deadline:
         raise ValueError("native task failed")
+    governor.poll(force=True)
     output.seek(0)
     report = json.loads(output.read(131073))
-    governor.close()
+    # The stack releases the slot only after managed children are reaped.
     print(json.dumps(dict(task=options.identity, session=session, workspace=workspace, expires=expires,
                           resource_limits=governor.summary(), **report)))

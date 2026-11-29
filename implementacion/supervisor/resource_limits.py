@@ -11,7 +11,10 @@ from the limits that are actually enforced. The module never requires root and
 never changes host-wide settings or unrelated processes.
 """
 import fcntl
+import math
 import os
+import stat
+import time
 from pathlib import Path
 import runpy
 import shutil
@@ -31,7 +34,7 @@ def concurrency_limit(env=None, cpus=None):
     """Return the bounded number of concurrent supervised tasks."""
     env = os.environ if env is None else env
     cpus = len(os.sched_getaffinity(0)) if cpus is None else cpus
-    limit = min(MAX_CONCURRENCY, max(2, cpus // 2))
+    limit = min(MAX_CONCURRENCY, max(1, cpus // 2))
     if CONCURRENCY_ENV in env:
         raw = env[CONCURRENCY_ENV]
         if not raw.isdigit():
@@ -68,6 +71,28 @@ def pressure(root=PRESSURE_ROOT):
         if entry:
             observed[resource] = entry
     return observed
+
+
+def adaptive_limit(limit, host, observed, rss_budget):
+    """Opt-in admission cap, not a native agent scheduler or a hard memory limit.
+
+    Missing or invalid host/PSI observations conservatively permit one task.
+    Keep half of available memory uncommitted by this heuristic. Thresholds
+    are provisional and must be measured before making this policy a default.
+    """
+    try:
+        cpu = float(observed["cpu"]["some"]["avg10"])
+        memory = float(observed["memory"]["some"]["avg10"])
+        if not all(math.isfinite(value) and 0 <= value <= 100 for value in (cpu, memory)):
+            return 1
+        if cpu >= 20 or memory >= 2:
+            return 1
+        if host["cpus"] < 2 or rss_budget <= 0:
+            return 1
+        return max(1, min(limit, host["cpus"] // 2,
+                          host["mem_available_bytes"] // (2 * rss_budget)))
+    except (KeyError, TypeError, ValueError, OverflowError, ZeroDivisionError):
+        return 1
 
 
 def cgroup(root=CGROUP_ROOT):
@@ -109,8 +134,8 @@ def slot_directory(base=None):
     """Return the private directory that holds concurrency slots."""
     base = Path(tempfile.gettempdir()) / "cli-open-governor" if base is None else Path(base)
     base.mkdir(mode=0o700, exist_ok=True)
-    info = base.stat()
-    if info.st_uid != os.geteuid() or info.st_mode & 0o077:
+    info = base.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
         raise ValueError("invalid governor directory")
     return base
 
@@ -118,12 +143,24 @@ def slot_directory(base=None):
 def acquire(base, limit):
     """Take one non-blocking concurrency slot, or report saturation."""
     for index in range(limit):
-        handle = open(base / f"slot-{index}.lock", "a+b")
+        fd = os.open(base / f"slot-{index}.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or info.st_nlink != 1 or info.st_mode & 0o022):
+                raise ValueError("invalid governor slot")
+            handle = os.fdopen(fd, "r+b")
+        except BaseException:
+            os.close(fd)
+            raise
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             handle.close()
             continue
+        except BaseException:
+            handle.close()
+            raise
         return index, handle
     return None
 
@@ -138,20 +175,32 @@ class Governor:
         self.cgroup_path = None
         self.enforced = None
         self.closed = False
+        self.next_sample = 0.0
+        self.admission = None
 
     def observe(self, root):
-        self.monitor = _core["Monitor"](
-            root, self.budget, terminate=self.mode == "enforce",
-        )
-        self.monitor.start()
+        # The owner polls synchronously: no thread before Popen(preexec_fn=...)
+        # and no SIGKILL of the owner that would bypass ExitStack cleanup.
+        self.monitor = _core["Monitor"](root, self.budget, terminate=False)
+
+    def poll(self, *, force=False):
+        if self.monitor is None or self.closed:
+            return
+        now = time.monotonic()
+        if not force and now < self.next_sample:
+            return
+        self.next_sample = now + self.monitor.interval
+        violation = self.monitor.check()
+        if violation is not None:
+            if self.monitor.result["violation"] is None:
+                self.monitor.result["violation"] = violation
+            if self.mode == "enforce":
+                raise ValueError("supervised resource budget exceeded: " + violation)
 
     def close(self):
         if self.closed:
             return
         self.closed = True
-        if self.monitor is not None:
-            self.monitor.stop()
-            self.monitor.join(timeout=2)
         if self.slot is not None:
             index, handle = self.slot
             self.slot = None
@@ -191,6 +240,7 @@ class Governor:
             "enforced": self.enforced,
             "cgroup": self.cgroup_path,
             "advisory": self.advisory(),
+            "admission": self.admission,
         }
 
 
@@ -209,7 +259,15 @@ def admit(deadline, *, mode="enforce", env=None, concurrency_base=None, root=Non
         return governor
     if mode == "enforce":
         base = slot_directory(concurrency_base)
-        limit = concurrency_limit(env)
+        configured = concurrency_limit(env)
+        adaptive = env.get("CLI_OPEN_TASK_ADAPTIVE", "0")
+        if adaptive not in ("0", "1"):
+            raise ValueError("CLI_OPEN_TASK_ADAPTIVE must be 0 or 1")
+        limit = configured
+        if adaptive == "1":
+            limit = adaptive_limit(configured, _core["detect"](), pressure(), governor.budget["rss_bytes"])
+        governor.admission = {"configured_limit": configured, "effective_limit": limit,
+                              "adaptive": adaptive == "1"}
         governor.slot = acquire(base, limit)
         if governor.slot is None:
             raise ValueError("host supervised task concurrency is saturated")
@@ -219,14 +277,15 @@ def admit(deadline, *, mode="enforce", env=None, concurrency_base=None, root=Non
         if mode == "enforce":
             governor.enforced = _core["apply"](governor.budget, address_space=False)
             governor.enforced["concurrency"] = {"limit": limit, "slot": governor.slot[0]}
-            governor.enforced["monitor"] = "terminate"
+            governor.enforced["monitor"] = "sampled-owner-unwind"
             available = cgroup()
             if available["available"]:
                 try:
                     governor.cgroup_path = attach(governor.budget)
                 except OSError:
                     governor.cgroup_path = None
-            governor.enforced["cgroup"] = available
+                    available = {**available, "reason": "per-task cgroup attachment failed"}
+            governor.enforced["cgroup"] = {**available, "attached": governor.cgroup_path is not None}
     except Exception:
         governor.close()
         raise

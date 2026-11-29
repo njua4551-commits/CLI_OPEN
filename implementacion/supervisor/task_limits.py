@@ -110,10 +110,10 @@ def _stat(pid):
         raw = Path(f"/proc/{pid}/stat").read_bytes()
     except OSError:
         return None
-    fields = raw.rsplit(b")", 1)[1].split()
     try:
+        fields = raw.rsplit(b")", 1)[1].split()
         return {"ppid": int(fields[1]), "ticks": int(fields[11]) + int(fields[12]),
-                "start": int(fields[19])}
+                "start": int(fields[19]), "rss_pages": max(0, int(fields[21]))}
     except (IndexError, ValueError):
         return None
 
@@ -141,18 +141,40 @@ def processes():
 
 
 def sample(root):
-    """Measure the task tree rooted at `root`."""
+    """Measure live descendants and retain process identities for cumulative CPU."""
     found = processes()
+    children = {}
+    for child, (parent, _, _) in found.items():
+        children.setdefault(parent, []).append(child)
     members, pending = set(), [root]
     while pending:
         pid = pending.pop()
         if pid in members or pid not in found:
             continue
         members.add(pid)
-        pending.extend(child for child, (parent, _, _) in found.items() if parent == pid)
-    return {"processes": len(members),
-            "rss_bytes": sum(_rss(pid) for pid in members),
-            "cpu_seconds": sum(found[pid][2] for pid in members) / TICKS}
+        pending.extend(children.get(pid, ()))
+    ticks = {}
+    rss = 0
+    for pid in members:
+        info = _stat(pid)
+        if info is None or info["start"] != found[pid][1]:
+            continue
+        ticks[(pid, info["start"])] = info["ticks"]
+        rss += info["rss_pages"] * os.sysconf("SC_PAGE_SIZE")
+    return {"processes": len(ticks), "rss_bytes": rss,
+            "cpu_seconds": sum(ticks.values()) / TICKS, "cpu_ticks": ticks}
+
+
+class CpuAccounting:
+    """Lower bound on cumulative CPU, including previously sampled exited children."""
+
+    def __init__(self):
+        self.ticks = {}
+
+    def update(self, ticks):
+        for identity, value in ticks.items():
+            self.ticks[identity] = max(self.ticks.get(identity, 0), value)
+        return sum(self.ticks.values()) / TICKS
 
 
 class Monitor(threading.Thread):
@@ -166,6 +188,7 @@ class Monitor(threading.Thread):
         self.on_violation = on_violation
         self.terminate = terminate
         self.stopping = threading.Event()
+        self.accounting = CpuAccounting()
         self.result = {"peak_processes": 0, "peak_rss_bytes": 0, "peak_cpu_seconds": 0.0,
                        "violation": None}
 
@@ -174,6 +197,8 @@ class Monitor(threading.Thread):
 
     def check(self):
         current = sample(self.root)
+        if "cpu_ticks" in current:
+            current["cpu_seconds"] = self.accounting.update(current["cpu_ticks"])
         self.result["peak_processes"] = max(self.result["peak_processes"], current["processes"])
         self.result["peak_rss_bytes"] = max(self.result["peak_rss_bytes"], current["rss_bytes"])
         self.result["peak_cpu_seconds"] = max(self.result["peak_cpu_seconds"], current["cpu_seconds"])
