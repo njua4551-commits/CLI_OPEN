@@ -55,6 +55,12 @@ class Ledger:
                       "workspace_directory", "native_database", "policy", "scope", "recovery_key", "resource_mode"}
             if scope in ("synthetic-mcp:allow", "synthetic-mcp:deny"):
                 fields.add("receipts")
+            if isinstance(binding, dict) and "prompt_sha256" in binding:
+                if (not create or scope != "read:input.txt" or binding.get("resource_mode") != "enforce"
+                        or not isinstance(binding["prompt_sha256"], str)
+                        or not re.fullmatch(r"[0-9a-f]{64}", binding["prompt_sha256"])):
+                    raise ValueError("invalid fresh user-instruction binding")
+                fields.add("prompt_sha256")
             if isinstance(binding, dict) and "remote_url" in binding:
                 if (not create or scope != "read:input.txt" or binding.get("resource_mode") != "enforce"
                         or not isinstance(binding["remote_url"], str)
@@ -100,6 +106,7 @@ class Ledger:
 
     def __init__(self, db, identity, settings, seconds, create, owner, credential, binding=None):
         self.requests, self.input_bytes, self.output_tokens, self.model, self.port = settings
+        self.fresh_instruction = binding is not None and "prompt_sha256" in json.loads(binding)
         if db.execute("PRAGMA quick_check").fetchone() != ("ok",):
             raise ValueError("invalid task database")
         version = 2 if binding is not None else int(owner is not None)
@@ -187,7 +194,7 @@ class Ledger:
             db.execute("BEGIN IMMEDIATE")
             requests, input_bytes, output_tokens = self.reserved(db)
             # Never dispatch another remote operation after uncertainty.
-            if "|https|" in self.model and db.execute(
+            if ("|https|" in self.model or self.fresh_instruction) and db.execute(
                     "SELECT 1 FROM operation WHERE status != 'complete' LIMIT 1").fetchone():
                 return None
             if (db.execute("SELECT closed FROM task").fetchone() != (0,)

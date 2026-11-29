@@ -100,7 +100,8 @@ def policy_files(mcp=False):
              HERE / "task_owner.py", HERE / "workspace.py", HERE / "workspace_limits.py",
              HERE / "resource_limits.py", HERE / "task_limits.py",
              HERE.parent / "context_policy.py", HERE.parent / "pins.json", HERE.parent / "gateway" / "__main__.py",
-             HERE.parent / "gateway" / "task_ledger.py", HERE.parent / "gateway" / "remote_transport.py"]
+             HERE.parent / "gateway" / "task_ledger.py", HERE.parent / "gateway" / "remote_transport.py",
+             HERE / "task_proposal.py", HERE / "workspace_git.py"]
     if mcp:
         files.extend((HERE / "task_mcp.ts", HERE / "task_mcp_service.py"))
     return files
@@ -115,8 +116,22 @@ def recovery_policy(mcp=False):
 
 
 def run(options, sandbox):
+    target = None
+    if getattr(options, "prompt", None) is not None:
+        module = runpy.run_path(str(HERE / "task_proposal.py"))
+        options.user_instruction = module["instruction"](options.prompt, options.propose_edit is not None)
+        if options.propose_edit is not None:
+            target = module["prepare"](options.source, options.propose_edit)
+    else:
+        options.user_instruction = None
     with ExitStack() as stack:
         report = run_owned(options, sandbox, stack)
+    if options.user_instruction is not None:
+        binding = report.pop("_proposal_binding")
+        if target is not None:
+            review = module["review_answer"](report["answer"], target, binding, sandbox)
+            report.update(review)
+        report["state"] = str(options.state.absolute())
     print(json.dumps(report))
 
 
@@ -128,6 +143,9 @@ def run_owned(options, sandbox, stack):
         raise EnvironmentUnavailable("Run CLI_OPEN as an unprivileged user.")
     if not 1 <= options.seconds <= 300 or not 0 <= options.admission_wait <= 60:
         raise ValueError("invalid task deadline or admission wait")
+    instruction = getattr(options, "user_instruction", None)
+    if instruction is not None and (options.recover or options.synthetic_mcp or options.resource_limits != "enforce"):
+        raise ValueError("user instruction requires fresh enforced read profile")
     remote_env = {}
     if options.remote_url is not None:
         if (not options.approve_remote or options.recover or options.synthetic_mcp
@@ -217,6 +235,8 @@ def run_owned(options, sandbox, stack):
                    resource_mode=options.resource_limits)
     if options.remote_url is not None:
         binding["remote_url"] = options.remote_url
+    if instruction is not None:
+        binding["prompt_sha256"] = hashlib.sha256(instruction.encode("utf-8")).hexdigest()
     if mcp:
         if options.recover and saved.get("scope") != f"synthetic-mcp:{mcp}":
             raise ValueError("synthetic MCP permission changed")
@@ -295,6 +315,8 @@ def run_owned(options, sandbox, stack):
                     database=str(native_db), worker=worker, size=len(data),
                     port=int(ready[1]), model=options.model, bearer=bearer, recover=options.recover, resume=resume,
                     startupTrace=options.startup_trace, remoteRead=options.remote_url is not None)
+    if instruction is not None:
+        settings["userInstruction"] = instruction
     if mcp:
         command = sandbox(backend, [(HERE / "task_mcp_service.py", "/service.py")],
                           [sys.executable, "-I", "-B", "/service.py", str(state),
@@ -324,19 +346,22 @@ def run_owned(options, sandbox, stack):
     governor.poll(force=True)
     output.seek(0)
     report = json.loads(output.read(131073))
-    if options.remote_url is not None:
+    if options.remote_url is not None or instruction is not None:
         with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
             operations = db.execute("SELECT status, input_bytes, output_limit, prompt_tokens, completion_tokens FROM operation ORDER BY id").fetchall()
         if not operations or any(row[0] != "complete" for row in operations):
-            raise ValueError("remote task contains incomplete provider operations")
-        report["remote"] = {
-            "endpoint": options.remote_url, "model": options.model, "requests": len(operations),
-            "reserved_input_bytes": sum(row[1] for row in operations),
-            "reserved_output_tokens": sum(row[2] for row in operations),
-            "reported_prompt_tokens": sum(row[3] for row in operations) if all(row[3] is not None for row in operations) else None,
-            "reported_completion_tokens": sum(row[4] for row in operations) if all(row[4] is not None for row in operations) else None,
-            "billing_verified": False,
-        }
+            raise ValueError("task contains incomplete provider operations")
+        if instruction is not None:
+            report["_proposal_binding"] = {"source_digest": binding["source_digest"], "source_version": binding["source_version"]}
+        if options.remote_url is not None:
+            report["remote"] = {
+                "endpoint": options.remote_url, "model": options.model, "requests": len(operations),
+                "reserved_input_bytes": sum(row[1] for row in operations),
+                "reserved_output_tokens": sum(row[2] for row in operations),
+                "reported_prompt_tokens": sum(row[3] for row in operations) if all(row[3] is not None for row in operations) else None,
+                "reported_completion_tokens": sum(row[4] for row in operations) if all(row[4] is not None for row in operations) else None,
+                "billing_verified": False,
+            }
     # The stack releases the slot only after managed children are reaped.
     return dict(task=options.identity, session=session, workspace=workspace, expires=expires,
                 resource_limits=governor.summary(), **report)

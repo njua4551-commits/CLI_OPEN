@@ -8,6 +8,8 @@ import platform
 import runpy
 import shutil
 import signal
+import secrets
+import tempfile
 import sqlite3
 import subprocess
 import sys
@@ -227,6 +229,22 @@ def main(argv=None):
                       help="Enable the fixed local MCP receipt probe with the selected native permission")
     task.add_argument("--resource-limits", choices=("off", "advisory", "enforce"), default="enforce",
                       help="Bounded resource admission for the supervised task")
+    run = commands.add_parser("run", help="Ask about one authorized file or prepare a reviewed single-file replacement")
+    run.add_argument("source", type=Path)
+    run.add_argument("--prompt", required=True, help="User instruction; do not include secrets")
+    run.add_argument("--state", type=Path, help="New private task directory; defaults to a private directory under /tmp")
+    run.add_argument("--propose-edit", type=Path, metavar="PROJECT_ROOT",
+                     help="Review a model-proposed replacement in this Git project, without publishing")
+    target = run.add_mutually_exclusive_group(required=True)
+    target.add_argument("--port", type=int)
+    target.add_argument("--remote-url")
+    run.add_argument("--approve-remote", action="store_true",
+                     help="Authorize sending the instruction and selected file to the exact provider and possible charges")
+    run.add_argument("--model", required=True)
+    run.add_argument("--seconds", type=int, default=90)
+    run.add_argument("--admission-wait", type=int, default=15)
+    run.add_argument("--startup-trace", action="store_true")
+    run.set_defaults(recover=False, synthetic_mcp=None, resource_limits="enforce")
     inject = commands.add_parser("inject-context", help="Incorporar sobre de memoria como datos no confiables")
     inject.add_argument("--prompt", required=True, help="Prompt del usuario")
     inject.add_argument("--envelope", required=True, help="Sobre JSON de contexto emitido por memoria context")
@@ -241,9 +259,14 @@ def main(argv=None):
             return 1
     elif options.command == "qualify-linux":
         return qualify_linux()
-    elif options.command == "run-read-task":
+    elif options.command in ("run-read-task", "run"):
         owner = runpy.run_path(str(Path(__file__).with_name("task_owner.py")))
         try:
+            if options.command == "run":
+                options.identity = "run_" + secrets.token_hex(16)
+                if options.state is None:
+                    options.state = Path(tempfile.mkdtemp(prefix="cli-open-run-", dir="/tmp")) / "task"
+                    print("Private task state: " + str(options.state), file=sys.stderr)
             owner["run"](options, bubblewrap_command)
         except (owner["ResourceAdmissionError"], owner["EnvironmentUnavailable"]) as error:
             print(error, file=sys.stderr)

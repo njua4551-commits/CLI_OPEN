@@ -14,6 +14,7 @@ const settings = await Bun.stdin.json() as {
   worker: string[]; size: number; port: number; model: string; bearer: string; recover: boolean; resume: boolean
   startupTrace?: boolean
   remoteRead?: boolean
+  userInstruction?: string
   mcp?: { permission: "allow" | "deny"; identity: string; ledger: string; receipts: string; command: string[] }
 }
 const mark = (event: string, at = performance.now()) => emitTrace(settings.startupTrace === true, event, at)
@@ -122,7 +123,7 @@ try {
           providers: { [provider]: {
             package: "@opencode/ai/providers/openai-compatible",
             settings: { baseURL, apiKey: settings.bearer },
-            models: { [settings.model]: { capabilities: { tools: true }, limit: { context: 16000, output: 256 } } },
+            models: { [settings.model]: { capabilities: { tools: true }, limit: { context: 16000, output: settings.userInstruction ? 512 : 256 } } },
           } },
         }),
       },
@@ -173,9 +174,9 @@ try {
     if (settings.resume) {
       yield* host.awaitRecovery
     } else {
-      yield* host.sessions.prompt({ sessionID, model, text: settings.mcp
+      yield* host.sessions.prompt({ sessionID, model, text: settings.userInstruction ?? (settings.mcp
         ? "Read input.txt and request the synthetic append if available."
-        : "Read input.txt and report the contents." })
+        : "Read input.txt and report the contents.") })
     }
     mark("dispatch_return")
     yield* host.experimental.session.wait({ sessionID })
@@ -197,11 +198,11 @@ try {
       throw new Error("native read did not complete")
     }
     const result = complete.state.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").slice(0, 8000)
-    if (settings.remoteRead) {
+    if (settings.remoteRead || settings.userInstruction) {
       const lastRead = parts.lastIndexOf(complete)
       const answer = parts.slice(lastRead + 1)
-        .flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").trim().slice(0, 8000)
-      if (!answer) throw new Error("remote task has no final model answer")
+        .flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").trim()
+      if (!answer || new TextEncoder().encode(answer).length > 8192) throw new Error("missing or oversized final model answer")
       mark("result_ready")
       return { reads, result, answer }
     }
