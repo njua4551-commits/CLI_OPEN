@@ -1,5 +1,9 @@
 # Technical decisions
 
+## Local profiles and skill catalog
+
+A local profile is an operator-selected input to the existing task owner. It supplies a model ID and loopback port. The schema has no credential, URL or permission fields. Catalog search reuses Vercel's public search endpoint with a fixed HTTPS destination and bounded response and time. Discovery and native skill activation have separate boundaries. [Vercel finder source](https://github.com/vercel-labs/skills/blob/main/src/find.ts)
+
 ## CachyOS run and native capability audit
 
 The supervised adapter requests ascending native message order before extracting the answer after the read. The authenticated gateway uses HTTP 429 for exhausted task reservations. The adapter maps that response to a terminal SDK error to avoid provider backoff and preserves the gateway's existing HTTP contract for other clients.

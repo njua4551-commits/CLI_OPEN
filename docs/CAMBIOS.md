@@ -1,5 +1,10 @@
 # Cambios
 
+## CachyOS operator configuration
+
+- Added data-only local provider profiles and metadata-only Vercel catalog discovery.
+- Kept the existing gateway destination and authorization checks at the task boundary.
+
 ## CachyOS supervised run checkpoint
 
 - Integrated candidate `36915a85398a0027775959f85532c4f32c1df71f` by fast-forward.

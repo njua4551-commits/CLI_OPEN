@@ -1,5 +1,11 @@
 # Project state
 
+## CachyOS local provider profiles and skills discovery
+
+`run --local-profile` selects a stored loopback port and model using a bounded JSON file with exactly two fields. `find-skills` reports the Vercel catalog address and accepts a public search term for metadata lookup. Discovery runs without skill installation. Interactive continuity, multi-file supervision and native skill activation remain open.
+
+The prior published checkpoint `0bc1c7e6954d86bd99c9714ec9962b6c1b496244` passed hosted CI. [GitHub Actions](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46232917957)
+
 ## CachyOS x86_64 · Supervised run checkpoint
 
 Fast-forwarded `fase-1` from `8d515127c987513a90a7e911fc15ac12db9624a4` to the fetched `chatgpt/dev` candidate `36915a85398a0027775959f85532c4f32c1df71f`. The runtime checkpoint is `11e3284891fe0541104636b2896100a928345c57`. The pinned SDK, dependencies, launcher artifacts and stash `943cc63e2394633be6f67d62a941d1029f18103b` were preserved.

@@ -1,5 +1,11 @@
 # Pruebas y evidencia
 
+## CachyOS provider profile and Vercel discovery
+
+Runtime checkpoint `281bbb383d13e59df079516941d7182171eecdd3`. Portable completed 64 tests with one skip, and Linux and OpenCode passed. The supervised proposal fixture used a local JSON profile for its approved review and explicit flags for the remaining cases. Portable covers rejection of duplicate keys, invalid ports and model IDs, extra destination fields, oversized profiles and invalid catalog queries.
+
+The CLI queried the public catalog with the topic `python` and returned ten metadata entries using curl `8.23.0` on CachyOS. Discovery ran without downloading or activating a skill.
+
 ## CachyOS supervised run qualification
 
 Deterministic profile checkpoint `11e3284891fe0541104636b2896100a928345c57`. The local read smoke ran against `ed6abefb3897ad8b968110dd37d15469178230f5`. CachyOS x86_64, kernel `7.3.3-1-cachyos`, Python `3.14.9`, Bubblewrap `0.13.1`, pinned OpenCode `v2.3.2` and Bun `1.4.4`. Doctor strict readiness passed outside the coding sandbox. The host uses the rlimits and process monitor fallback without delegated cgroups.

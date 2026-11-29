@@ -31,7 +31,9 @@ For a single tracked text file of up to 4096 bytes, add `--propose-edit "$PWD"` 
 
 For a local provider with Chat Completions JSON-schema support, add `--structured-proposal` to constrain the final replacement after the tool reads the full file. The CLI still validates the replacement and requires approval before publication.
 
-Browse [Vercel's Skills Directory](https://skills.sh/) to discover skills without installing a package. The upstream `npx skills find` workflow can install a selected result. The supervised file task currently exposes its isolated read tool.
+Save the local port and model in a JSON file such as `{"port":8080,"model":"local-model"}`. Pass it with `--local-profile ~/.config/cli-open/provider.json` in place of `--port` and `--model`. The profile accepts only those two fields and always uses loopback.
+
+Run `bin/cli-open find-skills` for the catalog address or `bin/cli-open find-skills 'Python tests'` to send that public search term to Vercel. Results provide names and sources. Installing or loading a skill is a separate action. [Vercel Skills Directory](https://skills.sh/)
 
 The checkout launcher follows the Git revision in its checkout. To update a clean checkout on the release branch, use a fast-forward Git update, then rerun setup and `bin/cli-open doctor --require-ready`. To stop using the launcher, remove its bin directory from your PATH if you added it. Keep any state directories, local model files and Git reviews you want to retain.
 

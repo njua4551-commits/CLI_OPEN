@@ -1,5 +1,9 @@
 # Continue CLI_OPEN
 
+## Local configuration and skills discovery
+
+The local profile supplies the same effective port and model as the explicit flags. Public skill lookup is available in the checkout CLI. Native project tool exposure remains the next gate for the general agent and the self-development exercise.
+
 ## CachyOS supervised run handoff
 
 The supervised file entry point and reviewed single-file replacement workflow are described in the README. Use the opt-in real-model fixture with known local artifacts. General project search, interactive continuity, multi-file model edits and build validation must qualify in the same permission and budget boundary before the self-development exercise. The exercise must use a separate development repository and a stable runtime. Remote qualification needs the provider, model, credential configured locally, approved fixture disclosure and cost approval.
