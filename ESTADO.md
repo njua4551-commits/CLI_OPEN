@@ -1,5 +1,17 @@
 # Project state
 
+## CachyOS x86_64 · Consolidated release checkpoint
+
+Fast-forwarded `fase-1` from baseline `20131f691e8d9b44aa1e752a603e48ab9ca598f1` to `chatgpt/dev` at `6d5f3530beaf3b20420c7d4628b59aee90e668d4`. The implementation checkpoint is `5eb41016214bcccd16178479c75003edf8b35526`. Stash `943cc63e2394633be6f67d62a941d1029f18103b` was preserved.
+
+The launcher and setup scripts pass shell syntax. Doctor passes with the already provisioned binaries and SDK after restoring matching SDK Git metadata from the local pinned upstream. The existing artifact identities, SDK files and dependencies were preserved. Setup rejects an incomplete existing SDK. This host qualifies Bubblewrap and reports `rlimits+monitor` because cgroup v2 is not delegated.
+
+Portable, Linux and OpenCode passed on the final implementation. Synthetic qualification covers supervised reading, native search and pagination, disposable editing with reviewed Git publication, persistent reservations, and production read and synthetic MCP recovery. The upstream direct editor still reproduces the concurrent stale-preview overwrite within its disposable fixture.
+
+Fixed and adaptive admission each completed four of four reads, with exactly two provider requests and one tool result per task. The median two-task batch took 11.57 s fixed and 14.42 s adaptive. The adaptive cap fell to one and the queued tasks waited about 6.88 s. Adaptive admission stays opt-in.
+
+The HTTPS streaming helper passed a real local TLS exchange with synthetic credentials. The offline tests cover destination validation, rejection of redirects, SSE completion, durable budgets and uncertainty. Live remote inference awaits a provider, model, credential, disclosure approval and budget. The physical local model was unavailable in the prepared paths. Real-model search, reviewed editing, general supervised chat, optional Code Mode, MCP and skill activation, and the self-development exercise remain pending. [Qualification evidence](docs/PRUEBAS.md#cachyos-x86_64--consolidated-qualification)
+
 ## Second audit follow-up · bootstrap correctness
 
 The independent review of `ed3a5cd` reported Portable passing (59 passed, three skipped), shell syntax checks and verified Bun/OpenCode release downloads. The SDK dependency install returned nonzero due to a GitHub dependency HTTP 403, so it was not fully successful. This follow-up introduces a single pin manifest for the main Python provisioner, test runner, supervisor doctor and task owner, shallow staged SDK acquisition, explicit failure for incomplete existing SDK checkouts, dependency diagnostics and strict readiness exit status. It preserves the Linux x86_64 scope and does not qualify cgroups, external inference or an interactive general-purpose agent. Native qualification and current CI evidence are still required.

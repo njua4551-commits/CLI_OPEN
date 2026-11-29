@@ -2,7 +2,9 @@
 
 ## Resume point
 
-Qualified main baseline: `20131f691`. Development branch `chatgpt/dev` contains the remote read and bounded admission candidate at `050fe0c`, followed by audit fixes at `ed3a5cd` and subsequent bootstrap readiness hardening. The current development tip is the remote branch `chatgpt/dev`. Check the actual HEAD before resuming. CachyOS x86_64 is the first-release target. Use `bin/cli-open doctor --check`, the existing test profiles, and the explicitly authorized `tests/remote-smoke.py` fixture. No remote inference, delegated cgroup lifecycle, native subagent coordination or F8.3 qualification is claimed yet.
+CachyOS x86_64 is the first-release target. The candidate at `6d5f353` integrated by fast-forward from `20131f6`. The qualification code is at `5eb4101`. Run `bin/cli-open doctor --require-ready` before using the supervised task. The existing SDK source was a Git archive. Its source matched the pinned tree, so the local SDK Git metadata could be restored without reinstalling the SDK or replacing either executable.
+
+For a prepared OpenAI-compatible local server, use `bin/cli-open run-read-task /absolute/path/to/input.txt --state /absolute/private/path/to/new-task --identity local_read --port PORT --model MODEL`. Keep the task state and stable runtime outside the development workspace. The qualified supervised profile admits one input file and returns its native read result. The next real-provider gate is a complete read and final answer using `tests/remote-smoke.py`, after endpoint, model, disclosure, credential and budget are authorized. A general supervised chat, optional tool activation and the self-development task still require qualification.
 
 Stabilize the gateway, streaming, concurrency, APIs, sandbox, real editing, CI, and reproducible tests before advancing the roadmap. Qualify the real local model and require explicit budgets and authorization for remote integration. Computer Use remains deferred. [Agent instructions](AGENTS.md)
 

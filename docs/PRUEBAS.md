@@ -1,5 +1,30 @@
 # Pruebas y evidencia
 
+## CachyOS x86_64 · Consolidated qualification
+
+The candidate `6d5f3530beaf3b20420c7d4628b59aee90e668d4` integrated by fast-forward from `20131f691e8d9b44aa1e752a603e48ab9ca598f1`. Final qualification targets implementation `5eb41016214bcccd16178479c75003edf8b35526` on kernel `7.3.3-1-cachyos`, Python 3.14.9 and Bubblewrap 0.13.1. Both shell syntax checks and `bin/cli-open doctor --require-ready` passed on the effective host. The managed Codex sandbox blocked the namespace probe. The host probe passed with delegated cgroup v2 unavailable. Both executable digests and the SDK revision, lockfile and tracked tree verified. The existing source, SDK dependencies and executables were reused. In a temporary checkout with an incomplete SDK directory, setup exited with its explicit diagnostic and preserved the directory.
+
+The HTTPS fixture exercises the production streaming helper against a certificate-backed loopback endpoint. A test-only dial mapping keeps the configured hostname and port for TLS verification and sends the physical connection to the fixture. A trusted certificate and matching host complete SSE. A certificate outside the trust store and a wrong hostname both fail before an HTTP request. The fixture checks the exact route, synthetic provider bearer and payload separation. Companion tests cover destination syntax, redirect rejection, strict SSE, persistent reservations and rejection of further dispatch or reopening after uncertainty. The real-provider smoke command rejects missing credentials before starting a task.
+
+The setup provisioner, invoked with `--accept-local-build`, verified both installed executables with their inode, size and modification time unchanged.
+
+In a separate saturation probe, a held slot under a cap of one prevented dispatch. A requested 10-second wait on a two-second task was rejected in 1.432 s. A second waiting owner stopped on SIGTERM with exit 143, no task state and no provider connection. The held slot remained occupied until its owner released it and was then immediately reusable.
+
+The final `tests/run-suite.py` runs passed Portable (61 tests passed, one root-only test skipped, plus the Python and Node fixtures), Linux and OpenCode. OpenCode exercised reviewed Git publication, native search and pagination, production read recovery (7.729 s) and synthetic MCP recovery (7.178 s). The isolated direct-editor fixture reproduced the known stale-preview overwrite. The approved disposable editing and reviewed publication paths passed their concurrent-revision checks.
+
+After the suites, run the existing fixture twice per policy for a matched comparison:
+
+```sh
+for adaptive in 0 1; do
+  for trial in 1 2; do
+    time CLI_OPEN_TASK_CONCURRENCY=2 CLI_OPEN_TASK_ADAPTIVE="$adaptive" \
+      python3 -I -B tests/f8-read-profile.py supervised --batch parallel --admission-wait 20
+  done
+done
+```
+
+Both policies completed all four tasks. Per task there were exactly two provider requests and one tool result. Fixed admission used both slots immediately and took 11.250 s and 11.887 s per batch. Adaptive admission reduced the effective cap to one, waited 6.878 s and 6.882 s for the second task, and took 14.371 s and 14.459 s per batch. This sample shows a completion benefit from waiting under adaptive saturation and a longer batch than fixed admission at equal completions. Keep adaptive admission opt-in.
+
 ## F8.1/F8.2 · Production admission and adaptive qualification
 
 Fetched `chatgpt/dev` at `a72b640c15cafe213d5f52d24187f598e7425a18`, a direct descendant of `2a8fd3f214a6718a68f0c01a6ab8668cac366729`. The OpenCode profile reproduced a fresh-task rejection at gateway startup. The supervisor sent `resource_mode` while the gateway's exact binding schema excluded that field. The correction and regressions are at `f3737277c8445343a7867a171f2105cdcedb9263`.

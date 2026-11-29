@@ -1,5 +1,10 @@
 # Cambios
 
+## 2026-11-28 · CachyOS candidate qualification
+
+- Report whether SDK dependencies, Git metadata or source verification blocked checkout readiness, and require Git to identify the SDK as its own checkout.
+- Exercise gateway streaming over local TLS with a trusted certificate, an untrusted certificate and a hostname mismatch.
+
 ## 2026-11-26 · Filtro HTML opcional
 
 - Se añadió un plugin del hook nativo de OpenCode para comprimir repeticiones adyacentes en Markdown procedente de HTML. Se calificó con benchmark determinista y webfetch real sobre loopback simulado en Bubblewrap. D07 continúa aplazado.
