@@ -267,7 +267,10 @@ test("incremental SSE still rejects events after completion and malformed final 
   ]) {
     const gate = oneShot(model, prompt, Date.now() + 5000, async () => new Response(body))
     await assert.rejects(gate.fetch(request()), { message: code })
+    assert.equal(gate.state.streamCheck, code)
     assert.equal(gate.state.completed, false)
+    assert.equal(gate.state.answer, null)
+    assert.equal(gate.state.requests, 1)
   }
 })
 

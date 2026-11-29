@@ -826,3 +826,8 @@ The text bridge now applies the same SSE validator incrementally while consuming
 ### Audit regression completion candidate
 
 Freeze native fetch admission before reporting dispatch counts; an asynchronous validation cannot start a later dispatch after a zero-dispatch report. Add subprocess CLI status/lock and stdin rejection fixtures, conservative chat-only outbound screening, and scoped cleanup of abandoned private staging files. Status intentionally remains locked during a turn. An empty failed initialization requires a new state directory or manual removal of the confirmed empty one. These tests are pending; the baseline `8e87e0a` CI passed all three jobs (run 46318111001). Do not infer billing behavior from local cancellation or treat heuristic screening as complete protection.
+
+
+### Portable UTF-8 diagnostic regression
+
+The `0e6b7fc` CI run 46319541495 passed Linux and OpenCode. Portable passed 110 of 112 Python tests (2 environment skips) and the F7/webfetch checks, then failed one Node assertion: final malformed UTF-8 was correctly rejected and recorded as `invalid-stream-encoding`, but the thrown exception retained the runtime-specific TextDecoder message. Normalize non-StreamRejection decoder failures to the fixed diagnostic, preserving the existing rejection, cancellation, byte caps, and one-dispatch boundary. The existing regression now also asserts the recorded diagnostic, absent answer, and request count. No test is disabled. New CI execution pending; no account-backed inference or login was performed.

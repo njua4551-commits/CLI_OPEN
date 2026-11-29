@@ -208,7 +208,9 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
       } catch (error) {
         state.phase = "stream-validation"
         state.streamCheck = error instanceof StreamRejection ? error.message : "invalid-stream-encoding"
-        throw error
+        // Expose the fixed transport diagnostic, not a runtime-specific decoder error.
+        if (error instanceof StreamRejection) throw error
+        rejectStream(state.streamCheck)
       }
     }
     try {
