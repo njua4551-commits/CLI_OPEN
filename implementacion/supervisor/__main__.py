@@ -223,6 +223,21 @@ def main(argv=None):
                               help="Authorize disclosure of selected source and use of eligible ChatGPT plan quota")
     chat_propose.add_argument("--accept-plan-output", action="store_true",
                               help="Accept that plan usage has no strict upstream output-token cap")
+    ask = commands.add_parser("chatgpt-ask", help="One approved text question, optionally with selected source")
+    chat = commands.add_parser("chatgpt-chat", help="One approved turn in a bounded local text conversation")
+    for command in (ask, chat):
+        command.add_argument("--profile", type=Path, required=True)
+        command.add_argument("--model", required=True)
+        command.add_argument("--prompt", required=True)
+        command.add_argument("--seconds", type=int, default=90)
+        command.add_argument("--approve-chatgpt", action="store_true")
+        command.add_argument("--accept-plan-output", action="store_true")
+    ask.add_argument("--source", type=Path)
+    ask.add_argument("--include", action="append", default=[])
+    chat.add_argument("--state", type=Path, required=True, help="Dedicated private conversation directory")
+    chat.add_argument("--new-session", action="store_true")
+    chat.add_argument("--max-requests", type=int, help="Required on creation; immutable lifetime request budget")
+    chat.add_argument("--approve-history", action="store_true", help="Approve resending bounded previous turns")
     commands.add_parser("diag", help="Start the read-only MCP broker over stdio")
     commands.add_parser("qualify-linux", help="Qualify isolation with a fixed synthetic session")
     review = commands.add_parser("review-workspace", help="Review a disposable copy with explicit changes")
@@ -346,6 +361,20 @@ def main(argv=None):
             print("ChatGPT native text operation rejected or failed; no automatic retry.", file=sys.stderr)
             return 1
         print(json.dumps(result))
+    elif options.command in ("chatgpt-ask", "chatgpt-chat"):
+        module = runpy.run_path(str(Path(__file__).with_name("chatgpt_chat.py")))
+        try:
+            result = module["chat"](options) if options.command == "chatgpt-chat" else module["ask"](options)
+        except module["ChatDiagnostic"] as error:
+            print(error, file=sys.stderr)
+            return 1
+        except KeyboardInterrupt:
+            print("Chat cancelled; no automatic retry.", file=sys.stderr)
+            return 130
+        except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError, RecursionError):
+            print("Chat rejected or stopped; no automatic retry.", file=sys.stderr)
+            return 1
+        print(json.dumps(result, ensure_ascii=True))
     elif options.command in ("run-read-task", "run"):
         if options.command == "run":
             if options.local_profile is not None:

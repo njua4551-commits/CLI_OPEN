@@ -1,5 +1,9 @@
 # Project state
 
+## Bounded text continuity candidate
+
+Base: `57164e1`. A separate, opt-in `chatgpt-ask` command reuses the qualified native text bridge; explicit `--source` and `--include` may supply a small selected snapshot. `chatgpt-chat` adds local conversation continuity, one approved request per invocation, immutable lifetime request budget, private directory/file permissions, exclusive ownership, atomic durable reservation and completion, and deterministic recent-history selection. This is not a native SDK session, native tool calling, or a strict upstream token cap. A pending/uncertain request closes that conversation to further requests. No automatic retry, tools, edits, or publication. Native OAuth tool qualification remains gated. New tests are authored, execution pending. No real inference or login was performed.
+
 ## CachyOS x86_64 · Offline supervised transport stabilization
 
 `chatgpt/dev` advanced to `b036f44b1e3f2fa5dc3ee6e49d4982737ddd69c9` by fast-forward. Node transport, Portable and Linux passed on the baseline. The focused Responses regressions and OpenCode with `--skip-oauth` passed with the SSE media type correction. Simulated upstreams confirmed supervised reads, denial, tool result correlation, cancellation and budgets. The pinned native edit preview race reproduced on a disposable file. Keep live-source native editing outside the qualified scope. Review the branch diff and run CI for the candidate before integrating. Native OAuth tools and credential renewal remain separate gates. [Evidence](docs/PRUEBAS.md#offline-supervised-responses-audit)

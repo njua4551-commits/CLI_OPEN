@@ -397,3 +397,8 @@ Added `run-read-task` to the existing supervisor, combining the owned SQLite gat
 - Count all occupied slots under a bounded admission lock so a lower current cap also accounts for tasks already on higher-numbered slots. Cover simultaneous acquisition, release, saturation and link rejection.
 - Reject invalid host observations conservatively and forward the opt-in admission settings through the synthetic measurement harness. Record adaptive saturation as a task outcome with zero provider requests.
 - Check cgroup subtree controller enablement and migrate the owner back before removing the task cgroup on orderly teardown. Publish successful task output after managed cleanup completes.
+
+
+## Bounded text continuity candidate
+
+Base: `57164e1`. A separate, opt-in `chatgpt-ask` command reuses the qualified native text bridge; explicit `--source` and `--include` may supply a small selected snapshot. `chatgpt-chat` adds local conversation continuity, one approved request per invocation, immutable lifetime request budget, private directory/file permissions, exclusive ownership, atomic durable reservation and completion, and deterministic recent-history selection. This is not a native SDK session, native tool calling, or a strict upstream token cap. A pending/uncertain request closes that conversation to further requests. No automatic retry, tools, edits, or publication. Native OAuth tool qualification remains gated. New tests are authored, execution pending. No real inference or login was performed.

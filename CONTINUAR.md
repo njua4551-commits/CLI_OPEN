@@ -1,5 +1,15 @@
 # Continue CLI_OPEN
 
+## Bounded text continuity candidate
+
+First run `python3 -m unittest discover -s tests -p test_chatgpt_chat.py` and the existing transport tests. For an explicitly approved local live check, use the existing private OAuth profile, an independent private state directory outside the checkout, and a small lifetime request limit. Example first turn (do not run automatically):
+
+```sh
+bin/cli-open chatgpt-chat --profile "$PROFILE" --state "$STATE" --new-session --max-requests 2 --model gpt-5.6-luna-fast --prompt "Remember the color blue." --approve-chatgpt --accept-plan-output
+```
+
+For the second turn use the same model/profile/state, omit creation flags and add `--approve-history`; ask "What color did I ask you to remember?" Each invocation requires separate disclosure/usage approval. `chatgpt-ask` answers one question without state and may use explicitly selected files via `--source` and repeated `--include`. No live test is authorized by CI or this documentation. The SDK's pinned Effect `sessions` and `workspaceProviders` interfaces exist (upstream `packages/sdk/src/effect/opencode.ts`, `packages/sdk/src/internal/host.ts`); an officially supported supervised OAuth tool route is not established. Do not enable native tool permissions in the text host. Retain the existing reviewed edit route and avoid native live-source edit races.
+
 ## ChatGPT Fast qualification
 
 The persisted OAuth profile passed one review-only proposal on CachyOS. Use the recorded results as the gate for this transport revision. Credential renewal and supervised OAuth tool sessions remain separate qualification items. [Evidence](docs/PRUEBAS.md#chatgpt-fast-live-validation)

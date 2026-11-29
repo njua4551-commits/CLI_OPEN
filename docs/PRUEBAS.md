@@ -804,3 +804,8 @@ The governor reports enforced limits, the concurrency slot, the cgroup decision 
 ### Development-flow stabilization (pending qualification)
 
 Fix missing subprocess import; add a real child-process negative smoke test, serialized-byte feedback trimming and metadata-only fallback, allowlisted SDK/child diagnostics, phase-neutral denied discovery probes, early regular-file Git tree preflight, and explicit missing-parent diagnostics. The existing symlink/submodule restriction, feedback approval, one-dispatch gate, resource bounds, and publication controls remain unchanged. Remote/headless login is deliberately not added. Regression tests are written in `tests/test_development_flow.py` and `tests/chatgpt-text-transport.test.mjs`. Run `python3 -m unittest discover -s tests -p test_development_flow.py` and `node --test tests/chatgpt-text-transport.test.mjs` on the checkout, then the existing full qualification suites. This patch was prepared via the GitHub connector; execution and real OAuth qualification are not claimed.
+
+
+## Bounded text continuity candidate
+
+Offline tests in `tests/test_chatgpt_chat.py` cover explicit approval, selected source disclosure, private state permissions, restart, immutable lifetime budget, history approval, model/profile binding, an uncertain request, symlink rejection, bounded history, invalid provider reply and exclusive ownership. These tests use synthetic inference and are registered by Portable unittest discovery. Execution is pending; no new PASS, native session, tool use or real provider result is claimed.

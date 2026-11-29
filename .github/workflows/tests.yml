@@ -1,7 +1,7 @@
 name: Deterministic tests
 on:
   push:
-    branches: [main, fase-1]
+    branches: [main, fase-1, chatgpt/dev]
   pull_request:
 permissions:
   contents: read

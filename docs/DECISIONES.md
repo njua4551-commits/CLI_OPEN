@@ -255,3 +255,8 @@ Admit one supervised task before any gateway or native child starts. Enforce wha
 Require a separately identifiable SDK checkout at the pinned revision and lockfile with clean tracked sources. On the qualification host, the prepared archive matched an index built from the locally available pinned upstream commit. Installing only the matching Git metadata preserved the working source, dependencies and executables. Delegated cgroups are optional for the initial CachyOS target, and the effective backend here is `rlimits+monitor`.
 
 Keep the HTTPS path bound to the authorized endpoint and read profile. Local certificate verification and durable uncertainty handling support synthetic transport qualification. Real provider behavior, monetary limits, and general supervised model workflows have separate gates.
+
+
+## Text continuity boundary
+
+Classify native SDK sessions as EXISTING but supervised OAuth tool transport as unqualified. Reuse the working text-only bridge for an opt-in bounded local transcript (PARTIAL continuity), not a replacement session engine. Each request remains independently authorized, with bounded context and no native tool authority. An uncertain request keeps its reservation and prevents continuation. The durable transcript is local, private and outside the runtime and credential profile. No history is sent without explicit approval. Native session integration, tool transport and Code Mode remain separate acceptance gates.
