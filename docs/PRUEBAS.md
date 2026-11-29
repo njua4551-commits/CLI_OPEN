@@ -577,22 +577,58 @@ Two additional supervised reads at implementation `72bbb5397260beda52fa609f91dba
 
 The follow-up production run observed 6.580 s for read recovery and 7.874 s for MCP recovery. Native agent activation is part of the permission check. The gateway preserves the cancelled outcome if a proven disconnect makes an in-flight upstream HTTP read fail. A deterministic test injects that exception and verifies that the same exception propagates when no disconnect is observed.
 
-#### F8.0 · Automated matched workloads
+#### F8.0 · Automated matched workloads, cold and warm
 
-At local `ce93544c9e69cc013fb8ea08b6505ce218b19ef2`, `tests/f8-measure.py` selects `matched-read`, `matched-cancel`, `matched-restart` and `matched-edit`. One invocation runs both profiles of a pair in separate temporary HOMEs, validates each result through `tests/f8_comparison.py` before accepting it, and reports paired deltas instead of a causal claim. One trial of each pair ran sequentially on CachyOS x86_64, kernel `7.3.3-1-cachyos`, Python 3.14.9, with the pinned Bun 1.4.4 and locally built OpenCode `2a04919c134da80f95ffb8b2e3661d1c9aa6ca6c31c775a7efad6b497e6b6d24`. An untracked, unreferenced scratch module was present during the read, cancel and edit trials; every other file matched HEAD.
+At `aa92081`, `tests/f8-measure.py` selects `matched-read`, `matched-cancel`, `matched-restart` and `matched-edit`. One invocation runs both profiles of a pair with alternating order, validates each result through `tests/f8_comparison.py` before accepting it, and reports paired deltas instead of a causal claim. Each workload ran three sequential trials in each of two conditions on CachyOS x86_64, kernel `7.3.3-1-cachyos`, Python 3.14.9, with the pinned Bun 1.4.4 and locally built OpenCode `2a04919c134da80f95ffb8b2e3661d1c9aa6ca6c31c775a7efad6b497e6b6d24`. The only working-tree difference from the measured tree was the untracked, unreferenced `implementacion/supervisor/task_limits.py` scratch module, retained unintegrated on request.
 
-| Workload | Metric | Native | Supervisor | Paired delta |
+- **Cold**: a fresh temporary HOME for every trial.
+- **Warm**: one temporary HOME reused across the three trials of an invocation, immediately after the cold run. The read fixtures still create their own HOME and session state per trial, so warm read, cancellation and restart trials differ from cold only by OS page cache and host state. The edit benchmark receives the reused HOME.
+- OS page cache could not be dropped without privileges, so no trial is cold at the page-cache level. The host was shared with other work and each profile is a single host.
+
+Paired medians with the observed per-trial range of the delta:
+
+| Workload | Metric | Native | Supervisor | Delta (min–max) |
 |---|---|---:|---:|---:|
-| `matched-read` | Completion | 1.892 s | 5.619 s | +3.727 s |
-| | Time to first request | 1.637 s | 5.258 s | +3.621 s |
-| | Provider requests / tool calls | 2 / 1 | 2 / 1 | 0 / 0 |
-| | Request JSON bytes / tool schema bytes | 6,521 / 2,870 | 6,693 / 2,870 | +172 / 0 |
-| `matched-cancel` | Completion before cancellation | 2.115 s | 5.855 s | +3.740 s |
-| | Owner exit / upstream disconnect | 0.164 / 0.022 s | 0.164 / 0.068 s | 0 / +0.046 s |
-| `matched-restart` | Completion of both tasks | 3.633 s | 13.248 s | +9.615 s |
-| | Recovery after the interrupted turn | 1.849 s | 6.857 s | +5.008 s |
-| | Provider requests / tool results | 4 / 2 | 4 / 2 | 0 / 0 |
-| `matched-edit` | Completion | 2.381 s | 2.062 s | -0.319 s |
+| `matched-read` cold | Completion | 2.095 s | 6.888 s | +4.878 s |
+| | First provider request | 1.893 s | 6.255 s | +4.494 s (4.129–5.000) |
+| | Sampled tree CPU | 3.63 s | 9.09 s | +5.39 s |
+| `matched-read` warm | Completion | 2.312 s | 6.832 s | +5.159 s (4.070–5.780) |
+| | First provider request | 2.115 s | 6.011 s | +4.540 s |
+| `matched-cancel` cold | Completion | 2.381 s | 6.262 s | +3.911 s |
+| | Owner exit / upstream disconnect | 0.165 / 0.026 s | 0.164 / 0.068 s | −0.001 / +0.042 s |
+| `matched-cancel` warm | Completion | 2.225 s | 6.505 s | +4.392 s |
+| | Owner exit / upstream disconnect | 0.317 / 0.031 s | 0.114 / 0.034 s | −0.203 / +0.003 s |
+| `matched-restart` cold | Completion | 3.918 s | 12.408 s | +8.167 s (6.641–8.582) |
+| | Recovery | 1.910 s | 6.012 s | +4.022 s (2.924–4.371) |
+| `matched-restart` warm | Completion | 3.569 s | 13.803 s | +10.417 s |
+| | Recovery | 1.613 s | 6.763 s | +5.150 s (3.959–5.456) |
+| `matched-edit` cold | Completion | 2.277 s | 2.467 s | +0.190 s (−0.124–0.288) |
+| | Validated output bytes | 18 | 18 | 0 |
+| `matched-edit` warm | Completion | 2.178 s | 2.401 s | +0.124 s (0.119–0.631) |
 | | Validated output bytes | 18 | 18 | 0 |
 
-The restart pair accepts a replayed tool result because the resumed turn resends the interrupted read; fresh, cancelled and edited workloads still require exactly one observed tool result. The edit pair requires the validation evidence and equal output sizes before reporting. Each pair has a single trial, so the deltas describe these runs only. Controlled warm and cold trials, repeated runs, and attribution of startup and recovery time remain part of the F8.0 gate. Portable passed with 32 unit tests and one environment-dependent skip.
+Both profiles made the same provider requests and tool calls in every trial: 2/1 for read and cancellation, 4/2 for restart. Request JSON was 6,521 native and 6,693 supervised bytes per read, with identical 2,870-byte tool schemas.
+
+Per-process attribution for the fresh-read workload, cold | warm. Times are the median first observation from launch; CPU is the median lifetime sampled at the last observation, not a scheduler measurement.
+
+| Role | First seen, cold \| warm | CPU, cold \| warm |
+|---|---:|---:|
+| Native workload | 0.46 \| 0.44 s | 1.99 \| 1.83 s |
+| Supervisor | 0.37 \| 0.35 s | 0.52 \| 0.59 s |
+| Gateway | 0.91 \| 0.89 s | 0.26 \| 0.27 s |
+| Embedded SDK | 1.15 \| 1.20 s | 9.00 \| 7.98 s |
+
+The supervised first provider request arrived at 6.255 s cold and 6.011 s warm. Every supervised component was already alive by about 1.2 s, so roughly four seconds elapse between SDK observation and the first provider request. The supervisor and gateway together account for about 0.8 s of CPU and their launch is visible within the first second. The embedded SDK dominates sampled CPU.
+
+Recovery attribution for the restart workload, cold | warm, from the fixture-reported recovery start:
+
+| Role | First seen, cold \| warm | CPU, cold \| warm |
+|---|---:|---:|
+| Native workload (recovery) | 2.45 \| 2.27 s | 2.84 \| 3.02 s |
+| Supervisor (second launch) | 6.82 \| 6.14 s | 0.66 \| 0.61 s |
+| Gateway (second launch) | 7.64 \| 6.76 s | 0.13 \| 0.18 s |
+| Embedded SDK (second launch) | 7.75 \| 6.93 s | 6.00 \| 7.49 s |
+
+Recovery costs 1.6–1.9 s natively and 6.0–6.8 s supervised. A second SDK activation accounts for most of the supervised recovery CPU, while the supervisor and gateway relaunch together stay near 0.8 s. The edited workload stayed within noise of native in both conditions, with identical 18-byte validated outputs, and its supervised launcher cost about 0.2 s of CPU.
+
+Warm conditions did not narrow the startup or recovery gap in these trials. That result argues against page-cache or reused-HOME effects as the explanation and points at the fixed activation path between SDK startup and the first provider request, and at a second activation during recovery. Three trials per condition on a shared host cannot separate that cost from run-to-run variance, and the sampler can miss short-lived children and counts shared RSS pages more than once.

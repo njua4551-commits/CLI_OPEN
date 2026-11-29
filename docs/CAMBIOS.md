@@ -314,3 +314,10 @@ Added `run-read-task` to the existing supervisor, combining the owned SQLite gat
 - Recorded tool-schema bytes and estimates separately in the read profile fixture.
 - Recovered the native restart workload through managed `serve --service` on a free port and accepted the replayed read only for the recovery profile.
 - Added nine focused unit tests for the comparison helpers, including non-finite values, incomplete pairs, zero baselines and edit size mismatches.
+
+### F8.0 · Per-process startup and recovery attribution
+
+- Record every observed process with its role, first observation and sampled lifetime CPU in the measurement report.
+- Add `--home-mode fresh|reuse` for cold and warm trials, and report `role_summary` with per-role, per-phase cold and warm medians.
+- Derive startup and recovery phases from a recovery start offset reported by the read fixture.
+- Kept `task_limits.py` unintegrated and untracked, as requested, and excluded it from the checkpoint.
