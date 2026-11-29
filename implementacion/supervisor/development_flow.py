@@ -1,0 +1,119 @@
+"""Bounded proposal/test/correction loop over the existing ChatGPT text bridge.
+
+No arbitrary model-selected commands, live repository writes, skill installation,
+credential handling, automatic publication, or retry after uncertain inference.
+Only a definite nonzero exit from the operator's validation command can lead
+to a new explicitly authorized inference request.
+"""
+import hashlib
+import json
+from pathlib import Path
+import re
+import runpy
+import time
+from types import SimpleNamespace
+
+HERE = Path(__file__).resolve().parent
+
+
+def feedback_for(report, validation):
+    policy = runpy.run_path(str(HERE.parent / "context_policy.py"))
+    # Reject, rather than attempting to redact, potentially sensitive output.
+    # This heuristic does not prove absence of secrets; feedback disclosure
+    # is independently authorized and disabled by default.
+    output = validation["output"]
+    if not isinstance(output, str) or policy["looks_secret"](output):
+        raise ValueError("test output may contain credentials")
+    data = {"previous_proposal": report["proposal"], "exit_code": validation["exit_code"],
+            "output": output[-1200:]}
+    value = json.dumps(data, ensure_ascii=True, separators=(",", ":"))
+    if len(value.encode("ascii")) > 4096 or policy["looks_secret"](value):
+        raise ValueError("feedback exceeds its disclosure budget")
+    return value
+
+
+def develop(options, sandbox, *, infer=None, review=None, validate=None):
+    if not options.approve_chatgpt or not options.accept_plan_output:
+        raise ValueError("explicit ChatGPT disclosure and plan approval required")
+    if not 1 <= options.attempts <= 3 or not 60 <= options.seconds <= 600:
+        raise ValueError("invalid development budget")
+    if options.attempts > 1 and not options.approve_test_feedback:
+        raise ValueError("additional attempts require approval to disclose bounded test output")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", options.model):
+        raise ValueError("use an exact native model slug")
+    command = options.argv[1:] if options.argv[:1] == ["--"] else options.argv
+    validation = runpy.run_path(str(HERE / "workspace_validation.py"))
+    validation["validate_command"](command, options.test_seconds)
+    if options.test_seconds < 15:
+        raise ValueError("candidate validation needs at least 15 seconds")
+    root = options.source.absolute()
+    if options.profile.absolute().is_relative_to(root):
+        raise ValueError("credential profile must remain outside the target repository")
+    chat = runpy.run_path(str(HERE / "chatgpt_text.py"))
+    proposal = runpy.run_path(str(HERE / "task_proposal.py"))
+    project = runpy.run_path(str(HERE / "task_project.py"))
+    git = runpy.run_path(str(HERE / "workspace_git.py"))
+    workspace = runpy.run_path(str(HERE / "workspace.py"))
+    infer = chat["invoke"] if infer is None else infer
+    review = proposal["review_answer"] if review is None else review
+    validate = runpy.run_path(str(HERE / "candidate_validation.py"))["validate"] if validate is None else validate
+    target = proposal["prepare"](root, root, project_scope=True)
+    _, _, files, manifest, binding = project["capture"](root, options.include)
+    sources = [{"path": name, "before_version": version, "before_sha256": digest}
+               for name, (version, digest) in binding.items()]
+    # Fail on dirty/untracked selected files before consuming model quota.
+    git["check_base"](root, target[2], [{**item, "operation": "replace"} for item in sources])
+    def verify():
+        if git["base_commit"](root) != target[2]:
+            raise ValueError("development Git base changed")
+        workspace["verify_sources"](root, sources)
+        git["check_base"](root, target[2], [{**item, "operation": "replace"} for item in sources])
+    deadline = time.monotonic() + options.seconds
+    attempts = []
+    seen = set()
+    feedback = None
+    last = None
+    for attempt in range(1, options.attempts + 1):
+        verify()
+        prompt = chat["prompt_for"](options.prompt, files, feedback=feedback)
+        # Reserve time for isolated review and validation. All model requests
+        # remain single-shot, using the existing native OAuth owner.
+        remaining = int(deadline - time.monotonic())
+        if remaining <= options.test_seconds + 40:
+            raise TimeoutError("development budget expired before inference")
+        operation = SimpleNamespace(command="chatgpt-propose", profile=options.profile,
+                                    model=options.model, seconds=min(300, remaining - options.test_seconds - 40))
+        result = infer(operation, prompt)
+        if result.get("requests") != 1 or not isinstance(result.get("answer"), str):
+            raise ValueError("inference did not complete; no automatic retry")
+        verify()
+        report = review(result["answer"], target, binding, sandbox, read_paths=list(files))
+        identity = hashlib.sha256(json.dumps(report["proposal"], sort_keys=True).encode("ascii")).hexdigest()
+        if identity in seen:
+            raise ValueError("model repeated a failed proposal; no automatic retry")
+        seen.add(identity)
+        remaining = int(deadline - time.monotonic())
+        if remaining < 1:
+            raise TimeoutError("development budget expired before tests")
+        tested = validate(root, report["proposal"], report["approval"], command,
+                          min(options.test_seconds, remaining), sandbox)
+        verify()
+        if time.monotonic() >= deadline:
+            raise TimeoutError("development deadline exceeded")
+        if type(tested.get("exit_code")) is not int:
+            raise ValueError("validation outcome uncertain; no automatic retry")
+        attempts.append({"attempt": attempt, "requests": 1, "usage": result.get("usage"),
+                         "approval": report["approval"], "tree": tested["tree"],
+                         "exit_code": tested["exit_code"]})
+        last = {**report, "validation": tested}
+        if tested["exit_code"] == 0:
+            break
+        # A killed process, missing executable or sandbox setup failure must
+        # not drive a correction. The worker's setup failure has its own code.
+        if tested["exit_code"] < 1 or tested["exit_code"] >= 125:
+            break
+        if attempt < options.attempts:
+            feedback = feedback_for(report, tested)
+    return {**last, "mode": "tested-proposal" if last["validation"]["exit_code"] == 0 else "failed-proposal",
+            "attempts": attempts, "requests": len(attempts), "snapshot_digest": manifest,
+            "published": False, "native_tools": False, "strict_output_token_cap": False}

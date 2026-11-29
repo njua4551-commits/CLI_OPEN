@@ -230,6 +230,25 @@ def main(argv=None):
     apply = commands.add_parser("apply-workspace", help="Publish an approved review to a separate Git branch")
     apply.add_argument("source", type=Path)
     apply.add_argument("--approve", required=True)
+    candidate = commands.add_parser("validate-proposal", help="Test a reviewed proposal before creating any Git ref")
+    candidate.add_argument("--seconds", type=int, default=90)
+    candidate.add_argument("--approve", required=True, metavar="REVIEW_DIGEST")
+    candidate.add_argument("source", type=Path)
+    candidate.add_argument("argv", nargs=argparse.REMAINDER, help="Operator-selected command after the project root")
+    develop = commands.add_parser("chatgpt-develop", help="Bounded ChatGPT proposal, test and correction without publication")
+    develop.add_argument("--profile", required=True, type=Path)
+    develop.add_argument("--include", required=True, action="append")
+    develop.add_argument("--model", required=True)
+    develop.add_argument("--prompt", required=True)
+    develop.add_argument("--approve-chatgpt", action="store_true")
+    develop.add_argument("--accept-plan-output", action="store_true")
+    develop.add_argument("--approve-test-feedback", action="store_true",
+                         help="Authorize sending bounded failed test output and previous proposal to ChatGPT")
+    develop.add_argument("--attempts", type=int, default=1, choices=(1, 2, 3))
+    develop.add_argument("--seconds", type=int, default=300)
+    develop.add_argument("--test-seconds", type=int, default=90)
+    develop.add_argument("source", type=Path)
+    develop.add_argument("argv", nargs=argparse.REMAINDER, help="Operator-selected command after the project root")
     validate = commands.add_parser("validate-review", help="Run an operator-selected command on an isolated reviewed commit")
     validate.add_argument("--seconds", type=int, default=45)
     validate.add_argument("--approve", required=True, metavar="REVIEW_DIGEST")
@@ -355,6 +374,24 @@ def main(argv=None):
             return 1
         except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError):
             print("Supervised read task rejected or failed.", file=sys.stderr)
+            return 1
+    elif options.command in ("validate-proposal", "chatgpt-develop"):
+        try:
+            if options.command == "validate-proposal":
+                workspace = runpy.run_path(str(Path(__file__).with_name("workspace.py")))
+                edits = workspace["parse_request"](sys.stdin.buffer)
+                command = options.argv[1:] if options.argv[:1] == ["--"] else options.argv
+                module = runpy.run_path(str(Path(__file__).with_name("candidate_validation.py")))
+                result = module["validate"](options.source, {"edits": edits}, options.approve,
+                                            command, options.seconds, bubblewrap_command)
+            else:
+                module = runpy.run_path(str(Path(__file__).with_name("development_flow.py")))
+                result = module["develop"](options, bubblewrap_command)
+        except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError, RecursionError):
+            print("Development or candidate validation stopped. No automatic retry or publication.", file=sys.stderr)
+            return 1
+        print(json.dumps(result))
+        if result.get("exit_code", result.get("validation", {}).get("exit_code")):
             return 1
     elif options.command == "validate-review":
         validation = runpy.run_path(str(Path(__file__).with_name("workspace_validation.py")))

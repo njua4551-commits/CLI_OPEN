@@ -69,7 +69,9 @@ def check_base(root, base, changes):
             raise ValueError("working copy differs from the reviewed commit")
 
 
-def publish(root, base, edits, changes, digest, verify_sources):
+def candidate_tree(root, base, edits, changes, verify_sources):
+    """Materialize the prospective tree with a temporary index, without refs."""
+
     if base_commit(root) != base:
         raise ValueError("Git base changed")
     check_base(root, base, changes)
@@ -84,8 +86,17 @@ def publish(root, base, edits, changes, digest, verify_sources):
             git(root, "update-index", "--add", "--cacheinfo",
                 f"{mode},{blob.decode('ascii')},{edit['path']}", index=index)
         tree = git(root, "write-tree", index=index).decode("ascii").strip()
-        commit = git(root, "commit-tree", tree, "-p", base, "-m",
-                     COMMIT_MESSAGE).decode("ascii").strip()
+    if not OID.fullmatch(tree) or base_commit(root) != base:
+        raise ValueError("invalid candidate tree or changed Git base")
+    check_base(root, base, changes)
+    verify_sources(root, changes)
+    return tree
+
+
+def publish(root, base, edits, changes, digest, verify_sources):
+    tree = candidate_tree(root, base, edits, changes, verify_sources)
+    commit = git(root, "commit-tree", tree, "-p", base, "-m",
+                 COMMIT_MESSAGE).decode("ascii").strip()
     if not OID.fullmatch(commit):
         raise ValueError("invalid Git commit")
     check_base(root, base, changes)
