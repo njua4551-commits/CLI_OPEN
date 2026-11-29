@@ -1,6 +1,7 @@
 """Run the portable, Linux or prebuilt OpenCode test profile."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import platform
@@ -12,11 +13,12 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+PINS = json.loads((ROOT / "implementacion/pins.json").read_text(encoding="utf-8"))
 ARTIFACTS = {
-    "tools/bun-linux-x64-baseline/bun": "10702245766b225e70bbf6235fd6b47214fd94b4760d00ffaed8ab0df57ac235",
-    "opencode/packages/cli/dist/cli-linux-x64/bin/opencode": "2a04919c134da80f95ffb8b2e3661d1c9aa6ca6c31c775a7efad6b497e6b6d24",
+    PINS["bun"]["relative"]: PINS["bun"]["executable_sha"],
+    PINS["opencode"]["relative"]: PINS["opencode_local_sha"],
 }
-OFFICIAL_OPENCODE_SHA = "e6543f6e5c39c40971ba38afd1819ac852c29ac735b5a89065d3d148d47f27ad"
+OFFICIAL_OPENCODE_SHA = PINS["opencode"]["executable_sha"]
 
 
 def run(*args, timeout=120):

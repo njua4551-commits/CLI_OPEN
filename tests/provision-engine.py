@@ -2,6 +2,7 @@
 import argparse
 from dataclasses import dataclass
 import hashlib
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -23,18 +24,9 @@ class Artifact:
     archive_kind: str
 
 
-BUN = Artifact(
-    "https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-linux-x64-baseline.zip",
-    51_794_559, "e0446eb55995772eb9894bebae9a6be368d985a8b9271ee124486f9946eedd76",
-    "bun-linux-x64-baseline/bun", "10702245766b225e70bbf6235fd6b47214fd94b4760d00ffaed8ab0df57ac235",
-    "tools/bun-linux-x64-baseline/bun", "zip",
-)
-OPENCODE = Artifact(
-    "https://github.com/anomalyco/opencode/releases/download/v2.3.2/opencode-linux-x64-baseline.tar.gz",
-    122_641_607, "563b5d663637226b6e3bb4bb6803281bc39b0d2cd88db06d674b6420aab009b0",
-    "opencode", "e6543f6e5c39c40971ba38afd1819ac852c29ac735b5a89065d3d148d47f27ad",
-    "opencode/packages/cli/dist/cli-linux-x64/bin/opencode", "tar",
-)
+PINS = json.loads((ROOT / "implementacion/pins.json").read_text(encoding="utf-8"))
+BUN = Artifact(**PINS["bun"])
+OPENCODE = Artifact(**PINS["opencode"])
 
 
 def digest(path):
@@ -64,7 +56,7 @@ def provision(root, artifact, local_archive, *, accept_local_build=False):
     if target.exists():
         allowed = {artifact.executable_sha}
         if accept_local_build and artifact == OPENCODE:
-            allowed.add("2a04919c134da80f95ffb8b2e3661d1c9aa6ca6c31c775a7efad6b497e6b6d24")
+            allowed.add(PINS["opencode_local_sha"])
         if target.is_symlink() or not target.is_file() or digest(target) not in allowed:
             raise ValueError(f"existing executable differs from the official pin: {target}")
         print(f"Verified existing {artifact.relative}")

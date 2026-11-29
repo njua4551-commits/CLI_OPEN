@@ -1,5 +1,9 @@
 # Project state
 
+## Second audit follow-up · bootstrap correctness
+
+The independent review of `ed3a5cd` reported Portable passing (59 passed, three skipped), shell syntax checks and verified Bun/OpenCode release downloads. The SDK dependency install returned nonzero due to a GitHub dependency HTTP 403, so it was not fully successful. This follow-up introduces a single pin manifest for the main Python provisioner, test runner, supervisor doctor and task owner, shallow staged SDK acquisition, explicit failure for incomplete existing SDK checkouts, dependency diagnostics and strict readiness exit status. It preserves the Linux x86_64 scope and does not qualify cgroups, external inference or an interactive general-purpose agent. Native qualification and current CI evidence are still required.
+
 ## Audit follow-up · CachyOS usability
 
 The `050fe0c` candidate was externally reviewed: Portable passed (58 passing tests, 3 skipped as reported by the reviewer); Linux/OpenCode and real HTTPS were not exercised. The follow-up adds a checkout launcher, optional package/bootstrap script, fixed doctor checks and controlled environment diagnostics. The existing cgroup backend remains unqualified; diagnostics report a possible parent delegation without migrating processes or changing controllers. This checkpoint requires CI and native qualification. No cross-platform expansion is attempted.

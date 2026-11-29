@@ -26,16 +26,20 @@ def elevated(system):
 def check_runtime():
     """Read-only, fixed diagnostics; never grant an execution capability."""
     project = Path(__file__).resolve().parents[2]
-    pins = runpy.run_path(str(project / "tests/run-suite.py"))
+    pins = json.loads((project / "implementacion/pins.json").read_text(encoding="utf-8"))
+    expected_artifacts = {
+        pins["bun"]["relative"]: {pins["bun"]["executable_sha"]},
+        pins["opencode"]["relative"]: {pins["opencode"]["executable_sha"], pins["opencode_local_sha"]},
+    }
     artifacts = {}
-    for relative, expected in pins["ARTIFACTS"].items():
+    for relative, expected in expected_artifacts.items():
         path = project / ".fase1" / relative
         try:
             if path.is_symlink() or not path.is_file():
                 raise ValueError("missing or unsafe artifact")
             with path.open("rb") as binary:
                 digest = hashlib.file_digest(binary, "sha256").hexdigest()
-            valid = digest == expected or (path.name == "opencode" and digest == pins["OFFICIAL_OPENCODE_SHA"])
+            valid = digest in expected and os.access(path, os.X_OK)
             artifacts[relative] = {"verified": valid, "sha256": digest}
         except (OSError, ValueError):
             artifacts[relative] = {"verified": False, "sha256": None}
@@ -48,15 +52,15 @@ def check_runtime():
             def git(*args):
                 return subprocess.check_output(["/usr/bin/git", "-C", str(sdk), *args],
                                                env=env, stderr=subprocess.DEVNULL, timeout=10).strip()
-            sdk_ready = (git("rev-parse", "HEAD") == b"c0ad18b402eb2827fc1ee71c171b1177b3fc02d1"
-                         and git("hash-object", "bun.lock") == b"0ea44ccaa17fcfccbc057839ae8aa8fe31e38af3"
+            sdk_ready = (git("rev-parse", "HEAD") == pins["sdk_revision"].encode("ascii")
+                         and git("hash-object", "bun.lock") == pins["sdk_lock_git_hash"].encode("ascii")
                          and not git("status", "--porcelain", "--untracked-files=no"))
         except (OSError, subprocess.SubprocessError):
             pass
     result = {"artifacts": artifacts, "sdk_source_verified": sdk_ready,
               "namespace_probe": {"passed": False, "reason": "unsupported host"},
               "user_namespaces": None, "apparmor_userns_restricted": None,
-              "cgroup": None}
+              "cgroup": None, "ready_for_integration_tests": False}
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         return result
     for key, filename in (("user_namespaces", "/proc/sys/user/max_user_namespaces"),
@@ -186,6 +190,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     diagnosis = commands.add_parser("doctor", help="Inspeccionar el entorno efectivo")
     diagnosis.add_argument("--check", action="store_true", help="Verify pinned artifacts and run a fixed namespace probe")
+    diagnosis.add_argument("--require-ready", action="store_true", help="Perform checks and exit nonzero if integration prerequisites are missing")
     commands.add_parser("plan", help="Mostrar capacidades del perfil activo")
     commands.add_parser("diag", help="Start the read-only MCP broker over stdio")
     commands.add_parser("qualify-linux", help="Qualify isolation with a fixed synthetic session")
@@ -222,9 +227,11 @@ def main(argv=None):
     options = parser.parse_args(argv)
     if options.command == "doctor":
         report = doctor()
-        if options.check:
+        if options.check or options.require_ready:
             report["checks"] = check_runtime()
         print(json.dumps(report, ensure_ascii=True, indent=2))
+        if options.require_ready and not report["checks"]["ready_for_integration_tests"]:
+            return 1
     elif options.command == "qualify-linux":
         return qualify_linux()
     elif options.command == "run-read-task":

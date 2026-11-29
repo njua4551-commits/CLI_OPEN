@@ -23,7 +23,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-BUN_SHA = "10702245766b225e70bbf6235fd6b47214fd94b4760d00ffaed8ab0df57ac235"
+BUN_SHA = json.loads((HERE.parent / "pins.json").read_text(encoding="utf-8"))["bun"]["executable_sha"]
 RESOURCE_LIMITS = runpy.run_path(str(HERE / "resource_limits.py"))
 ResourceAdmissionError = RESOURCE_LIMITS["ResourceAdmissionError"]
 
@@ -99,7 +99,7 @@ def policy_files(mcp=False):
     files = [HERE / "task_run.ts", HERE / "task_sdk.ts", HERE / "task_trace.ts", HERE / "task_read_worker.py",
              HERE / "task_owner.py", HERE / "workspace.py", HERE / "workspace_limits.py",
              HERE / "resource_limits.py", HERE / "task_limits.py",
-             HERE.parent / "context_policy.py", HERE.parent / "gateway" / "__main__.py",
+             HERE.parent / "context_policy.py", HERE.parent / "pins.json", HERE.parent / "gateway" / "__main__.py",
              HERE.parent / "gateway" / "task_ledger.py", HERE.parent / "gateway" / "remote_transport.py"]
     if mcp:
         files.extend((HERE / "task_mcp.ts", HERE / "task_mcp_service.py"))

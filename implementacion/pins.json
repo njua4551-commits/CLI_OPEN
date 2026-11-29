@@ -1,0 +1,23 @@
+{
+  "sdk_revision": "c0ad18b402eb2827fc1ee71c171b1177b3fc02d1",
+  "sdk_lock_git_hash": "0ea44ccaa17fcfccbc057839ae8aa8fe31e38af3",
+  "bun": {
+    "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-linux-x64-baseline.zip",
+    "archive_size": 51794559,
+    "archive_sha": "e0446eb55995772eb9894bebae9a6be368d985a8b9271ee124486f9946eedd76",
+    "member": "bun-linux-x64-baseline/bun",
+    "executable_sha": "10702245766b225e70bbf6235fd6b47214fd94b4760d00ffaed8ab0df57ac235",
+    "relative": "tools/bun-linux-x64-baseline/bun",
+    "archive_kind": "zip"
+  },
+  "opencode": {
+    "url": "https://github.com/anomalyco/opencode/releases/download/v2.3.2/opencode-linux-x64-baseline.tar.gz",
+    "archive_size": 122641607,
+    "archive_sha": "563b5d663637226b6e3bb4bb6803281bc39b0d2cd88db06d674b6420aab009b0",
+    "member": "opencode",
+    "executable_sha": "e6543f6e5c39c40971ba38afd1819ac852c29ac735b5a89065d3d148d47f27ad",
+    "relative": "opencode/packages/cli/dist/cli-linux-x64/bin/opencode",
+    "archive_kind": "tar"
+  },
+  "opencode_local_sha": "2a04919c134da80f95ffb8b2e3661d1c9aa6ca6c31c775a7efad6b497e6b6d24"
+}

@@ -37,9 +37,22 @@ class SupervisorTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
         self.assertIn("namespace_probe", report["checks"])
+        self.assertIsInstance(report["checks"]["ready_for_integration_tests"], bool)
         self.assertEqual(len(report["checks"]["artifacts"]), 2)
         self.assertEqual(report["capabilities"], {"execute": False, "write": False, "remote": False})
         self.assertFalse(report["isolation"]["verified"])
+
+    @unittest.skipUnless(platform.system() == "Linux", "checkout launcher targets Linux")
+    def test_checkout_launcher(self):
+        result = subprocess.run([str(ROOT / "bin/cli-open"), "doctor"],
+                                cwd="/tmp", capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["profile"], "PLAN")
+
+    def test_doctor_require_ready_status_matches_report(self):
+        result = self.run_supervisor("doctor", "--require-ready")
+        report = json.loads(result.stdout)
+        self.assertEqual(result.returncode, 0 if report["checks"]["ready_for_integration_tests"] else 1)
 
     def test_context_paths_share_one_cumulative_budget(self):
         entry = {"id": "0123456789abcdef", "text": "Keep this memory entry."}
