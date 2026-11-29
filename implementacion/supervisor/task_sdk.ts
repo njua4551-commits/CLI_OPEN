@@ -23,6 +23,7 @@ export const createTaskHost = <E, R>(
   sweep = true,
   overrides: Overrides = [],
   verify?: { sessionID: Session.ID; action: string; agent: Agent.ID; allowed: boolean; reconcile: () => void },
+  mark: (event: string) => void = () => {},
 ) =>
   Effect.gen(function* () {
     const admitted = yield* Deferred.make<void>()
@@ -59,10 +60,13 @@ export const createTaskHost = <E, R>(
         { ...options, workspaceProviders: { [provider]: gatedDriver } },
         { overrides: [SessionRestart.node.replace(restart), ...overrides] },
       )
+      mark("sdk_created")
       yield* admit({ get: host.sessions.get })
+      mark("gateway_admitted")
       // Native policy resolution needs the bound workspace. Its driver permits
       // only inert discovery and isolated reads. The recovery sweep still waits.
       yield* Deferred.succeed(connected, undefined)
+      mark("driver_connected")
       if (verify) {
         if (!instance) throw new Error("Native instance unavailable for MCP recovery.")
         const owner = yield* host.sessions.get({ sessionID: verify.sessionID })
@@ -77,7 +81,9 @@ export const createTaskHost = <E, R>(
         if (allowed !== verify.allowed) throw new Error("Current native MCP permission changed.")
         yield* Effect.sync(verify.reconcile)
       }
+      mark("recovery_checks_done")
       yield* Deferred.succeed(admitted, undefined)
+      mark("barrier_open")
       return { ...host, awaitRecovery: sweep ? Deferred.await(swept) : Effect.void }
     }).pipe(
       Scope.provide(scope),

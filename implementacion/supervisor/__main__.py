@@ -125,6 +125,8 @@ def main(argv=None):
     task.add_argument("--port", type=int, required=True)
     task.add_argument("--model", required=True)
     task.add_argument("--seconds", type=int, default=45)
+    task.add_argument("--startup-trace", action="store_true",
+                      help="Emit fixed SDK startup timing events on stderr (no task content)")
     task.add_argument("--recover", action="store_true",
                       help="Reopen an eligible task using CLI_OPEN_TASK_RECOVERY_TOKEN")
     task.add_argument("--synthetic-mcp", choices=("allow", "deny"),

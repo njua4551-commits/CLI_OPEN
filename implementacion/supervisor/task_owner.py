@@ -217,8 +217,8 @@ def run_owned(options, sandbox, stack):
         (stage / "node_modules" / name).symlink_to(target)
     for module in ("task_sdk.ts", "task_run.ts"):
         shutil.copyfile(HERE / module, stage / module)
-    shutil.copyfile(HERE / "task_mcp.ts", stage / "task_mcp.ts")
     if mcp:
+        shutil.copyfile(HERE / "task_mcp.ts", stage / "task_mcp.ts")
         (stage / "node_modules/@effect").mkdir()
         (stage / "node_modules/@effect/platform-node").symlink_to(
             sdk.parent / "core/node_modules/@effect/platform-node")
@@ -240,7 +240,8 @@ def run_owned(options, sandbox, stack):
         expires, = db.execute("SELECT expires FROM task").fetchone()
     settings = dict(session=session, workspace=workspace, directory=str(workspace_dir),
                     database=str(native_db), worker=worker, size=len(data),
-                    port=int(ready[1]), model=options.model, bearer=bearer, recover=options.recover, resume=resume)
+                    port=int(ready[1]), model=options.model, bearer=bearer, recover=options.recover, resume=resume,
+                    startupTrace=options.startup_trace)
     if mcp:
         command = sandbox(backend, [(HERE / "task_mcp_service.py", "/service.py")],
                           [sys.executable, "-I", "-B", "/service.py", str(state),
