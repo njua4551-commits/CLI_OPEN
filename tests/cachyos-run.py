@@ -52,6 +52,8 @@ def main():
         thread.start()
         try:
             launch = [str(ROOT / "bin/cli-open")]
+            profile = root / "provider.json"
+            profile.write_text(json.dumps({"port": server.server_port, "model": "fixture"}))
             command = [*launch, "run", str(source), "--prompt-stdin", "--model", "fixture",
                        "--port", str(server.server_port), "--propose-edit", str(project), "--structured-proposal",
                        "--max-requests", "2", "--max-input-bytes", "32000",
@@ -65,7 +67,10 @@ def main():
                 )
 
             server.change_source = False
-            result = run("review", *command)
+            configured = command.copy()
+            target = configured.index("--model")
+            configured[target:target + 4] = ["--local-profile", str(profile)]
+            result = run("review", *configured)
             assert result.returncode == 0, result.stderr
             report = json.loads(result.stdout)
             assert server.observed and report["reads"] == 1 and report["mode"] == "review-only"

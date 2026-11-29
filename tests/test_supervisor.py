@@ -2,10 +2,12 @@ import json
 import os
 import platform
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SUPERVISOR = ROOT / "implementacion" / "supervisor"
@@ -53,6 +55,42 @@ class SupervisorTest(unittest.TestCase):
         result = self.run_supervisor("doctor", "--require-ready")
         report = json.loads(result.stdout)
         self.assertEqual(result.returncode, 0 if report["checks"]["ready_for_integration_tests"] else 1)
+
+    def test_invalid_local_provider_profiles_fail_before_creating_task_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory) / "provider.json"
+            state = Path(directory) / "state"
+            for raw in (
+                '{"port":8080,"model":"fixture","remote_url":"https://example.invalid"}',
+                '{"port":8080,"port":8081,"model":"fixture"}',
+                '{"port":true,"model":"fixture"}',
+                '{"port":8080,"model":"invalid model"}',
+                " " * 2049,
+            ):
+                with self.subTest(raw=raw[:80]):
+                    profile.write_text(raw)
+                    result = self.run_supervisor(
+                        "run", "missing.txt", "--prompt", "Read.", "--state", str(state),
+                        "--local-profile", str(profile),
+                    )
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("Local provider", result.stderr)
+                    self.assertFalse(state.exists())
+
+    def test_catalog_lookup_only_returns_bounded_discovery_metadata(self):
+        discover = runpy.run_path(str(SUPERVISOR / "skill_catalog.py"))["discover"]
+        item = {"id": "example/skills/demo", "name": "demo", "source": "example/skills", "scripts": ["ignored"]}
+        result = subprocess.CompletedProcess([], 0, json.dumps({"skills": [item] * 12}).encode(), b"")
+        with patch("subprocess.run", return_value=result) as fetch:
+            self.assertEqual(discover(None), {"catalog": "https://skills.sh"})
+            with self.assertRaises(ValueError):
+                discover("./private/path")
+            fetch.assert_not_called()
+            matches = discover("Python tests")["skills"]
+        self.assertEqual(len(matches), 10)
+        self.assertEqual(set(matches[0]), {"id", "name", "source"})
+        self.assertEqual(fetch.call_args.args[0][-1], "https://skills.sh/api/search?q=Python+tests&limit=10")
+        self.assertEqual(fetch.call_args.kwargs["env"], {"PATH": "/usr/bin:/bin"})
 
     def test_context_paths_share_one_cumulative_budget(self):
         entry = {"id": "0123456789abcdef", "text": "Keep this memory entry."}

@@ -242,9 +242,10 @@ def main(argv=None):
     target = run.add_mutually_exclusive_group(required=True)
     target.add_argument("--port", type=int)
     target.add_argument("--remote-url")
+    target.add_argument("--local-profile", type=Path, help="JSON file containing the local port and model ID")
     run.add_argument("--approve-remote", action="store_true",
                      help="Authorize sending the instruction and selected file to the exact provider and possible charges")
-    run.add_argument("--model", required=True)
+    run.add_argument("--model", help="Exact model ID for --port or --remote-url")
     run.add_argument("--seconds", type=int, default=90)
     run.add_argument("--upstream-timeout", type=int, default=30, metavar="SECONDS",
                      help="Maximum provider inactivity, bounded by the overall task deadline")
@@ -254,6 +255,8 @@ def main(argv=None):
     run.add_argument("--admission-wait", type=int, default=15)
     run.add_argument("--startup-trace", action="store_true")
     run.set_defaults(recover=False, synthetic_mcp=None, resource_limits="enforce")
+    find = commands.add_parser("find-skills", help="Discover skills in Vercel's public catalog")
+    find.add_argument("query", nargs="?", help="Public topic to send to skills.sh")
     inject = commands.add_parser("inject-context", help="Incorporar sobre de memoria como datos no confiables")
     inject.add_argument("--prompt", required=True, help="Prompt del usuario")
     inject.add_argument("--envelope", required=True, help="Sobre JSON de contexto emitido por memoria context")
@@ -268,7 +271,28 @@ def main(argv=None):
             return 1
     elif options.command == "qualify-linux":
         return qualify_linux()
+    elif options.command == "find-skills":
+        catalog = runpy.run_path(str(Path(__file__).with_name("skill_catalog.py")))
+        try:
+            print(json.dumps(catalog["discover"](options.query)))
+        except (OSError, subprocess.SubprocessError):
+            print("Skills catalog lookup failed or curl is unavailable.", file=sys.stderr)
+            return 1
+        except ValueError as error:
+            print(error, file=sys.stderr)
+            return 1
     elif options.command in ("run-read-task", "run"):
+        if options.command == "run":
+            if options.local_profile is not None:
+                if options.model is not None or options.approve_remote:
+                    run.error("--local-profile supplies the model and requires local execution")
+                local_profile = runpy.run_path(str(Path(__file__).with_name("local_profile.py")))
+                try:
+                    options.port, options.model = local_profile["load"](options.local_profile)
+                except local_profile["InvalidProfile"] as error:
+                    run.error(str(error))
+            elif options.model is None:
+                run.error("--model is required with --port or --remote-url")
         owner = runpy.run_path(str(Path(__file__).with_name("task_owner.py")))
         try:
             if options.command == "run":
