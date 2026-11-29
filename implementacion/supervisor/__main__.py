@@ -131,6 +131,8 @@ def main(argv=None):
                       help="Reopen an eligible task using CLI_OPEN_TASK_RECOVERY_TOKEN")
     task.add_argument("--synthetic-mcp", choices=("allow", "deny"),
                       help="Enable the fixed local MCP receipt probe with the selected native permission")
+    task.add_argument("--resource-limits", choices=("off", "advisory", "enforce"), default="enforce",
+                      help="Bounded resource admission for the supervised task")
     inject = commands.add_parser("inject-context", help="Incorporar sobre de memoria como datos no confiables")
     inject.add_argument("--prompt", required=True, help="Prompt del usuario")
     inject.add_argument("--envelope", required=True, help="Sobre JSON de contexto emitido por memoria context")

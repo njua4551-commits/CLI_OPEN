@@ -61,6 +61,18 @@ def estimate(value):
     return (len(value.encode("utf-16-le")) // 2 + 2) // 4
 
 
+def trace_events(stderr):
+    """Extract the supervisor's fixed startup trace lines from captured stderr."""
+    events = []
+    for line in stderr.decode(errors="replace").splitlines():
+        if not line.startswith("CLI_OPEN_SDK_TRACE "):
+            continue
+        payload = json.loads(line.removeprefix("CLI_OPEN_SDK_TRACE "))
+        assert set(payload) == {"event", "pid", "ms"}, "unexpected startup trace fields"
+        events.append(payload)
+    return events
+
+
 def native(root, port, cli, named):
     profile = {
         "model": "fixture/fixture",
@@ -123,6 +135,8 @@ def recover_read(options, command, env, root, workspace, server, trial_start):
             server.release_reply.set()
             if owner.poll() is None:
                 owner.kill()
+    recovery_stderr = b""
+    supervisor_limits = None
     identity, suspended = query(database, "SELECT id, time_suspended IS NOT NULL FROM session_v2")
     assert suspended
     server.interrupt = False
@@ -148,12 +162,19 @@ def recover_read(options, command, env, root, workspace, server, trial_start):
                 except subprocess.TimeoutExpired:
                     recovery.kill()
     else:
-        report = json.loads(subprocess.check_output([*command, "--recover"], cwd=workspace, env=env, timeout=35))
+        completed = subprocess.run([*command, "--recover"], cwd=workspace, env=env, timeout=35,
+                                   capture_output=True)
+        assert completed.returncode == 0, completed.stderr.decode(errors="replace")
+        report = json.loads(completed.stdout)
+        recovery_stderr = completed.stderr
+        supervisor_limits = report.get("resource_limits")
         assert MARKER in report["result"]
     assert query(database, "SELECT id, time_suspended, idle_outcome FROM session_v2") == (identity, None, "succeeded")
     assert len(server.requests) > original_requests, "restart did not continue the original turn"
     return {"recovery_seconds": round(time.monotonic() - started, 3),
-            "recovery_start_seconds": round(started - trial_start, 3)}
+            "recovery_start_seconds": round(started - trial_start, 3),
+            "sdk_trace": trace_events(recovery_stderr),
+            "resource_limits": supervisor_limits}
 
 
 def trial(options):
@@ -179,8 +200,12 @@ def trial(options):
                 command = [sys.executable, "-I", "-B", str(ROOT / "implementacion/supervisor"),
                            "run-read-task", str(source), "--state", str(root / "task"), "--identity", "read_measure",
                            "--port", str(server.server_port), "--model", "fixture"]
+                if options.startup_trace:
+                    command.append("--startup-trace")
             start = time.monotonic()
             cancellation = {}
+            trace = []
+            resource_limits = None
             if options.recover:
                 cancellation = recover_read(options, command, env, root, workspace, server, start)
             elif options.cancel:
@@ -198,7 +223,16 @@ def trial(options):
                 cancellation = {"cancellation_exit_seconds": round(exited - stopped, 3),
                                 "cancellation_disconnect_seconds": round(server.disconnected_at - stopped, 3)}
             else:
-                result = subprocess.check_output(command, cwd=workspace, env=env, timeout=40)
+                completed = subprocess.run(command, cwd=workspace, env=env, timeout=40, capture_output=True)
+                assert completed.returncode == 0, completed.stderr.decode(errors="replace")
+                result = completed.stdout
+                trace = trace_events(completed.stderr)
+                if options.profile == "supervised":
+                    try:
+                        supervisor_report = json.loads(result)
+                    except ValueError as error:
+                        raise AssertionError(f"unexpected supervisor output: {result!r}") from error
+                    resource_limits = supervisor_report.get("resource_limits")
                 assert MARKER.encode() in result and server.observed
             elapsed = time.monotonic() - start
             # Recovery replays the interrupted turn, so the same read can be observed
@@ -215,7 +249,9 @@ def trial(options):
                               "tool_schema_json_bytes": sum(row[3] for row in server.requests),
                               "tool_schema_json_token_estimate": sum(row[4] for row in server.requests),
                               "tool_output_token_estimate": sum(map(estimate, server.results.values())),
-                              "actual_usage": None, **cancellation}))
+                              "actual_usage": None, "sdk_trace": trace or cancellation.pop("sdk_trace", []),
+                              "resource_limits": cancellation.pop("resource_limits", resource_limits),
+                              **cancellation}))
         finally:
             server.shutdown()
             worker.join()
@@ -231,9 +267,13 @@ def main():
     interruption.add_argument("--recover", action="store_true")
     parser.add_argument("--named", action="store_true", help="Use the same local title as the supervised profile")
     parser.add_argument("--batch", choices=("single", "serial", "parallel"), default="single")
+    parser.add_argument("--startup-trace", action="store_true",
+                        help="Request the supervisor's fixed SDK startup trace")
     options = parser.parse_args()
     if options.profile == "native" and not options.cli:
         parser.error("native requires the pinned CLI path")
+    if options.profile == "native" and options.startup_trace:
+        parser.error("startup tracing applies to the supervised profile")
     if options.batch != "single" and (options.cancel or options.recover):
         parser.error("batch measurement requires fresh reads")
     MeteredProvider.authorization = "Bearer synthetic" if options.profile == "native" else None

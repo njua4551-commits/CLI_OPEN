@@ -1,0 +1,213 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SUPERVISOR = ROOT / "implementacion" / "supervisor"
+MIB = 1024 * 1024
+
+
+def module(name):
+    return runpy.run_path(str(SUPERVISOR / name))
+
+
+def run_python(code):
+    return subprocess.run([sys.executable, "-I", "-B", "-c", code],
+                          capture_output=True, text=True, timeout=60)
+
+
+class TaskLimitsTest(unittest.TestCase):
+    def test_budget_derives_and_clamps_from_the_host(self):
+        limits = module("task_limits.py")
+        values = limits["budget"](30, cpus=2, mem_available=64 * MIB, pid_max=1000, env={})
+        self.assertEqual(values["cpu_seconds"], 60)
+        self.assertEqual(values["rss_bytes"], 128 * MIB)
+        self.assertEqual(values["processes"], 8)
+        self.assertEqual(values["file_bytes"], 128 * MIB)
+        overridden = limits["budget"](30, cpus=2, mem_available=64 * MIB, pid_max=1000,
+                                     env={"CLI_OPEN_TASK_PROCESSES": "6"})
+        self.assertEqual(overridden["processes"], 6)
+        for invalid in ("0", "-1", "many"):
+            with self.assertRaises(ValueError):
+                limits["budget"](30, cpus=2, mem_available=MIB, pid_max=1000,
+                                 env={"CLI_OPEN_TASK_PROCESSES": invalid})
+
+    def test_apply_keeps_address_space_advisory(self):
+        code = (
+            "import json, resource, runpy\n"
+            f"limits = runpy.run_path({str(SUPERVISOR / 'task_limits.py')!r})\n"
+            "applied = limits['apply']({'cpu_seconds': 5, 'rss_bytes': %d, 'file_bytes': %d},"
+            " address_space=False)\n"
+            "print(json.dumps({'applied': applied, 'cpu': resource.getrlimit(resource.RLIMIT_CPU),"
+            " 'as': resource.getrlimit(resource.RLIMIT_AS),"
+            " 'fsize': resource.getrlimit(resource.RLIMIT_FSIZE)}))\n" % (64 * MIB, 32 * MIB)
+        )
+        result = run_python(code)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["cpu"], [5, 5])
+        self.assertEqual(report["as"], [-1, -1])
+        self.assertEqual(report["fsize"], [32 * MIB, 32 * MIB])
+        self.assertFalse(report["applied"]["address_space"])
+        self.assertNotIn("rss_bytes", report["applied"])
+
+    def test_monitor_scores_a_synthetic_breach(self):
+        limits = module("task_limits.py")
+        # runpy returns a copy of the globals, so patch the live namespace used
+        # by the monitor rather than the returned mapping.
+        limits["Monitor"].check.__globals__["sample"] = (
+            lambda root: {"processes": 9, "rss_bytes": 0, "cpu_seconds": 0.0})
+        monitor = limits["Monitor"](os.getpid(), {"processes": 4, "rss_bytes": MIB, "cpu_seconds": 1})
+        self.assertEqual(monitor.check(), "processes")
+        monitor = limits["Monitor"](os.getpid(), {"processes": 4, "rss_bytes": MIB, "cpu_seconds": 1},
+                                    interval=0.01, terminate=False)
+        monitor.start()
+        deadline = time.monotonic() + 2
+        while monitor.is_alive() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        monitor.join(timeout=1)
+        self.assertFalse(monitor.is_alive())
+        self.assertEqual(monitor.result["violation"], "processes")
+
+    def test_monitor_terminates_a_real_child_on_breach(self):
+        limits = module("task_limits.py")
+        limits["Monitor"].check.__globals__["sample"] = (
+            lambda root: {"processes": 99, "rss_bytes": 0, "cpu_seconds": 0.0})
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        try:
+            monitor = limits["Monitor"](child.pid, {"processes": 1, "rss_bytes": MIB, "cpu_seconds": 1},
+                                        interval=0.02)
+            monitor.start()
+            self.assertIsNotNone(child.wait(timeout=5))
+            monitor.stop()
+            monitor.join(timeout=2)
+            self.assertEqual(monitor.result["violation"], "processes")
+            self.assertEqual(child.returncode, -9)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=5)
+
+
+class ResourceLimitsTest(unittest.TestCase):
+    def test_concurrency_slots_bound_admission(self):
+        limits = module("resource_limits.py")
+        with tempfile.TemporaryDirectory() as directory:
+            base = limits["slot_directory"](Path(directory) / "governor")
+            first = limits["acquire"](base, 2)
+            second = limits["acquire"](base, 2)
+            self.assertIsNotNone(first)
+            self.assertIsNotNone(second)
+            self.assertIsNone(limits["acquire"](base, 2))
+            for handle in (first, second):
+                limits["fcntl"].flock(handle[1], limits["fcntl"].LOCK_UN)
+                handle[1].close()
+            third = limits["acquire"](base, 2)
+            self.assertIsNotNone(third)
+            third[1].close()
+
+    def test_concurrency_limit_is_bounded_and_configurable(self):
+        limits = module("resource_limits.py")
+        self.assertEqual(limits["concurrency_limit"](env={}, cpus=4), 2)
+        self.assertEqual(limits["concurrency_limit"](env={}, cpus=16), 4)
+        self.assertEqual(limits["concurrency_limit"](env={}, cpus=1), 2)
+        self.assertEqual(limits["concurrency_limit"](env={"CLI_OPEN_TASK_CONCURRENCY": "3"}, cpus=2), 3)
+        for invalid in ("0", "9", "two"):
+            with self.assertRaises(ValueError):
+                limits["concurrency_limit"](env={"CLI_OPEN_TASK_CONCURRENCY": invalid}, cpus=2)
+
+    def test_pressure_parses_synthetic_sources(self):
+        limits = module("resource_limits.py")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "cpu").write_text("some avg10=1.50 avg60=2.25 avg300=3.00 total=120\n"
+                                      "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
+            (root / "memory").write_text("some avg10=4.00 avg60=0.00 avg300=0.00 total=9\n")
+            observed = limits["pressure"](root)
+            self.assertEqual(observed["cpu"]["some"], {"avg10": 1.5, "avg60": 2.25, "avg300": 3.0,
+                                                       "total": 120})
+            self.assertEqual(observed["memory"]["some"]["avg10"], 4.0)
+            self.assertNotIn("io", observed)
+
+    def test_cgroup_reports_undelegated_and_fake_delegated_trees(self):
+        limits = module("resource_limits.py")
+        with tempfile.TemporaryDirectory() as directory:
+            missing = limits["cgroup"](Path(directory) / "missing")
+            self.assertFalse(missing["available"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "cgroup.controllers").write_text("cpu memory pids io\n")
+            (root / "cgroup.subtree_control").write_text("cpu memory pids\n")
+            report = limits["cgroup"](root)
+            self.assertTrue(report["available"], report)
+            path = Path(limits["attach"]({"processes": 7, "rss_bytes": 256 * MIB}, root=root, pid=4242))
+            self.assertEqual((path / "pids.max").read_text(), "7")
+            self.assertEqual((path / "memory.max").read_text(), str(256 * MIB))
+            self.assertEqual((path / "cgroup.procs").read_text(), "4242")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "cgroup.controllers").write_text("cpu memory\n")
+            (root / "cgroup.subtree_control").write_text("")
+            report = limits["cgroup"](root)
+            self.assertFalse(report["available"])
+            self.assertIn("controllers", report["reason"])
+
+    def test_advisory_admission_reports_observation_only(self):
+        code = (
+            "import json, runpy\n"
+            f"limits = runpy.run_path({str(SUPERVISOR / 'resource_limits.py')!r})\n"
+            "governor = limits['admit'](5, mode='advisory')\n"
+            "governor.close()\n"
+            "print(json.dumps(governor.summary()))\n"
+        )
+        result = run_python(code)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        summary = json.loads(result.stdout)
+        self.assertEqual(summary["mode"], "advisory")
+        self.assertEqual(summary["isolation"], "observe-only")
+        self.assertIsNone(summary["enforced"])
+        self.assertIn("peak_processes", summary["advisory"])
+
+    def test_enforce_admission_rejects_when_slots_are_saturated(self):
+        code = (
+            "import os, runpy\n"
+            f"limits = runpy.run_path({str(SUPERVISOR / 'resource_limits.py')!r})\n"
+            "base = limits['slot_directory']()\n"
+            "env = {'CLI_OPEN_TASK_CONCURRENCY': '2'}\n"
+            "limit = limits['concurrency_limit'](env=env, cpus=4)\n"
+            "held = [limits['acquire'](base, limit) for _ in range(limit)]\n"
+            "assert all(held), held\n"
+            "try:\n"
+            "    limits['admit'](5, mode='enforce', env=env, concurrency_base=base)\n"
+            "    print('admitted')\n"
+            "except ValueError as error:\n"
+            "    print('rejected')\n"
+        )
+        result = run_python(code)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "rejected")
+
+    def test_governor_sources_change_the_recovery_policy_digest(self):
+        owner = module("task_owner.py")
+        digest = owner["recovery_policy"](False)
+        self.assertRegex(digest, r"^[0-9a-f]{64}$")
+        reduced = hashlib.sha256()
+        for path in owner["policy_files"](False):
+            if path.name in {"resource_limits.py", "task_limits.py"}:
+                continue
+            reduced.update(hashlib.sha256(path.read_bytes()).digest())
+        # Removing the governor sources must change the digest that binds a
+        # recoverable task, so historical state from before F8.1 is rejected.
+        self.assertNotEqual(reduced.hexdigest(), digest)
+        self.assertNotEqual(owner["recovery_policy"](True), digest)
+
+
+if __name__ == "__main__":
+    unittest.main()

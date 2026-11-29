@@ -47,7 +47,7 @@ def verified_artifacts():
     return paths, manifest
 
 
-def command(workload, batch="single", artifacts=None):
+def command(workload, batch="single", artifacts=None, trace=False):
     if workload == "context":
         return [sys.executable, "-I", "-B", FIXTURES[workload]]
     paths, _ = verified_artifacts() if artifacts is None else artifacts
@@ -60,6 +60,7 @@ def command(workload, batch="single", artifacts=None):
     if workload in SUPERVISED_READ_PROFILES:
         return [sys.executable, "-I", "-B", "tests/f8-read-profile.py", "supervised",
                 "--batch", batch,
+                *(["--startup-trace"] if trace else []),
                 *(["--cancel"] if workload == "supervised-cancel" else []),
                 *(["--recover"] if workload == "supervised-restart" else [])]
     if workload not in ("search", *NATIVE_READ_PROFILES):
@@ -252,6 +253,68 @@ def role_summary(trials, profiles):
     return summary
 
 
+TRACE_ORDER = (
+    "import_start", "entry", "settings", "optional_modules_ready", "host_create_begin", "sdk_created",
+    "gateway_admitted", "driver_connected", "recovery_checks_done", "barrier_open",
+    "host_ready", "dispatch_begin", "dispatch_return", "first_provider", "first_read",
+    "session_idle", "result_ready",
+)
+
+
+def host_events(events):
+    """Pick the task host that produced the result and order its marks."""
+    groups = {}
+    for event in events:
+        groups.setdefault(event["pid"], []).append(event)
+    if not groups:
+        return []
+    chosen = max(groups.values(), key=lambda group: (
+        any(event["event"] == "result_ready" for event in group), len(group)))
+    return sorted(chosen, key=lambda event: event["ms"])
+
+
+def trace_summary(trials, profiles):
+    """Summarize the fixed SDK startup trace by stage for each profile."""
+    def median(values):
+        return round(statistics.median(values), 4)
+
+    summary = {}
+    for profile in profiles:
+        events = []
+        for trial in trials:
+            rows = trial[profile].get("read_comparison") or [{}]
+            events.append(host_events(rows[0].get("sdk_trace") or []))
+        present = [group for group in events if group]
+        if not present:
+            continue
+        cumulative, stages = {}, {}
+        for group in present:
+            marks = {}
+            for event in group:
+                marks.setdefault(event["event"], event["ms"])
+            names = [name for name in TRACE_ORDER if name in marks]
+            # Absolute marks are monotonic milliseconds since process start, so
+            # the first mark also covers runtime boot and module evaluation.
+            for name in names:
+                cumulative.setdefault(name, []).append(marks[name] / 1000)
+            for previous, name in zip(names, names[1:]):
+                stages.setdefault(f"{previous}->{name}", []).append(
+                    (marks[name] - marks[previous]) / 1000)
+        stages = {name: median(values) for name, values in stages.items()}
+        summary[profile] = {
+            "observed_runs": len(present),
+            "boot_seconds": median(cumulative["import_start"]) if "import_start" in cumulative else None,
+            "sdk_import_seconds": stages.get("import_start->entry"),
+            "cumulative_seconds": {name: median(values) for name, values in cumulative.items()},
+            "stage_seconds": stages,
+            "sdk_created_seconds": median(cumulative["sdk_created"]) if "sdk_created" in cumulative else None,
+            "first_provider_seconds": median(cumulative["first_provider"]) if "first_provider" in cumulative else None,
+            "first_read_seconds": median(cumulative["first_read"]) if "first_read" in cumulative else None,
+            "result_ready_seconds": median(cumulative["result_ready"]) if "result_ready" in cumulative else None,
+        }
+    return summary
+
+
 def summarize(results):
     metrics = (
         "wall_seconds", "wait4_user_cpu_seconds", "wait4_system_cpu_seconds",
@@ -276,11 +339,16 @@ def main():
     parser.add_argument("--batch", choices=("single", "serial", "parallel"), default="single")
     parser.add_argument("--home-mode", choices=("fresh", "reuse"), default="fresh",
                         help="fresh HOME per trial, or one HOME reused across trials (warm)")
+    parser.add_argument("--startup-trace", action="store_true",
+                        help="Collect the supervised SDK startup trace (supervised workloads only)")
     options = parser.parse_args()
     if platform.system() != "Linux":
         raise SystemExit("The current measurement harness requires Linux")
     if options.batch != "single" and options.workload not in ("native-named-read", "supervised-read", "matched-read"):
         parser.error("batch mode requires native-named-read, supervised-read or matched-read")
+    if options.startup_trace and not (
+            options.workload in SUPERVISED_READ_PROFILES or options.workload == "matched-read"):
+        parser.error("--startup-trace requires a supervised read workload or matched-read")
     if options.workload != "context" and os.geteuid() == 0:
         raise SystemExit("BLOCKED: OpenCode measurements require an unprivileged user")
     artifacts = None if options.workload == "context" else verified_artifacts()
@@ -303,6 +371,7 @@ def main():
             "Sampled RSS may count shared pages and miss short-lived children.",
             "Paired deltas include differing launcher and isolation placement.",
             "Tool calls count distinct observed tool-result IDs, not native dispatches.",
+            "Startup trace marks are wall-clock timestamps emitted by one task host; they include scheduling noise.",
         ],
     }
     shared_home = tempfile.mkdtemp(prefix="cli-open-measure-") if options.home_mode == "reuse" else None
@@ -316,7 +385,8 @@ def main():
 
     try:
         if options.workload in pairs:
-            commands = {name: command(name, options.batch, artifacts) for name in pairs[options.workload]}
+            commands = {name: command(name, options.batch, artifacts, options.startup_trace)
+                        for name in pairs[options.workload]}
             trials, order = [], []
             for index in range(options.runs):
                 trial = {}
@@ -333,9 +403,10 @@ def main():
                 trials.append(trial)
             report.update(execution_order=order, runs=trials,
                           summary=comparison["summarize_pairs"](options.workload, trials, options.batch),
-                          role_summary=role_summary(trials, pairs[options.workload]))
+                          role_summary=role_summary(trials, pairs[options.workload]),
+                          startup_trace=trace_summary(trials, pairs[options.workload]))
         else:
-            args = command(options.workload, options.batch, artifacts)
+            args = command(options.workload, options.batch, artifacts, options.startup_trace)
             results = []
             for _ in range(options.runs):
                 home = new_home()
@@ -343,9 +414,10 @@ def main():
                     results.append(measure(args, home))
                 finally:
                     release(home)
+            paired = [{options.workload: run} for run in results]
             report.update(runs=results, summary=summarize(results),
-                          role_summary=role_summary([{options.workload: run} for run in results],
-                                                    (options.workload,)))
+                          role_summary=role_summary(paired, (options.workload,)),
+                          startup_trace=trace_summary(paired, (options.workload,)))
         print(json.dumps(report, indent=2, allow_nan=False))
     finally:
         if shared_home is not None:

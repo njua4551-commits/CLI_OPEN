@@ -88,6 +88,25 @@ def check_native_scope(database, session, workspace, directory):
         return sessions[0][-1] is not None
 
 
+def policy_files(mcp=False):
+    """Return every source file bound to the recovery policy digest."""
+    files = [HERE / "task_run.ts", HERE / "task_sdk.ts", HERE / "task_trace.ts", HERE / "task_read_worker.py",
+             HERE / "task_owner.py", HERE / "workspace.py", HERE / "workspace_limits.py",
+             HERE / "resource_limits.py", HERE / "task_limits.py",
+             HERE.parent / "context_policy.py"]
+    if mcp:
+        files.extend((HERE / "task_mcp.ts", HERE / "task_mcp_service.py"))
+    return files
+
+
+def recovery_policy(mcp=False):
+    """Digest the policy-bound sources so modified code rejects old state."""
+    digest = hashlib.sha256()
+    for path in policy_files(mcp):
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
 def run(options, sandbox):
     with ExitStack() as stack:
         run_owned(options, sandbox, stack)
@@ -99,6 +118,10 @@ def run_owned(options, sandbox, stack):
         raise ValueError("unsupported host")
     if not 1 <= options.port <= 65535 or not 1 <= options.seconds <= 300:
         raise ValueError("invalid local destination or deadline")
+    # One admission point, before any gateway or native process inherits limits.
+    governor = runpy.run_path(str(HERE / "resource_limits.py"))["admit"](
+        options.seconds, mode=options.resource_limits)
+    stack.callback(governor.close)
     backend = shutil.which("bwrap", path="/usr/bin:/bin")
     artifacts = ROOT / ".fase1"
     bun = artifacts / "tools/bun-linux-x64-baseline/bun"
@@ -158,20 +181,13 @@ def run_owned(options, sandbox, stack):
         raise ValueError("supervised native database identity changed")
     fcntl.flock(native_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     info = private_info(workspace_dir, directory=True)
-    policy = hashlib.sha256()
     mcp = options.synthetic_mcp
-    policy_files = [HERE / "task_run.ts", HERE / "task_sdk.ts", HERE / "task_read_worker.py",
-                    HERE / "task_owner.py", HERE / "workspace.py", HERE / "workspace_limits.py",
-                    HERE.parent / "context_policy.py"]
-    if mcp:
-        policy_files.extend((HERE / "task_mcp.ts", HERE / "task_mcp_service.py"))
-    for path in policy_files:
-        policy.update(hashlib.sha256(path.read_bytes()).digest())
+    policy = recovery_policy(bool(mcp))
     binding = dict(source=str(source), source_directory=[source_dir.st_dev, source_dir.st_ino],
                    source_version=snapshot[0], source_digest=hashlib.sha256(data).hexdigest(),
                    workspace_directory=[str(workspace_dir), info.st_dev, info.st_ino],
                    native_database=[str(native_db), native_info.st_dev, native_info.st_ino],
-                   policy=policy.hexdigest(), scope="read:input.txt", recovery_key=recovery_key)
+                   policy=policy, scope="read:input.txt", recovery_key=recovery_key)
     if mcp:
         if options.recover and saved.get("scope") != f"synthetic-mcp:{mcp}":
             raise ValueError("synthetic MCP permission changed")
@@ -215,7 +231,7 @@ def run_owned(options, sandbox, stack):
     for name, target in {"@opencode/sdk": sdk, "@opencode/core": sdk.parent / "core",
                          "effect": sdk / "node_modules/effect"}.items():
         (stage / "node_modules" / name).symlink_to(target)
-    for module in ("task_sdk.ts", "task_run.ts"):
+    for module in ("task_trace.ts", "task_sdk.ts", "task_run.ts"):
         shutil.copyfile(HERE / module, stage / module)
     if mcp:
         shutil.copyfile(HERE / "task_mcp.ts", stage / "task_mcp.ts")
@@ -269,4 +285,6 @@ def run_owned(options, sandbox, stack):
         raise ValueError("native task failed")
     output.seek(0)
     report = json.loads(output.read(131073))
-    print(json.dumps(dict(task=options.identity, session=session, workspace=workspace, expires=expires, **report)))
+    governor.close()
+    print(json.dumps(dict(task=options.identity, session=session, workspace=workspace, expires=expires,
+                          resource_limits=governor.summary(), **report)))

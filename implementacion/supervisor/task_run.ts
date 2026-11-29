@@ -1,3 +1,4 @@
+import { emitTrace, importStart } from "./task_trace"
 import { join, resolve } from "node:path"
 import { AbsolutePath, EnvironmentFiles, Location, Model, Provider, Session, Workspace } from "@opencode/sdk/effect"
 import { makeMemoryDriver } from "@opencode/core/environment/index"
@@ -14,11 +15,8 @@ const settings = await Bun.stdin.json() as {
   startupTrace?: boolean
   mcp?: { permission: "allow" | "deny"; identity: string; ledger: string; receipts: string; command: string[] }
 }
-const mark = (event: string, at = performance.now()) => {
-  if (settings.startupTrace) {
-    console.error("CLI_OPEN_SDK_TRACE " + JSON.stringify({ event, pid: process.pid, ms: at }))
-  }
-}
+const mark = (event: string, at = performance.now()) => emitTrace(settings.startupTrace === true, event, at)
+mark("import_start", importStart)
 mark("entry", entryAt)
 mark("settings")
 const sessionID = Session.ID.make(settings.session)
