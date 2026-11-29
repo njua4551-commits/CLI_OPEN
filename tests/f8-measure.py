@@ -152,7 +152,7 @@ def measure(args, home):
                     for identity in cpu.keys() - roles.keys():
                         role = identify_process(identity[0])
                         roles[identity] = role
-                        first_seen.setdefault(role, round(sample_started_wall - start, 3))
+                        first_seen[identity] = round(sample_started_wall - start, 3)
                     observed_cpu.update(cpu)
                     peak_count = max(peak_count, count)
                     peak_tree_rss = max(peak_tree_rss, rss)
@@ -174,6 +174,15 @@ def measure(args, home):
         for identity, cpu_ticks in observed_cpu.items():
             role = roles[identity]
             cpu_by_role[role] = cpu_by_role.get(role, 0) + sum(cpu_ticks)
+        role_first_seen = {}
+        for identity, value in first_seen.items():
+            role = roles[identity]
+            role_first_seen[role] = min(role_first_seen.get(role, value), value)
+        processes = [
+            {"role": roles[identity], "first_seen_seconds": first_seen[identity],
+             "cpu_seconds": round(sum(observed_cpu[identity]) / ticks_per_second, 3)}
+            for identity in sorted(observed_cpu, key=lambda item: (first_seen[item], roles[item]))
+        ]
         log.seek(0)
         output = log.read().decode(errors="replace")
         if child.returncode:
@@ -195,7 +204,8 @@ def measure(args, home):
             "sampled_cpu_percent_one_core": round(100 * (sampled_user + sampled_system) / wall, 1),
             "sampled_cpu_seconds_by_role": {role: round(ticks / ticks_per_second, 3)
                                              for role, ticks in sorted(cpu_by_role.items())},
-            "sampled_first_seen_seconds_by_role": first_seen,
+            "sampled_first_seen_seconds_by_role": role_first_seen,
+            "sampled_processes": processes,
             "wait4_peak_rss_kib": usage.ru_maxrss,
             "sampled_peak_processes": peak_count,
             "sampled_peak_tree_rss_bytes": peak_tree_rss,
@@ -208,6 +218,38 @@ def measure(args, home):
             "review_comparison": review,
             "evidence": evidence,
         }
+
+
+def role_summary(trials, profiles):
+    """Attribute startup and recovery CPU to process roles, cold and warm."""
+    def median(values):
+        return round(statistics.median(values), 3)
+
+    summary = {}
+    for profile in profiles:
+        phases = {}
+        for label, runs in (("cold", trials[:1]), ("warm", trials[1:])):
+            if not runs:
+                continue
+            buckets = {"startup": {}, "recovery": {}}
+            for trial in runs:
+                run = trial[profile]
+                rows = run.get("read_comparison") or [{}]
+                cut = rows[0].get("recovery_start_seconds")
+                for process in run["sampled_processes"]:
+                    phase = "recovery" if cut is not None and process["first_seen_seconds"] >= cut else "startup"
+                    bucket = buckets[phase].setdefault(process["role"], {"cpu": [], "first": []})
+                    bucket["cpu"].append(process["cpu_seconds"])
+                    bucket["first"].append(process["first_seen_seconds"])
+            phases[label] = {
+                phase: {role: {"cpu_seconds_median": median(value["cpu"]),
+                              "first_seen_seconds_median": median(value["first"]),
+                              "observed_runs": len(value["cpu"])}
+                        for role, value in sorted(roles.items())}
+                for phase, roles in ((phase, buckets[phase]) for phase in ("startup", "recovery")) if roles
+            }
+        summary[profile] = phases
+    return summary
 
 
 def summarize(results):
@@ -232,6 +274,8 @@ def main():
     parser.add_argument("workload", choices=(*FIXTURES, "search", *READ_PROFILES, *EDIT_PROFILES, *pairs))
     parser.add_argument("--runs", type=int, choices=(1, 2, 3), default=2)
     parser.add_argument("--batch", choices=("single", "serial", "parallel"), default="single")
+    parser.add_argument("--home-mode", choices=("fresh", "reuse"), default="fresh",
+                        help="fresh HOME per trial, or one HOME reused across trials (warm)")
     options = parser.parse_args()
     if platform.system() != "Linux":
         raise SystemExit("The current measurement harness requires Linux")
@@ -246,7 +290,7 @@ def main():
     dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, timeout=10))
     report = {
         "workload": options.workload, "sample_interval_seconds": INTERVAL,
-        "batch": options.batch,
+        "batch": options.batch, "home_mode": options.home_mode,
         "git_head": head, "git_dirty": dirty,
         "artifacts": {} if artifacts is None else artifacts[1],
         "host": {"architecture": platform.machine(), "logical_cpus": os.cpu_count(),
@@ -261,29 +305,51 @@ def main():
             "Tool calls count distinct observed tool-result IDs, not native dispatches.",
         ],
     }
-    if options.workload in pairs:
-        commands = {name: command(name, options.batch, artifacts) for name in pairs[options.workload]}
-        trials, order = [], []
-        for index in range(options.runs):
-            trial = {}
-            profiles = comparison["order_for_trial"](options.workload, index)
-            order.append(profiles)
-            for name in profiles:
-                with tempfile.TemporaryDirectory(prefix="cli-open-measure-") as home:
-                    result = measure(commands[name], home)
-                comparison["extract"](options.workload, name, result, options.batch)
-                trial[name] = result
-            trials.append(trial)
-        report.update(execution_order=order, runs=trials,
-                      summary=comparison["summarize_pairs"](options.workload, trials, options.batch))
-    else:
-        args = command(options.workload, options.batch, artifacts)
-        results = []
-        for _ in range(options.runs):
-            with tempfile.TemporaryDirectory(prefix="cli-open-measure-") as home:
-                results.append(measure(args, home))
-        report.update(runs=results, summary=summarize(results))
-    print(json.dumps(report, indent=2, allow_nan=False))
+    shared_home = tempfile.mkdtemp(prefix="cli-open-measure-") if options.home_mode == "reuse" else None
+
+    def new_home():
+        return shared_home or tempfile.mkdtemp(prefix="cli-open-measure-")
+
+    def release(home):
+        if shared_home is None:
+            shutil.rmtree(home, ignore_errors=True)
+
+    try:
+        if options.workload in pairs:
+            commands = {name: command(name, options.batch, artifacts) for name in pairs[options.workload]}
+            trials, order = [], []
+            for index in range(options.runs):
+                trial = {}
+                profiles = comparison["order_for_trial"](options.workload, index)
+                order.append(profiles)
+                for name in profiles:
+                    home = new_home()
+                    try:
+                        result = measure(commands[name], home)
+                    finally:
+                        release(home)
+                    comparison["extract"](options.workload, name, result, options.batch)
+                    trial[name] = result
+                trials.append(trial)
+            report.update(execution_order=order, runs=trials,
+                          summary=comparison["summarize_pairs"](options.workload, trials, options.batch),
+                          role_summary=role_summary(trials, pairs[options.workload]))
+        else:
+            args = command(options.workload, options.batch, artifacts)
+            results = []
+            for _ in range(options.runs):
+                home = new_home()
+                try:
+                    results.append(measure(args, home))
+                finally:
+                    release(home)
+            report.update(runs=results, summary=summarize(results),
+                          role_summary=role_summary([{options.workload: run} for run in results],
+                                                    (options.workload,)))
+        print(json.dumps(report, indent=2, allow_nan=False))
+    finally:
+        if shared_home is not None:
+            shutil.rmtree(shared_home, ignore_errors=True)
 
 
 if __name__ == "__main__":

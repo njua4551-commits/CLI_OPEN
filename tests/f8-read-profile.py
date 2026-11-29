@@ -84,7 +84,7 @@ def query(path, statement):
         return db.execute(statement).fetchone()
 
 
-def recover_read(options, command, env, root, workspace, server):
+def recover_read(options, command, env, root, workspace, server, trial_start):
     wait = processes["wait_until"]
     native_profile = options.profile == "native"
     state = root if native_profile else root / "task"
@@ -152,7 +152,8 @@ def recover_read(options, command, env, root, workspace, server):
         assert MARKER in report["result"]
     assert query(database, "SELECT id, time_suspended, idle_outcome FROM session_v2") == (identity, None, "succeeded")
     assert len(server.requests) > original_requests, "restart did not continue the original turn"
-    return {"recovery_seconds": round(time.monotonic() - started, 3)}
+    return {"recovery_seconds": round(time.monotonic() - started, 3),
+            "recovery_start_seconds": round(started - trial_start, 3)}
 
 
 def trial(options):
@@ -181,7 +182,7 @@ def trial(options):
             start = time.monotonic()
             cancellation = {}
             if options.recover:
-                cancellation = recover_read(options, command, env, root, workspace, server)
+                cancellation = recover_read(options, command, env, root, workspace, server, start)
             elif options.cancel:
                 with subprocess.Popen(command, cwd=workspace, env=env, stdout=subprocess.DEVNULL) as child:
                     try:
