@@ -1,11 +1,16 @@
 """Exercise the supervisor review flow against real Bubblewrap."""
+import argparse
 import json
 from pathlib import Path
+import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
-SUPERVISOR = Path(__file__).resolve().parents[1] / "implementacion" / "supervisor"
+ROOT = Path(__file__).resolve().parents[1]
+SUPERVISOR = ROOT / "implementacion" / "supervisor"
 
 
 def run(source, edits, approve=None):
@@ -22,6 +27,42 @@ def git(source, *args):
     return subprocess.run(
         ["git", "-C", str(source), *args], capture_output=True, timeout=10, check=True,
     ).stdout.decode().strip()
+
+
+def benchmark(profile):
+    with tempfile.TemporaryDirectory(prefix="cli-open-review-compare-") as temporary:
+        source = Path(temporary)
+        before, after = b'{"value":"before"}\n', b'{"value":"after"}\n'
+        target = source / "notes.json"
+        target.write_bytes(before)
+        edits = [{"operation": "replace", "path": target.name, "text": after.decode()}]
+        if profile == "native":
+            sandbox = runpy.run_path(str(SUPERVISOR / "__main__.py"))["bubblewrap_command"]
+            artifacts = ROOT / ".fase1"
+            mounts = [
+                (SUPERVISOR / "workspace_worker.py", "/worker.py"),
+                (SUPERVISOR / "workspace_limits.py", "/workspace_limits.py"),
+                (SUPERVISOR / "workspace_opencode.ts", "/fixture/editor.ts"),
+                (artifacts / "tools/bun-linux-x64-baseline/bun", "/fixture/bun"),
+                (artifacts / "opencode/packages/cli/dist/cli-linux-x64/bin/opencode", "/fixture/opencode"),
+            ]
+            command = sandbox(shutil.which("bwrap", path="/usr/bin:/bin"), mounts,
+                              ["/fixture/bun", "/fixture/editor.ts"], writable_workspace=source)
+            start = time.monotonic()
+            subprocess.run(command, input=json.dumps(edits).encode(), env={}, check=True, timeout=35)
+            assert target.read_bytes() == after
+        else:
+            start = time.monotonic()
+            result = run(source, edits)
+            assert result.returncode == 0, result.stderr
+            report = json.loads(result.stdout)
+            change, = report["changes"]
+            assert change["path"] == target.name and change["operation"] == "replace"
+            assert "-" + before.decode() + "+" + after.decode() in change["diff"]
+            assert target.read_bytes() == before
+        print(json.dumps({"review_profile": profile, "completion_seconds": round(time.monotonic() - start, 3),
+                          "validated_output_bytes": len(after)}))
+    print("PASS matched edit and JSON validation")
 
 
 def main():
@@ -96,4 +137,10 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--benchmark", choices=("native", "supervised"))
+    options = parser.parse_args()
+    if options.benchmark:
+        benchmark(options.benchmark)
+    else:
+        main()

@@ -24,11 +24,13 @@ FIXTURES = {
     "production-read": "tests/d0710-task.py",
     "production-mcp": "tests/d0714-task.py",
 }
-READ_PROFILES = ("native-read", "supervised-read", "native-named-read", "native-cancel", "supervised-cancel")
-NATIVE_READ_PROFILES = ("native-read", "native-named-read", "native-cancel")
+NATIVE_READ_PROFILES = ("native-read", "native-named-read", "native-cancel", "native-restart")
+SUPERVISED_READ_PROFILES = ("supervised-read", "supervised-cancel", "supervised-restart")
+READ_PROFILES = (*NATIVE_READ_PROFILES, *SUPERVISED_READ_PROFILES)
+EDIT_PROFILES = ("native-edit", "supervised-edit")
 
 
-def command(workload):
+def command(workload, batch="single"):
     if workload == "context":
         return [sys.executable, "-I", "-B", FIXTURES[workload]]
     suite = runpy.run_path(str(ROOT / "tests/run-suite.py"))
@@ -43,17 +45,23 @@ def command(workload):
     backend = shutil.which("bwrap", path="/usr/bin:/bin")
     if backend is None:
         raise SystemExit("Bubblewrap is required for the OpenCode workloads")
-    if workload in ("supervised-read", "supervised-cancel"):
+    if workload in EDIT_PROFILES:
+        return [sys.executable, "-I", "-B", FIXTURES["review"], "--benchmark", workload.removesuffix("-edit")]
+    if workload in SUPERVISED_READ_PROFILES:
         return [sys.executable, "-I", "-B", "tests/f8-read-profile.py", "supervised",
-                *(["--cancel"] if workload == "supervised-cancel" else [])]
+                "--batch", batch,
+                *(["--cancel"] if workload == "supervised-cancel" else []),
+                *(["--recover"] if workload == "supervised-restart" else [])]
     if workload not in ("search", *NATIVE_READ_PROFILES):
         return [sys.executable, "-I", "-B", FIXTURES[workload]]
     supervisor = runpy.run_path(str(ROOT / "implementacion/supervisor/__main__.py"))
     program = ["/usr/bin/env", "HOME=/tmp", "/fixture/bun", "/tests/fase7-contexto-selectivo.ts", "/fixture/opencode"]
     if workload in NATIVE_READ_PROFILES:
         program = [sys.executable, "-I", "-B", "/tests/f8-read-profile.py", "native", "--cli", "/fixture/opencode",
+                   "--batch", batch,
                    *(["--named"] if workload != "native-read" else []),
-                   *(["--cancel"] if workload == "native-cancel" else [])]
+                   *(["--cancel"] if workload == "native-cancel" else []),
+                   *(["--recover"] if workload == "native-restart" else [])]
     return supervisor["bubblewrap_command"](backend, [
         (bun, "/fixture/bun"), (opencode, "/fixture/opencode"),
         (ROOT / "tests", "/tests"), (ROOT / "implementacion", "/implementacion"),
@@ -167,6 +175,7 @@ def measure(args, home):
         production = [json.loads(line) for line in output.splitlines()
                       if line.startswith(('{"production_read_restart_seconds":', '{"production_mcp_restart_seconds":'))]
         comparison = [json.loads(line) for line in output.splitlines() if line.startswith('{"read_profile":')]
+        review = [json.loads(line) for line in output.splitlines() if line.startswith('{"review_profile":')]
         return {
             "wall_seconds": round(wall, 3),
             "wait4_user_cpu_seconds": round(usage.ru_utime, 3),
@@ -186,6 +195,7 @@ def measure(args, home):
             "restart_timing": restart,
             "production_restart_timing": production,
             "read_comparison": comparison,
+            "review_comparison": review,
             "evidence": evidence,
         }
 
@@ -207,18 +217,22 @@ def summarize(results):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("workload", choices=(*FIXTURES, "search", *READ_PROFILES))
+    parser.add_argument("workload", choices=(*FIXTURES, "search", *READ_PROFILES, *EDIT_PROFILES))
     parser.add_argument("--runs", type=int, choices=(1, 2, 3), default=2)
+    parser.add_argument("--batch", choices=("single", "serial", "parallel"), default="single")
     options = parser.parse_args()
     if platform.system() != "Linux":
         raise SystemExit("The current measurement harness requires Linux")
-    args = command(options.workload)
+    if options.batch != "single" and options.workload not in ("native-named-read", "supervised-read"):
+        parser.error("batch mode requires native-named-read or supervised-read")
+    args = command(options.workload, options.batch)
     results = []
     for _ in range(options.runs):
         with tempfile.TemporaryDirectory(prefix="cli-open-measure-") as home:
             results.append(measure(args, home))
     print(json.dumps({
         "workload": options.workload, "sample_interval_seconds": INTERVAL,
+        "batch": options.batch,
         "host": {"architecture": platform.machine(), "logical_cpus": os.cpu_count(),
                  "affinity_cpus": len(os.sched_getaffinity(0)),
                  "ram_bytes": os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")},

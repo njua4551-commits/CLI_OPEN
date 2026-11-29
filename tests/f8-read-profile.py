@@ -1,11 +1,16 @@
 """Compare the same deterministic one-read turn in OpenCode and CLI_OPEN."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from http.server import ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import runpy
+import secrets
+import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -14,11 +19,17 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 fixture = runpy.run_path(str(ROOT / "tests/d0710-task.py"))
+processes = runpy.run_path(str(ROOT / "tests/fase6-d07-restart.py"))
 MARKER = fixture["MARKER"]
 PROMPT = "Read input.txt and report the contents."
 
 
 class MeteredProvider(fixture["Provider"]):
+    def do_POST(self):
+        super().do_POST()
+        if self.server.interrupt and self.server.waiting.is_set():
+            self.server.reply_sent.set()
+
     def observe_request(self, raw, body):
         self.server.requests.append((time.monotonic(), len(raw), estimate(raw.decode())))
         for message in body["messages"]:
@@ -26,6 +37,10 @@ class MeteredProvider(fixture["Provider"]):
                 self.server.results[message["tool_call_id"]] = message["content"]
 
     def next_chunk(self, body):
+        if self.server.interrupt and any(message["role"] == "tool" for message in body["messages"]):
+            self.server.waiting.set()
+            assert self.server.release_reply.wait(15)
+            return {"content": "Read confirmed."}, "stop"
         if self.server.cancel and any(message["role"] == "tool" for message in body["messages"]):
             self.server.waiting.set()
             self.connection.settimeout(8)
@@ -61,16 +76,77 @@ def native(root, port, cli, named):
     }
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("profile", choices=("native", "supervised"))
-    parser.add_argument("--cli")
-    parser.add_argument("--cancel", action="store_true")
-    parser.add_argument("--named", action="store_true", help="Use the same local title as the supervised profile")
-    options = parser.parse_args()
-    if options.profile == "native" and not options.cli:
-        parser.error("native requires the pinned CLI path")
-    MeteredProvider.authorization = "Bearer synthetic" if options.profile == "native" else None
+def query(path, statement):
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        return db.execute(statement).fetchone()
+
+
+def recover_read(options, command, env, root, workspace, server):
+    wait = processes["wait_until"]
+    native_profile = options.profile == "native"
+    state = root if native_profile else root / "task"
+    database = state / "native.sqlite"
+    server.interrupt = True
+    with subprocess.Popen(command, cwd=workspace, env=env, stdout=subprocess.DEVNULL) as owner:
+        try:
+            assert server.waiting.wait(25), "provider did not receive the original read result"
+            assert query(database, "SELECT time_suspended IS NOT NULL FROM session_v2") == (1,)
+            tracked = processes["descendants"](owner.pid)
+            marker = b"serve\0--stdio\0" if native_profile else b"/task_run.ts\0"
+            hosts = [pid for pid in tracked if marker in Path(f"/proc/{pid}/cmdline").read_bytes()]
+            assert len(hosts) == 1
+            host = hosts[0]
+            handle = os.pidfd_open(host)
+            try:
+                assert processes["processes"]()[host][1] == tracked[host]
+                signal.pidfd_send_signal(handle, signal.SIGSTOP)
+                wait(lambda: processes["processes"]()[host][2] == "T", 3, "native host did not stop")
+                server.release_reply.set()
+                assert server.reply_sent.wait(5), "provider did not send the held response"
+                if not native_profile:
+                    wait(lambda: query(state / "task.sqlite",
+                                       "SELECT NOT EXISTS(SELECT 1 FROM operation WHERE status != 'complete')") == (1,),
+                         5, "gateway did not finish the original operation")
+                if native_profile:
+                    signal.pidfd_send_signal(handle, signal.SIGKILL)
+                owner.send_signal(signal.SIGKILL if native_profile else signal.SIGTERM)
+                owner.wait(timeout=5)
+            finally:
+                current = processes["processes"]().get(host)
+                if current and current[1] == tracked[host] and current[2] == "T":
+                    signal.pidfd_send_signal(handle, signal.SIGCONT)
+                os.close(handle)
+        finally:
+            server.release_reply.set()
+            if owner.poll() is None:
+                owner.kill()
+    identity, suspended = query(database, "SELECT id, time_suspended IS NOT NULL FROM session_v2")
+    assert suspended
+    server.interrupt = False
+    original_requests = len(server.requests)
+    started = time.monotonic()
+    if native_profile:
+        recovery_command = [options.cli, "serve", "--hostname", "127.0.0.1", "--port", "0"]
+        with subprocess.Popen(recovery_command, cwd=workspace, env={**env, "OPENCODE_PASSWORD": "synthetic"},
+                              stdout=subprocess.DEVNULL) as recovery:
+            try:
+                wait(lambda: query(database, "SELECT time_suspended, idle_outcome FROM session_v2")
+                     == (None, "succeeded"), 25, "native restart did not complete")
+            finally:
+                recovery.terminate()
+                try:
+                    recovery.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    recovery.kill()
+    else:
+        report = json.loads(subprocess.check_output([*command, "--recover"], cwd=workspace, env=env, timeout=35))
+        assert MARKER in report["result"]
+    assert query(database, "SELECT id, time_suspended, idle_outcome FROM session_v2") == (identity, None, "succeeded")
+    assert len(server.requests) > original_requests, "restart did not continue the original turn"
+    return {"recovery_seconds": round(time.monotonic() - started, 3)}
+
+
+def trial(options):
     with tempfile.TemporaryDirectory() as directory, ThreadingHTTPServer(("127.0.0.1", 0), MeteredProvider) as server:
         root = Path(directory)
         workspace = root / "workspace"
@@ -79,20 +155,25 @@ def main():
         source.write_text(MARKER + "\n")
         server.requests, server.results, server.stall, server.observed = [], {}, False, False
         server.cancel = options.cancel
+        server.interrupt = False
         server.waiting, server.disconnected = Event(), Event()
+        server.release_reply, server.reply_sent = Event(), Event()
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
             if options.profile == "native":
                 command, env = native(root, server.server_port, options.cli, options.named)
             else:
-                env = {"PATH": "/usr/bin:/bin", "HOME": str(root)}
+                env = {"PATH": "/usr/bin:/bin", "HOME": str(root),
+                       "CLI_OPEN_TASK_RECOVERY_TOKEN": secrets.token_urlsafe(32)}
                 command = [sys.executable, "-I", "-B", str(ROOT / "implementacion/supervisor"),
                            "run-read-task", str(source), "--state", str(root / "task"), "--identity", "read_measure",
                            "--port", str(server.server_port), "--model", "fixture"]
             start = time.monotonic()
             cancellation = {}
-            if options.cancel:
+            if options.recover:
+                cancellation = recover_read(options, command, env, root, workspace, server)
+            elif options.cancel:
                 with subprocess.Popen(command, cwd=workspace, env=env, stdout=subprocess.DEVNULL) as child:
                     try:
                         assert server.waiting.wait(25), "provider did not receive the read result"
@@ -122,6 +203,31 @@ def main():
             server.shutdown()
             worker.join()
     print("PASS equivalent one-read workload")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("profile", choices=("native", "supervised"))
+    parser.add_argument("--cli")
+    interruption = parser.add_mutually_exclusive_group()
+    interruption.add_argument("--cancel", action="store_true")
+    interruption.add_argument("--recover", action="store_true")
+    parser.add_argument("--named", action="store_true", help="Use the same local title as the supervised profile")
+    parser.add_argument("--batch", choices=("single", "serial", "parallel"), default="single")
+    options = parser.parse_args()
+    if options.profile == "native" and not options.cli:
+        parser.error("native requires the pinned CLI path")
+    if options.batch != "single" and (options.cancel or options.recover):
+        parser.error("batch measurement requires fresh reads")
+    MeteredProvider.authorization = "Bearer synthetic" if options.profile == "native" else None
+    if options.batch == "parallel":
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results = [workers.submit(trial, options) for _ in range(2)]
+            for result in results:
+                result.result()
+    else:
+        for _ in range(2 if options.batch == "serial" else 1):
+            trial(options)
 
 
 if __name__ == "__main__":
