@@ -1,5 +1,9 @@
 # Project state
 
+## CachyOS x86_64 · Account-backed ChatGPT validation
+
+At runtime `c691c81177ba81fae90bfa25fe78742d1be90421`, Brave OAuth and the first four Fast requests passed. The fifth produced a correct proposal, but the supplied test command failed to import the test module. The exact proposal passed isolated validation with the corrected command and zero additional inference. Five dispatches, 722 input tokens and 135 output tokens were observed. The operator accepted the isolated pass on the identical candidate tree as functional evidence. Integration requires green CI on the evidence commit. [Evidence](docs/PRUEBAS.md#cachyos-account-backed-chatgpt-validation)
+
 ## CachyOS x86_64 · Accumulated ChatGPT candidate validation
 
 The runtime checkpoint `b21c91896557680b9fe99c8876970d6eecf0ea7f` passed hosted Portable, Linux and OpenCode. Focused local checks passed 38 Python tests, 21 Node cases and the embedded SDK startup check. The synthetic Responses scenario passed and reproduced the known native edit preview race in a disposable workspace. Keep the reviewed edit route for live-source changes. Account-backed qualification requires explicit approval and a reusable private OAuth profile outside the runtime checkout. [Evidence](docs/PRUEBAS.md#cachyos-validation-of-the-accumulated-chatgpt-candidate)

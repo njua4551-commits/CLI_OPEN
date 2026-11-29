@@ -1,5 +1,9 @@
 # Continue CLI_OPEN
 
+## Account-backed qualification follow-up
+
+The authorized five requests have been consumed. Reuse the connected private profile. The development fixture must use `python3 -B -m unittest test_example` from the isolated candidate's current working directory. The existing proposal passed that validation offline. The operator accepted the identical-tree replay as functional evidence. Green CI on the evidence commit is the remaining integration gate.
+
 ## Accumulated ChatGPT candidate validation
 
 The focused offline tests and hosted CI are green at `b21c918`. Run the live cases sequentially after the operator explicitly approves the five-request plan and identifies the existing private profile outside the checkout. Check the pinned catalog first, then use the Fast alias if present. Stop after any failed live case. The integration gate requires satisfactory account-backed results and green CI on the final candidate.

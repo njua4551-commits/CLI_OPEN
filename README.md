@@ -155,8 +155,8 @@ bin/cli-open chatgpt-develop --profile "$profile" --model MODEL_SLUG \
   --include example.py --create test_example.py \
   --prompt 'Correct the selected function and add a focused test.' \
   --approve-chatgpt --accept-plan-output \
-  --attempts 2 --approve-test-feedback --seconds 600 --test-seconds 90 \
-  /absolute/synthetic/project -- python3 -m unittest test_example
+  --attempts 1 --seconds 300 --test-seconds 45 \
+  /absolute/synthetic/project -- python3 -B -m unittest test_example
 ```
 
 Open the official local OAuth URL in Brave on the same CachyOS machine and confirm consent personally. Do not copy profile databases or credentials into the target repository. Start with a one-attempt synthetic test. Selected existing sources must be clean tracked UTF-8 files and total at most 4096 bytes; a new path must be explicitly authorized and absent in an existing directory. The combined selection is limited to eight paths. JSON proposal limits and the upstream absence of a hard token cap remain unchanged. The test command is chosen by the operator, never the model. Tests run with network and host mounts restricted by the existing sandbox; dependencies are not installed automatically. Test feedback may contain sensitive information, so do not authorize its transmission for private data; heuristic credential screening is not a guarantee. Git approval is still a separate human action.

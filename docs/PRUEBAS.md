@@ -1,5 +1,20 @@
 # Pruebas y evidencia
 
+## CachyOS account-backed ChatGPT validation
+
+Runtime `c691c81177ba81fae90bfa25fe78742d1be90421`. The operator completed official OAuth consent in Brave. The pinned catalog exposed `gpt-5.6-luna-fast` mapped to `gpt-5.6-luna`. Each live row below used one request.
+
+| Live case | Result | Input tokens | Output tokens |
+|---|---|---:|---:|
+| Direct chat | PASS. A single Spanish sentence. | 119 | 21 |
+| Persistent chat, first turn | PASS. Returned `entendido` and saved one history pair. | 127 | 18 |
+| Persistent chat, resumed process | PASS. Status first showed one remaining reservation and zero inference. A new process recalled `AZUL-4827`. The third turn was rejected locally at the two-request limit. | 149 | 9 |
+| Selected Python read | PASS. The selection contained only `example.py` and the answer identified the fixed fee of seven. | 160 | 31 |
+| One-attempt supervised development | FAIL on the first validation invocation. The valid proposal fixed `double`; the test command supplied `/work` as the import path, while the validator runs in `/tmp/work`. | 167 | 56 |
+| Total | Five real dispatches. | 722 | 135 |
+
+The same proposal passed `python3 -B -m unittest test_example` through `validate-proposal` in the isolated copy, with no additional inference. Both invocations constructed tree `59a50455ec45cf84bc2b905864a84a4814cb4db6` and reported no publication. The original Git ref and working file matched the baseline. The isolated replay preserved the index and left the working tree clean. A Git tree diff against the baseline showed exactly one change: the return expression in example.py. The operator accepted the identical-tree replay as functional evidence.
+
 ## CachyOS validation of the accumulated ChatGPT candidate
 
 Runtime `b21c91896557680b9fe99c8876970d6eecf0ea7f` on CachyOS x86_64 with pinned OpenCode `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`. [Hosted Portable, Linux and OpenCode jobs](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46320803322) all succeeded.

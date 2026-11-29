@@ -1,5 +1,9 @@
 # Cambios
 
+## Account-backed ChatGPT qualification
+
+Recorded five real dispatches and corrected the synthetic development test invocation for the offline replay. No runtime code changed. [Evidence](PRUEBAS.md#cachyos-account-backed-chatgpt-validation)
+
 ## Accumulated ChatGPT candidate validation
 
 Recorded the CachyOS and hosted CI evidence for the accumulated ChatGPT candidate and the qualification gaps for native capability reuse.
