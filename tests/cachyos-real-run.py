@@ -24,7 +24,8 @@ def main():
         source.write_text(marker + "\n")
         with subprocess.Popen(
             [str(runtime), "-m", str(model), "--host", "127.0.0.1", "--port", str(port),
-             "--jinja", "--alias", alias, "-c", "4096", "-t", "2", "--n-gpu-layers", "0"],
+             "--jinja", "--alias", alias, "-c", "4096", "-t", "3", "--parallel", "1",
+             "--temp", "0", "--n-gpu-layers", "0"],
             stdout=log, stderr=log,
         ) as server:
             try:
@@ -32,9 +33,10 @@ def main():
                 state = root / "state"
                 report = json.loads(subprocess.check_output(
                     [str(ROOT / "bin/cli-open"), "run", str(source), "--state", str(state),
-                     "--port", str(port), "--model", alias, "--seconds", "75", "--prompt",
+                     "--port", str(port), "--model", alias, "--seconds", "180",
+                     "--upstream-timeout", "90", "--prompt",
                      "Read input.txt and answer with the exact marker contained in the file."],
-                    timeout=85,
+                    timeout=190,
                 ))
                 assert report["reads"] >= 1 and marker in report["result"] and marker in report["answer"], (
                     "Expected the final answer to contain the marker returned by the tool"

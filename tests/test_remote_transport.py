@@ -61,7 +61,7 @@ class RemoteTransportTests(unittest.TestCase):
         response = Mock(status=200)
         response.getheader.return_value = "text/event-stream"
         event = b'data: {"model":"fixture","choices":[]}\n\ndata: [DONE]\n\n'
-        response.read.side_effect = [event, b""]
+        response.read1.side_effect = [event[:10], event[10:], b""]
         connection = Mock()
         connection.getresponse.return_value.__enter__ = Mock(return_value=response)
         connection.getresponse.return_value.__exit__ = Mock(return_value=False)

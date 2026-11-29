@@ -244,6 +244,8 @@ def main(argv=None):
                      help="Authorize sending the instruction and selected file to the exact provider and possible charges")
     run.add_argument("--model", required=True)
     run.add_argument("--seconds", type=int, default=90)
+    run.add_argument("--upstream-timeout", type=int, default=30, metavar="SECONDS",
+                     help="Maximum provider inactivity, bounded by the overall task deadline")
     run.add_argument("--max-requests", type=int, default=8, choices=range(1, 9))
     run.add_argument("--max-input-bytes", type=int, default=131072)
     run.add_argument("--max-output-tokens", type=int, default=4096)

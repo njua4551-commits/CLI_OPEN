@@ -143,6 +143,9 @@ def run_owned(options, sandbox, stack):
         raise EnvironmentUnavailable("Run CLI_OPEN as an unprivileged user.")
     if not 1 <= options.seconds <= 300 or not 0 <= options.admission_wait <= 60:
         raise ValueError("invalid task deadline or admission wait")
+    upstream_timeout = getattr(options, "upstream_timeout", 30)
+    if not 1 <= upstream_timeout <= 300:
+        raise ValueError("invalid provider inactivity timeout")
     instruction = getattr(options, "user_instruction", None)
     if instruction is not None and (options.recover or options.synthetic_mcp or options.resource_limits != "enforce"):
         raise ValueError("user instruction requires fresh enforced read profile")
@@ -304,6 +307,7 @@ def run_owned(options, sandbox, stack):
          "--task-state", str(ledger), "--task-owner", session, workspace,
          *([] if options.recover else ["--create-task"]), "--task-budget", *map(str, limits), "--task-seconds", str(options.seconds)],
         env={**profile, **remote_env, "CLI_OPEN_GATEWAY_TASK_TOKEN": bearer,
+             "CLI_OPEN_GATEWAY_TIMEOUT_SECONDS": str(min(upstream_timeout, options.seconds)),
              "CLI_OPEN_GATEWAY_TASK_BINDING": json.dumps(binding, ensure_ascii=True)}, stdout=subprocess.PIPE,
     ))
     startup_deadline = min(begun + options.seconds, time.monotonic() + 10)
