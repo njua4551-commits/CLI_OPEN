@@ -285,6 +285,37 @@ class ResourceLimitsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "rejected")
 
+    def test_bounded_wait_admits_after_slot_release(self):
+        code = (
+            "import json, runpy, tempfile, threading\n"
+            f"limits = runpy.run_path({str(SUPERVISOR / 'resource_limits.py')!r})\n"
+            "with tempfile.TemporaryDirectory() as directory:\n"
+            "    base = limits['slot_directory'](directory)\n"
+            "    held = limits['acquire'](base, 1)\n"
+            "    timer = threading.Timer(0.2, held[1].close)\n"
+            "    timer.start()\n"
+            "    governor = limits['admit'](10, env={'CLI_OPEN_TASK_CONCURRENCY': '1'}, concurrency_base=base, wait_seconds=2)\n"
+            "    timer.join()\n"
+            "    try: print(json.dumps(governor.admission))\n"
+            "    finally: governor.close()\n"
+        )
+        result = run_python(code)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreaterEqual(json.loads(result.stdout)["wait_seconds"], 0.1)
+
+    def test_bounded_wait_expires_without_releasing_occupied_slot(self):
+        limits = module("resource_limits.py")
+        with tempfile.TemporaryDirectory() as directory:
+            base = limits["slot_directory"](directory)
+            held = limits["acquire"](base, 1)
+            try:
+                with self.assertRaises(limits["AdmissionBusy"]):
+                    limits["admit"](5, env={"CLI_OPEN_TASK_CONCURRENCY": "1"},
+                                    concurrency_base=base, wait_seconds=0.15)
+                self.assertIsNone(limits["acquire"](base, 1))
+            finally:
+                held[1].close()
+
     def test_governor_sources_change_the_recovery_policy_digest(self):
         owner = module("task_owner.py")
         digest = owner["recovery_policy"](False)

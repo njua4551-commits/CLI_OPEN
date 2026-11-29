@@ -1,5 +1,11 @@
 # Project state
 
+## Candidate · CachyOS first-release priorities
+
+The qualified baseline is `20131f691e8d9b44aa1e752a603e48ab9ca598f1`. The release target is now CachyOS Linux x86_64; other platform qualification remains deferred, not removed. This candidate adds bounded pre-dispatch admission waiting and an explicit fresh, read-only HTTPS Chat Completions path inside the existing trusted gateway. Real inference, TLS integration, billing, and performance are not qualified by source inspection. No remote call is part of CI. Remote tasks require explicit operator approval, enforced resources and an API credential; remote recovery and MCP remain blocked. The gateway retains reservations on uncertainty, checks the destination and model, and reports actual token usage only if supplied. A read result alone is insufficient: the smoke fixture requires the final model answer to reproduce a random synthetic marker. The existing local zero-cost response check remains in place; paid provider compatibility is not established. The byte and output reservation budgets are not monetary ceilings. Verify provider price, quota, terms and disclosure before enabling a live run.
+
+The optional admission wait is bounded, re-evaluates PSI, and runs before task state creation or provider contact. It is not a durable queue or native subagent scheduler. Compare equal successful task counts with the existing fixed policy. F8.3, general real-model editing, installation and self-development remain separate acceptance items. Policy-source changes invalidate historical recovery digests.
+
 ## F8.1/F8.2 · Production admission correction
 
 Fetched `chatgpt/dev` at `a72b640c15cafe213d5f52d24187f598e7425a18`, a fast-forward from base `2a8fd3f214a6718a68f0c01a6ab8668cac366729`. The local branch already contained the fetched commit. Stash `943cc63e2394633be6f67d62a941d1029f18103b` is preserved. The implementation checkpoint `f3737277c8445343a7867a171f2105cdcedb9263` fixes the gateway ledger schema, which had rejected the resource-mode field and prevented fresh production tasks. The shared cap also counts occupied slots above a newly lowered limit.
