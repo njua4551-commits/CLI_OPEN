@@ -337,7 +337,7 @@ def relay_stream(response, model, sink, cancelled, *, require_done=False):
     if require_done and not is_stream:
         raise Rejected("expected SSE response")
     while True:
-        chunk = response.read(4096)
+        chunk = response.read1(4096) if is_stream else response.read(4096)
         if not chunk:
             break
         total += len(chunk)
@@ -345,8 +345,10 @@ def relay_stream(response, model, sink, cancelled, *, require_done=False):
             raise Rejected("response too large")
         if is_stream:
             buffer += chunk
+            ready = []
             while b"\n" in buffer:
                 line, buffer = buffer.split(b"\n", 1)
+                ready.append(line + b"\n")
                 line = line.rstrip(b"\r")
                 if not line:
                     continue
@@ -367,7 +369,10 @@ def relay_stream(response, model, sink, cancelled, *, require_done=False):
                 if parsed.get("usage") is not None:
                     usage = reported_usage(parsed["usage"])
                 seen_event = True
-        sink(chunk)
+            if ready:
+                sink(b"".join(ready))
+        else:
+            sink(chunk)
     if cancelled.is_set():
         return "cancelled", UNKNOWN_USAGE
     if is_stream and buffer.strip():

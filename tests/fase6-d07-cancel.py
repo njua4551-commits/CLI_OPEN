@@ -21,6 +21,8 @@ def main():
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
+            event = json.dumps({"model": FIXTURE["MODEL"], "choices": []})
+            self.wfile.write(f"data: {event}\n\n".encode())
             self.wfile.flush()
             streaming.set()
             self.connection.settimeout(8)
@@ -43,7 +45,12 @@ def main():
                 client.request("POST", "/v1/chat/completions",
                                json.dumps({**FIXTURE["REQUEST"], "stream": True}))
                 assert streaming.wait(3), "synthetic upstream did not start"
-                client.sock.shutdown(socket.SHUT_RDWR)
+                downstream = client.sock
+                with client.getresponse() as response:
+                    assert response.status == 200
+                    assert response.readline().startswith(b"data: "), "first SSE event was buffered"
+                    assert response.readline() == b"\n"
+                    downstream.shutdown(socket.SHUT_RDWR)
             if disconnected.wait(1):
                 print("PASS D07: downstream cancellation closed the stalled upstream within 1 s")
                 return 0

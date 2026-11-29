@@ -5,6 +5,7 @@ import runpy
 import secrets
 import sqlite3
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +43,10 @@ def main():
                     operations = db.execute("SELECT status FROM operation ORDER BY id").fetchall()
                     assert len(operations) >= 2 and all(status == "complete" for status, in operations)
                     print(f"PASS supervised real-model read and final answer ({len(operations)} requests)")
+            except (AssertionError, subprocess.SubprocessError):
+                log.seek(max(0, log.seek(0, 2) - 4096))
+                print(log.read().decode("utf-8", errors="replace"), file=sys.stderr)
+                raise
             finally:
                 server.terminate()
                 try:
