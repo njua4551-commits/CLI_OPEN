@@ -306,3 +306,11 @@ Added `run-read-task` to the existing supervisor, combining the owned SQLite gat
 - Preserve cancelled gateway outcomes when socket shutdown interrupts an HTTP read or a downstream write detects a disconnect.
 - Wait for native agent and plugin activation and bind the synthetic MCP permission check to the same pinned native agent as dispatch.
 - Added sampled process-role CPU and startup timestamps to the F8.0 harness.
+
+### F8.0 · Matched workload automation
+
+- Added `tests/f8_comparison.py` to validate per-profile evidence, alternate profile order, and report paired deltas with raw runs for read, cancellation, restart and reviewed-edit workloads.
+- Taught `tests/f8-measure.py` to run a matched pair in one invocation, record the Git head, dirty state, host, pinned artifact hashes and limitations, and require a non-root unprivileged user.
+- Recorded tool-schema bytes and estimates separately in the read profile fixture.
+- Recovered the native restart workload through managed `serve --service` on a free port and accepted the replayed read only for the recovery profile.
+- Added nine focused unit tests for the comparison helpers, including non-finite values, incomplete pairs, zero baselines and edit size mismatches.

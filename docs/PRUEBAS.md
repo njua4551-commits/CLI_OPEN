@@ -576,3 +576,23 @@ A standalone review fixture took 24.748 s with 30.32 s sampled CPU time and abou
 Two additional supervised reads at implementation `72bbb5397260beda52fa609f91dbaa543f4c8f9a` sampled CPU by process role. The supervisor used 0.51 s in both trials, the gateway 0.15 s in both, and the embedded SDK 5.49 and 5.34 s. The sampling clock first observed the SDK at 0.991 and 1.015 s from launching the benchmark wrapper. The provider first observed a request at 4.644 and 4.689 s from launching the supervisor. The role boundary uses sampled process IDs and command identities, and can miss short-lived children. These observations identify the SDK launch path as the next startup profiling target.
 
 The follow-up production run observed 6.580 s for read recovery and 7.874 s for MCP recovery. Native agent activation is part of the permission check. The gateway preserves the cancelled outcome if a proven disconnect makes an in-flight upstream HTTP read fail. A deterministic test injects that exception and verifies that the same exception propagates when no disconnect is observed.
+
+#### F8.0 · Automated matched workloads
+
+At local `ce93544c9e69cc013fb8ea08b6505ce218b19ef2`, `tests/f8-measure.py` selects `matched-read`, `matched-cancel`, `matched-restart` and `matched-edit`. One invocation runs both profiles of a pair in separate temporary HOMEs, validates each result through `tests/f8_comparison.py` before accepting it, and reports paired deltas instead of a causal claim. One trial of each pair ran sequentially on CachyOS x86_64, kernel `7.3.3-1-cachyos`, Python 3.14.9, with the pinned Bun 1.4.4 and locally built OpenCode `2a04919c134da80f95ffb8b2e3661d1c9aa6ca6c31c775a7efad6b497e6b6d24`. An untracked, unreferenced scratch module was present during the read, cancel and edit trials; every other file matched HEAD.
+
+| Workload | Metric | Native | Supervisor | Paired delta |
+|---|---|---:|---:|---:|
+| `matched-read` | Completion | 1.892 s | 5.619 s | +3.727 s |
+| | Time to first request | 1.637 s | 5.258 s | +3.621 s |
+| | Provider requests / tool calls | 2 / 1 | 2 / 1 | 0 / 0 |
+| | Request JSON bytes / tool schema bytes | 6,521 / 2,870 | 6,693 / 2,870 | +172 / 0 |
+| `matched-cancel` | Completion before cancellation | 2.115 s | 5.855 s | +3.740 s |
+| | Owner exit / upstream disconnect | 0.164 / 0.022 s | 0.164 / 0.068 s | 0 / +0.046 s |
+| `matched-restart` | Completion of both tasks | 3.633 s | 13.248 s | +9.615 s |
+| | Recovery after the interrupted turn | 1.849 s | 6.857 s | +5.008 s |
+| | Provider requests / tool results | 4 / 2 | 4 / 2 | 0 / 0 |
+| `matched-edit` | Completion | 2.381 s | 2.062 s | -0.319 s |
+| | Validated output bytes | 18 | 18 | 0 |
+
+The restart pair accepts a replayed tool result because the resumed turn resends the interrupted read; fresh, cancelled and edited workloads still require exactly one observed tool result. The edit pair requires the validation evidence and equal output sizes before reporting. Each pair has a single trial, so the deltas describe these runs only. Controlled warm and cold trials, repeated runs, and attribution of startup and recovery time remain part of the F8.0 gate. Portable passed with 32 unit tests and one environment-dependent skip.

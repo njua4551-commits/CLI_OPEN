@@ -1,6 +1,14 @@
 # Project state
 
-## Current checkpoint · D07.14 production recovery
+## Current checkpoint · F8.0 matched workloads
+
+Work continued from the local D07.14 checkpoint on `fase-1`, two commits ahead of `origin/main` at `4d922eda5d4e3d6a25de8e38b3bb87ccbb146455`. Preserved stash `943cc63e` is unchanged. Implementation is at `ce93544c9e69cc013fb8ea08b6505ce218b19ef2`.
+
+`tests/f8-measure.py` now runs a matched pair in one invocation for fresh read, cancellation, restart and reviewed edit. `tests/f8_comparison.py` validates evidence and reports paired deltas instead of causal overhead. One sequential trial of each pair passed on CachyOS x86_64 with the pinned Bun and locally built OpenCode. The restart pair recovered the native workload through managed service mode and accepts a replayed read only for recovery. These remain single-trial observations; repeated, warm and cold trials and startup attribution still gate F8.1–F8.3. Portable passed with 32 unit tests and one skip. [Measurements](docs/PRUEBAS.md#f80--automated-matched-workloads)
+
+An untracked `implementacion/supervisor/task_limits.py` scratch module was present in the working tree. It is unreferenced and was left out of the checkpoint.
+
+## D07.14 · Production recovery
 
 Work started at `8aba46f3fdf312eff44a3e86ffae0c76a4bb94f6` on `fase-1`, matching `origin/main`. Preserved stash `943cc63e`. GitHub Actions passed all three profiles at the starting SHA. This checkpoint is local.
 
