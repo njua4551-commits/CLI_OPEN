@@ -270,3 +270,10 @@ test("incremental SSE still rejects events after completion and malformed final 
     assert.equal(gate.state.completed, false)
   }
 })
+
+test("closed admission cannot dispatch after a zero-dispatch diagnostic", async () => {
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () => assert.fail("late dispatch"))
+  gate.close()
+  await assert.rejects(gate.fetch(request()))
+  assert.equal(gate.state.requests, 0)
+})

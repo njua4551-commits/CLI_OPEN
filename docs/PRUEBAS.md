@@ -821,3 +821,8 @@ Base `8e87e0a`. The independent audit reported 14 focused tests, 98 discovery pa
 ### Incremental text stream validation
 
 The text bridge now applies the same SSE validator incrementally while consuming bounded response bytes. A malformed event or oversized answer cancels the reader before waiting for completion; a complete validated stream is still required before SDK replay. This is local cancellation, not a guarantee of provider-side token or billing interruption. Split UTF-8/CRLF, early cancellation and late/malformed events have synthetic regressions. No native tools or new provider authority are introduced. Execution of these new tests is pending.
+
+
+### Audit regression completion candidate
+
+Freeze native fetch admission before reporting dispatch counts; an asynchronous validation cannot start a later dispatch after a zero-dispatch report. Add subprocess CLI status/lock and stdin rejection fixtures, conservative chat-only outbound screening, and scoped cleanup of abandoned private staging files. Status intentionally remains locked during a turn. An empty failed initialization requires a new state directory or manual removal of the confirmed empty one. These tests are pending; the baseline `8e87e0a` CI passed all three jobs (run 46318111001). Do not infer billing behavior from local cancellation or treat heuristic screening as complete protection.

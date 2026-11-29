@@ -102,6 +102,9 @@ try {
   }).pipe(Effect.timeout(settings.seconds * 1000))))
   console.log(JSON.stringify(report))
 } catch {
+  // Freeze admission before observing the dispatch count. A still-running
+  // validation task cannot start a request after a zero-dispatch report.
+  gate?.close()
   // Never dump SDK exceptions, response bodies or credential-bearing headers.
   if (phase === "native-generation" && gate) {
     const { status, networkFailure, phase: transport } = gate.state

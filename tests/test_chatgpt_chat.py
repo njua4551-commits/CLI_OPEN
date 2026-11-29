@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import runpy
 import stat
+import subprocess
+import sys
 from unittest.mock import patch
 import tempfile
 from types import SimpleNamespace
@@ -158,7 +160,7 @@ class ChatTests(unittest.TestCase):
 
     def test_existing_state_cannot_be_reinitialized(self):
         self.module["chat"](self.opts(), self.infer)
-        with self.assertRaises(FileExistsError):
+        with self.assertRaisesRegex(ValueError, "already exists"):
             self.module["chat"](self.opts(max_requests=12), self.infer)
         self.assertEqual(len(self.calls), 1)
 
@@ -267,3 +269,51 @@ class ChatTests(unittest.TestCase):
         self.assertLessEqual(len(self.module["encode"]([pair]).encode("utf-8")), 8192)
         _, included = self.module["prompt_for"]("next", [pair])
         self.assertEqual(included, 1)
+
+    def test_cli_status_and_real_process_lock_without_inference(self):
+        self.module["chat"](self.opts(), self.infer)
+        options = self.resume()
+        command = [sys.executable, "-I", "-B", str(ROOT / "implementacion/supervisor"),
+                   "chatgpt-chat-status", "--profile", str(options.profile),
+                   "--state", str(options.state), "--model", options.model]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["reserved_requests"], 1)
+        with self.module["locked_state"](options):
+            result = subprocess.run(command, capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("active owner", result.stderr)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_cli_stdin_limits_before_creating_state(self):
+        options = self.opts()
+        result = subprocess.run([sys.executable, "-I", "-B", str(ROOT / "implementacion/supervisor"),
+                                 "chatgpt-chat", "--profile", str(options.profile), "--state", str(options.state),
+                                 "--model", options.model, "--new-session", "--max-requests", "2",
+                                 "--prompt-stdin", "--approve-chatgpt", "--accept-plan-output"],
+                                input="x" * 4097, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no request sent", result.stderr)
+        self.assertFalse(options.state.exists())
+
+    def test_orphan_cleanup_only_removes_owned_private_staging_file(self):
+        self.module["chat"](self.opts(), self.infer)
+        directory = self.opts().state
+        orphan = directory / (".conversation-" + "a" * 32)
+        orphan.write_text("old synthetic state")
+        orphan.chmod(0o600)
+        target = self.root / "keep.txt"
+        target.write_text("keep")
+        link = directory / (".conversation-" + "b" * 32)
+        link.symlink_to(target)
+        self.module["chat"](self.resume(), self.infer)
+        self.assertFalse(orphan.exists())
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(target.read_text(), "keep")
+
+    def test_additional_outbound_heuristics(self):
+        for value in ("password=synthetic-secret-value", "https://fixture:synthetic@example.invalid",
+                      "eyJ" + "a" * 9 + "." + "b" * 9 + "." + "c" * 9):
+            with self.assertRaises(ValueError):
+                self.module["ask"](self.opts(prompt=value), self.infer)
+        self.assertEqual(self.calls, [])

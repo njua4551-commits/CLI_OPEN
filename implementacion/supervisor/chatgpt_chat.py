@@ -27,6 +27,18 @@ MAX_STATE = 131072
 MAX_PAIRS = 4
 MAX_REQUESTS = 12
 FILENAME = "conversation.json"
+# Additional narrow screening for outbound chat text only. Approval and
+# explicit file selection remain required; this is not a secret detector.
+CHAT_SECRET_PATTERNS = (
+    re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
+    re.compile(r"\bAIza[A-Za-z0-9_-]{35}\b"),
+    re.compile(r"\bhttps?://[^/\s:@]+:[^/\s@]+@", re.IGNORECASE),
+    re.compile(r"""(?i)\b(?:password|passwd|api[_-]?key|access[_-]?token)\s*[:=]\s*["']?[^\s"']{8,}"""),
+)
+
+
+def looks_sensitive(value):
+    return POLICY["looks_secret"](value) or any(pattern.search(value) for pattern in CHAT_SECRET_PATTERNS)
 
 
 class ChatDiagnostic(ValueError):
@@ -43,7 +55,7 @@ def encode(value):
 
 def checked_text(value, limit, *, screen=True):
     if (not isinstance(value, str) or not value.strip() or "\0" in value
-            or len(value.encode("utf-8")) > limit or (screen and POLICY["looks_secret"](value))):
+            or len(value.encode("utf-8")) > limit or (screen and looks_sensitive(value))):
         raise ChatDiagnostic("Invalid, oversized or potentially sensitive chat text.")
     return value
 
@@ -88,7 +100,7 @@ def prompt_for(question, history=(), files=None):
         prompt = prompt[:prompt.index("\n") + 1] + encode(data)
     if history and not retained:
         raise ChatDiagnostic("Previous context does not fit the disclosure budget; no request sent. Start a new conversation.")
-    if len(encode(prompt).encode("utf-8")) > 24576 or POLICY["looks_secret"](prompt):
+    if len(encode(prompt).encode("utf-8")) > 24576 or looks_sensitive(prompt):
         raise ChatDiagnostic("Chat context exceeds disclosure budget or contains potential credentials; no request sent.")
     return prompt, len(retained)
 
@@ -132,7 +144,7 @@ def ask(options, infer=None):
             raise ValueError("selected source exceeds chat byte budget")
         files = {name: data.decode("utf-8") for name, data in selected.items()}
         for value in files.values():
-            if POLICY["looks_secret"](value):
+            if looks_sensitive(value):
                 raise ValueError("potential credential in selected source")
     prompt, _ = prompt_for(question, files=files)
     return {**infer_text(options, prompt, infer), "mode": "text-ask",
@@ -184,7 +196,10 @@ def locked_state(options):
     if options.new_session:
         if type(options.max_requests) is not int or not 1 <= options.max_requests <= MAX_REQUESTS:
             raise ValueError("new conversation requires a bounded lifetime request budget")
-        directory.mkdir(mode=0o700)
+        try:
+            directory.mkdir(mode=0o700)
+        except FileExistsError:
+            raise ChatDiagnostic("Conversation directory already exists; resume it or choose a new directory. No request sent.") from None
     elif options.max_requests is not None:
         raise ValueError("conversation request budget cannot be changed")
     fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -220,6 +235,21 @@ def load_state(fd):
             result[key] = value
         return result
     return json.loads(raw, object_pairs_hook=unique)
+
+
+def clean_orphaned_temporaries(fd):
+    """Remove only this module's private abandoned staging files under its lock."""
+    changed = False
+    for name in os.listdir(fd):
+        if not re.fullmatch(r"\.conversation-[0-9a-f]{32}", name):
+            continue
+        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if (stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                and stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1):
+            os.unlink(name, dir_fd=fd)
+            changed = True
+    if changed:
+        os.fsync(fd)
 
 
 def save_state(fd, data):
@@ -269,6 +299,7 @@ def resolve_pending(options):
             raise ChatDiagnostic("No uncertain reservation to acknowledge.")
         data["pending"] = False
         data["pending_since"] = None
+        clean_orphaned_temporaries(fd)
         save_state(fd, data)
         return {"reserved_requests": data["reserved"], "request_limit": data["limit"],
                 "pending": False, "inference_requests": 0,
@@ -276,7 +307,7 @@ def resolve_pending(options):
 
 
 def history_pair(question, answer):
-    withheld = POLICY["looks_secret"](answer)
+    withheld = looks_sensitive(answer)
     if withheld:
         answer = "[withheld from history]"
     pair = {"user": question, "assistant": answer}
@@ -317,12 +348,13 @@ def chat(options, infer=None):
         else:
             data = validate_state(load_state(fd), options)
         if data["pending"]:
-            raise ChatDiagnostic("Previous request outcome is uncertain. No retry or continuation in this conversation.")
+            raise ChatDiagnostic("Previous request outcome is uncertain. Inspect status and explicitly acknowledge it as consumed before continuing.")
         if data["reserved"] >= data["limit"]:
             raise ChatDiagnostic("Conversation request budget exhausted.")
         if data["history"] and not options.approve_history:
             raise ChatDiagnostic("Explicit approval to resend conversation history required.")
         prompt, included = prompt_for(question, data["history"])
+        clean_orphaned_temporaries(fd)
         # Persist before dispatch. Release only on an explicit zero-dispatch
         # report from the trusted native owner; unknown failures stay pending.
         data["reserved"] += 1

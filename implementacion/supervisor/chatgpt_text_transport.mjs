@@ -116,8 +116,9 @@ export function validateStream(raw, model) {
 export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
   const state = { requests: 0, completed: false, usage: null, status: null, answer: null,
     phase: "not-called", networkFailure: false, streamCheck: null, contentType: null }
+  let closed = false
   const fetch = async (input, init) => {
-    if (state.requests !== 0) fail()
+    if (closed || state.requests !== 0) fail()
     const request = new Request(input, init)
     // Reject all non-provider URLs, including local discovery probes, without
     // changing the diagnostic state or sending any network request.
@@ -154,7 +155,7 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
     const remaining = deadlineMs - Date.now()
     if (remaining <= 0 || request.signal.aborted) fail()
     // Reserve synchronously before any asynchronous network operation.
-    if (state.requests !== 0) fail()
+    if (closed || state.requests !== 0) fail()
     state.requests++
     state.phase = "provider-dispatch"
     const headers = new Headers(request.headers)
@@ -240,5 +241,5 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
     // Only a verified terminal stream is returned to native generation.
     return new Response(data, { status: 200, headers: { "content-type": "text/event-stream" } })
   }
-  return { state, fetch }
+  return { state, fetch, close() { closed = true } }
 }

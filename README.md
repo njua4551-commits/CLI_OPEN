@@ -164,3 +164,5 @@ Open the official local OAuth URL in Brave on the same CachyOS machine and confi
 The self-development mission (native `find-skills` integration) is deliberately not implemented here. Native Code Mode, general MCP/skills invocation, persistent native chat and supervised OAuth tool sessions retain their separate qualification gates.
 
 The text stream is checked incrementally against the existing response and answer byte caps; local cancellation does not guarantee that provider generation or billing stops.
+
+Chat-only credential heuristics also screen common credential-shaped text; they are incomplete and cannot replace explicit disclosure approval. Private abandoned staging files are cleaned on an authorized state mutation; read-only status does not modify them.
