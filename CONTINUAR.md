@@ -2,7 +2,7 @@
 
 ## Resume point
 
-The D07.3 authorization and reviewed publication checkpoint is `018e34fd7330889108ce7067e6a1d1f8d7a37354` on `fase-1`. The earlier real-client HTTP test checkpoint was `5335b70c2bece3a3d8c0256358e1d16e19c88350` (`5335b70`), following `242c3b1`. The historical public reference was `dfcdd822b358b96f19be2d64c0ad1b61d1404f6a`. Check HEAD and the tracking ref before editing.
+The F8.0 automation checkpoint is the current `fase-1` head, implemented at `ce93544c9e69cc013fb8ea08b6505ce218b19ef2`. Evidence used one sequential trial each of `matched-read`, `matched-cancel`, `matched-restart` and `matched-edit`. Repeat with `--runs 3` and add warm and cold trials before F8.1. The D07.3 authorization and reviewed publication checkpoint is `018e34fd7330889108ce7067e6a1d1f8d7a37354` on `fase-1`. The earlier real-client HTTP test checkpoint was `5335b70c2bece3a3d8c0256358e1d16e19c88350` (`5335b70`), following `242c3b1`. The historical public reference was `dfcdd822b358b96f19be2d64c0ad1b61d1404f6a`. Check HEAD and the tracking ref before editing.
 
 Stabilize the gateway, streaming, concurrency, APIs, sandbox, real editing, CI, and reproducible tests before advancing the roadmap. Qualify the real local model and require explicit budgets and authorization for remote integration. Computer Use remains deferred. [Agent instructions](AGENTS.md)
 
@@ -225,7 +225,7 @@ Run `python3 -I -B tests/fase5-supervisor-stop.py` for production review teardow
 
 ### Bounded F8 measurement preparation
 
-Run `python3 -I -B tests/f8-measure.py context` for the independent memory envelope measurement. Use `search`, `review --runs 1`, or `recovery --runs 1` for pinned Linux fixtures with Bubblewrap available. The JSON separates sampled tree CPU and RSS from launcher accounting. The F8 production gate still requires isolated task ownership and native read I/O. Keep these runs sequential. [Measurement evidence](docs/PRUEBAS.md#f8--bounded-preliminary-measurements)
+Run `python3 -I -B tests/f8-measure.py context` for the independent memory envelope measurement. Use `search`, `review --runs 1`, or `recovery --runs 1` for pinned Linux fixtures with Bubblewrap available. The JSON separates sampled tree CPU and RSS from launcher accounting. The F8 production gate still requires isolated task ownership and native read I/O. Keep these runs sequential. Pair the profiles in one invocation with `python3 -I -B tests/f8-measure.py matched-read|matched-cancel|matched-restart|matched-edit --runs 1`; each invocation records both profiles, the Git head, dirty state and pinned artifact hashes. [Matched evidence](docs/PRUEBAS.md#f80--automated-matched-workloads)
 
 ### D07.8 continuation
 
@@ -265,4 +265,4 @@ Run `python3 -I -B tests/d0714-task.py` as an ordinary user with working host lo
 
 ### F8.0 · Continue matched performance experiments
 
-The native-versus-supervised comparison covers one deterministic read and cancellation after that read. Use `native-named-read` to match the supervisor's local title. Extend the paired comparison to reviewed editing, validation and recovery, with fresh state and sequential repeated runs. The F7.2 fixture reports tool-output size and total provider request size. [Measurements](docs/PRUEBAS.md#f80--initial-one-read-comparison-and-f72-request-cost)
+The native-versus-supervised comparison covers one deterministic read, cancellation after that read, restart recovery and reviewed edit with JSON validation. The `matched-*` workloads run each pair in one invocation with alternating order and validated evidence. Each pair currently has one trial. Next: repeat with `--runs 3` and add controlled warm and cold trials, then attribute startup and recovery time before F8.1. The F7.2 fixture reports tool-output size and total provider request size. [Measurements](docs/PRUEBAS.md#f80--automated-matched-workloads)
