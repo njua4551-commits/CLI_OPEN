@@ -60,6 +60,17 @@ const upstream = Bun.serve({
       if (payload.includes(forbidden) || (readProbe.phase !== "retry" && payload.includes(secret))) readLeaks++
     }
     const id = "resp_" + requests
+    if (body.instructions === "native layout fixture") {
+      const update = body.input.find((item: { type: string }) => item.type === "additional_tools")
+      const declarations = body.tools ?? update?.tools
+      assert.equal(declarations.length, 1)
+      assert.equal(declarations[0].type, "namespace")
+      assert.equal(declarations[0].name, "project")
+      assert.equal(declarations[0].tools[0].name, "read")
+      assert.equal(body.store, false)
+      assert.equal(body.max_output_tokens, 64)
+      return response(model, id, [], [])
+    }
     if (body.instructions === "partial") {
       return new Response(events([{ type: "response.created", response: { id, model } }]),
         { headers: { "content-type": "text/event-stream" } })
@@ -215,6 +226,25 @@ try {
   assert.equal((await post(payload, token, "/chat/completions")).status, 502)
   assert.equal((await post({ ...payload, previous_response_id: "unapproved" })).status, 502)
   assert.equal(requests, 0)
+  if (!readResults) {
+    const namespace = { type: "namespace", name: "project", description: "Fixture",
+      tools: [{ type: "function", name: "read", parameters: { type: "object" } }] }
+    const layout = { ...payload, instructions: "native layout fixture", max_output_tokens: 64 }
+    const before = requests
+    for (const request of [
+      { ...layout, tools: [namespace] },
+      { ...layout, input: [{ type: "additional_tools", role: "developer", tools: [namespace] }, ...payload.input] },
+    ]) {
+      const result = await post(request)
+      assert.equal(result.status, 200)
+      assert.match(await result.text(), /response.completed/)
+    }
+    assert.equal(requests, before + 2)
+    const invalid = await post({ ...layout, tools: [{ ...namespace, tools: [{ type: "web_search" }] }] })
+    assert.equal(invalid.status, 502)
+    await invalid.body?.cancel()
+    assert.equal(requests, before + 2)
+  }
   await mkdir(work)
   await writeFile(join(work, "allowed.txt"), secret + "\n")
   await writeFile(join(work, "denied.txt"), forbidden + "\n")

@@ -100,6 +100,43 @@ class ResponsesTest(unittest.TestCase):
                     RESPONSES["relay"](Stream(data), "fixture", output.append, threading.Event(), 8192, None)
                 self.assertEqual(output, [created])
 
+    def test_native_namespace_and_in_place_function_layouts(self):
+        tool = {"type": "function", "name": "read", "parameters": {"type": "object"}}
+        namespace = {"type": "namespace", "name": "project", "description": "Selected files",
+                     "tools": [tool]}
+        question = {"type": "message", "role": "user", "content": "Read fixture"}
+        update = {"type": "additional_tools", "role": "developer", "tools": [namespace]}
+        choice = {"type": "function", "name": "read", "namespace": "project"}
+        base = {"model": "fixture", "stream": True, "store": False, "tool_choice": choice}
+        for fields in ({"tools": [namespace], "input": [question]},
+                       {"input": [update, question, update]}):
+            with self.subTest(fields=fields):
+                body = {**base, **fields}
+                admitted = RESPONSES["parse"](json.dumps(body).encode(), "fixture", 64)
+                self.assertEqual(admitted, {**body, "max_output_tokens": 64})
+
+    def test_native_layout_rejects_unsupported_capabilities_and_expansion(self):
+        leaf = {"type": "function", "name": "read"}
+        ns = {"type": "namespace", "name": "project", "description": "Fixture", "tools": [leaf]}
+        message = {"type": "message", "role": "user", "content": "fixture"}
+        update = {"type": "additional_tools", "role": "developer", "tools": [ns]}
+        base = {"model": "fixture", "stream": True, "input": [message]}
+        for fields in (
+            {"tools": [{**ns, "tools": [{"type": "web_search"}]}]},
+            {"tools": [{**ns, "tools": [{"type": "custom", "name": "run"}]}]},
+            {"tools": [{**ns, "tools": [ns]}]},
+            {"tools": [{**ns, "tools": [leaf, leaf]}]},
+            {"tools": [ns, ns]},
+            {"tools": [{**ns, "name": ""}]},
+            {"input": [{**update, "role": "user"}, message]},
+            {"input": [{**update, "tools": []}, message]},
+            {"input": [update] * 65 + [message]},
+            {"tools": [ns], "tool_choice": {"type": "function", "name": "missing", "namespace": "project"}},
+        ):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                RESPONSES["parse"](json.dumps({**base, **fields}).encode(), "fixture", 64)
+
+
     def test_rejects_nonfinite_nested_in_responses_request(self):
         base = b'{"model":"fixture","stream":true,"input":[{"type":"message","role":"user","content":"x"}],'
         for token in (b"NaN", b"Infinity", b"1e999"):

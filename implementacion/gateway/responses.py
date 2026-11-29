@@ -1,6 +1,7 @@
 """Streaming, stateless Responses subset for the authenticated loopback profile."""
 from pathlib import Path
 import runpy
+import re
 
 load_json = runpy.run_path(str(Path(__file__).with_name("strict_json.py")))["load"]
 
@@ -8,7 +9,7 @@ FIELDS = {
     "model", "input", "instructions", "tools", "tool_choice", "store", "stream",
     "max_output_tokens", "parallel_tool_calls", "temperature", "top_p", "text", "reasoning", "prompt_cache_key", "include",
 }
-ITEM_TYPES = {"message", "function_call", "function_call_output", "reasoning"}
+ITEM_TYPES = {"message", "function_call", "function_call_output", "reasoning", "additional_tools"}
 SUMMARY_EVENTS = {
     "response.reasoning_summary_part.added": "part",
     "response.reasoning_summary_part.done": "part",
@@ -28,6 +29,7 @@ ITEM_FIELDS = {
     "function_call": {"type", "id", "call_id", "name", "arguments", "namespace"},
     "function_call_output": {"type", "call_id", "output"},
     "reasoning": {"type", "id", "summary", "encrypted_content"},
+    "additional_tools": {"type", "role", "tools"},
 }
 
 
@@ -36,6 +38,54 @@ def text_content(content):
         isinstance(part, dict) and part.get("type") in ("input_text", "output_text")
         and isinstance(part.get("text"), str) for part in content
     )
+
+
+MAX_TOOL_DECLARATIONS = 64
+TOOL_NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}")
+
+
+def tool_layout(tools):
+    """Validate the local function-only subset of native Responses layouts.
+
+    Return declaration identities, counting leaves rather than envelopes.
+    This is protocol admission, NOT execution authorization. The native
+    supervisor remains responsible for every tool permission and effect.
+    """
+    if not isinstance(tools, list) or len(tools) > MAX_TOOL_DECLARATIONS:
+        raise ValueError("invalid Responses tools")
+    identities = set()
+    count = 0
+
+    def function(tool, namespace=None):
+        nonlocal count
+        if (not isinstance(tool, dict) or tool.get("type") != "function"
+                or not isinstance(tool.get("name"), str)
+                or (namespace is not None and not TOOL_NAME.fullmatch(tool["name"]))):
+            raise ValueError("only function tools are supported")
+        identity = (namespace, tool["name"])
+        if identity in identities:
+            raise ValueError("duplicate Responses tool declaration")
+        identities.add(identity)
+        count += 1
+        if count > MAX_TOOL_DECLARATIONS:
+            raise ValueError("too many Responses tool declarations")
+
+    namespaces = set()
+    for tool in tools:
+        if isinstance(tool, dict) and tool.get("type") == "namespace":
+            name = tool.get("name")
+            children = tool.get("tools")
+            if (set(tool) != {"type", "name", "description", "tools"}
+                    or not isinstance(name, str) or not TOOL_NAME.fullmatch(name)
+                    or name in namespaces or not isinstance(tool.get("description"), str)
+                    or not isinstance(children, list) or not 1 <= len(children) <= MAX_TOOL_DECLARATIONS):
+                raise ValueError("invalid Responses tool namespace")
+            namespaces.add(name)
+            for child in children:
+                function(child, name)
+        else:
+            function(tool)
+    return identities, count
 
 
 def parse(raw, model, max_tokens):
@@ -54,8 +104,10 @@ def parse(raw, model, max_tokens):
         raise ValueError("invalid Responses options")
     choice = body.get("tool_choice", "auto")
     if choice not in ("auto", "none", "required") and (
-        not isinstance(choice, dict) or choice.keys() != {"type", "name"}
+        not isinstance(choice, dict) or set(choice) not in ({"type", "name"}, {"type", "name", "namespace"})
         or choice["type"] != "function" or not isinstance(choice["name"], str)
+        or ("namespace" in choice and (not isinstance(choice["namespace"], str)
+                                      or not TOOL_NAME.fullmatch(choice["namespace"])))
     ):
         raise ValueError("unsupported Responses tool choice")
     for field, keys in (("text", {"verbosity"}), ("reasoning", {"effort", "summary"})):
@@ -72,6 +124,7 @@ def parse(raw, model, max_tokens):
     tools = body.get("tools", [])
     if not isinstance(items, list) or not 1 <= len(items) <= 128 or not isinstance(tools, list) or len(tools) > 64:
         raise ValueError("invalid Responses input or tools")
+    declared, declarations = tool_layout(tools)
     for item in items:
         if not isinstance(item, dict) or not isinstance(item.get("type"), str) or item["type"] not in ITEM_TYPES:
             raise ValueError("unsupported Responses input item")
@@ -84,14 +137,23 @@ def parse(raw, model, max_tokens):
                 raise ValueError("invalid Responses message role")
             if not text_content(item.get("content")):
                 raise ValueError("only text message content is supported")
+        elif item["type"] == "additional_tools":
+            if item.get("role") != "developer" or not item.get("tools"):
+                raise ValueError("invalid Responses tool update")
+            new, count = tool_layout(item["tools"])
+            declarations += count
+            if declarations > MAX_TOOL_DECLARATIONS:
+                raise ValueError("too many Responses tool declarations")
+            # Native in-place additions may redefine an earlier declaration.
+            # Count every declaration against the same bounded request limit.
+            declared.update(new)
         elif item["type"] == "function_call_output" and not text_content(item.get("output")):
             raise ValueError("only text tool results are supported")
         elif item["type"] == "function_call" and not all(isinstance(item.get(key), str)
                                                          for key in ("name", "arguments")):
             raise ValueError("invalid function call")
-    if any(not isinstance(tool, dict) or tool.get("type") != "function"
-           or not isinstance(tool.get("name"), str) for tool in tools):
-        raise ValueError("only function tools are supported")
+    if isinstance(choice, dict) and "namespace" in choice and (choice["namespace"], choice["name"]) not in declared:
+        raise ValueError("unknown Responses named tool choice")
     body["store"] = False
     body["max_output_tokens"] = tokens
     return body
