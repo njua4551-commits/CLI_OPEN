@@ -1,10 +1,13 @@
 """Offline tests for the explicit remote inference candidate."""
 from contextlib import closing, nullcontext
 import http.client
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import runpy
+import shutil
 import socket
 import ssl
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -81,6 +84,75 @@ class RemoteTransportTests(unittest.TestCase):
                 self.assertNotIn(KEY.encode(), payload)
                 sink.assert_called_once_with(event)
                 connection.close.assert_called_once()
+
+    @unittest.skipUnless(shutil.which("openssl"), "OpenSSL CLI required for the local TLS fixture")
+    def test_https_stream_with_real_certificate_verification(self):
+        gateway = runpy.run_path(str(GATEWAY / "__main__.py"))
+        event = b'data: {"model":"fixture","choices":[]}\n\ndata: [DONE]\n\n'
+        requests = []
+
+        class Provider(BaseHTTPRequestHandler):
+            def do_POST(self):
+                requests.append((self.path, self.headers["Authorization"],
+                                 self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(event)
+
+            def log_message(self, *_):
+                pass
+
+        try:
+            server = HTTPServer(("127.0.0.1", 0), Provider)
+        except PermissionError:
+            self.skipTest("local loopback listener unavailable")
+        with server, tempfile.TemporaryDirectory() as directory:
+            cert = Path(directory) / "cert.pem"
+            key = Path(directory) / "key.pem"
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                            "-days", "1", "-subj", "/CN=api.example.com",
+                            "-addext", "subjectAltName=DNS:api.example.com",
+                            "-keyout", str(key), "-out", str(cert)],
+                           capture_output=True, check=True, timeout=10)
+            server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            server_context.load_cert_chain(cert, key)
+            server.socket = server_context.wrap_socket(server.socket, server_side=True)
+            trusted = ssl.create_default_context(cafile=str(cert))
+            dial = socket.create_connection
+
+            def loopback(address, *args, **kwargs):
+                self.assertIn(address, (("api.example.com", 443), ("other.example.com", 443)))
+                return dial(server.server_address, *args, **kwargs)
+
+            def stream(url, sink):
+                left, right = socket.socketpair()
+                with closing(left), closing(right):
+                    return gateway["complete_streaming"](
+                        443, "fixture", {"messages": [{"role": "user", "content": "synthetic"}]},
+                        sink, left, require_done=True,
+                        remote=lambda: self.transport["connection"](url, KEY, 5))
+
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                with patch.object(socket, "create_connection", side_effect=loopback):
+                    with self.assertRaises(ssl.SSLCertVerificationError):
+                        stream(URL, Mock())
+                    with patch.object(ssl, "create_default_context", return_value=trusted):
+                        with self.assertRaises(ssl.SSLCertVerificationError):
+                            stream(URL.replace("api.example.com", "other.example.com"), Mock())
+                        sink = Mock()
+                        self.assertEqual(stream(URL, sink), ("complete", (None, None)))
+                        sink.assert_called_once_with(event)
+            finally:
+                server.shutdown()
+                worker.join(timeout=5)
+        self.assertEqual(len(requests), 1)
+        route, authorization, body = requests[0]
+        self.assertEqual(route, "/v1/chat/completions")
+        self.assertEqual(authorization, "Bearer " + KEY)
+        self.assertNotIn(KEY.encode(), body)
 
     def test_reject_storage_or_unbounded_stream(self):
         gateway = runpy.run_path(str(GATEWAY / "__main__.py"))

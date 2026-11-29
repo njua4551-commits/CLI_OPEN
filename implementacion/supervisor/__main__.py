@@ -44,20 +44,27 @@ def check_runtime():
         except (OSError, ValueError):
             artifacts[relative] = {"verified": False, "sha256": None}
     sdk = project / ".fase1/opencode"
-    sdk_ready = False
-    if (sdk / "packages/sdk/node_modules/effect").is_dir():
+    if not (sdk / "packages/sdk/node_modules/effect").is_dir():
+        sdk_reason = "pinned SDK dependencies missing; run scripts/setup-cachyos.sh"
+    elif not (sdk / ".git").exists():
+        sdk_reason = "SDK Git metadata missing; restore it from the pinned revision"
+    else:
+        sdk_reason = "SDK revision, lockfile or tracked files could not be verified"
         try:
             env = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
                    "GIT_OPTIONAL_LOCKS": "0"}
             def git(*args):
                 return subprocess.check_output(["/usr/bin/git", "-C", str(sdk), *args],
                                                env=env, stderr=subprocess.DEVNULL, timeout=10).strip()
-            sdk_ready = (git("rev-parse", "HEAD") == pins["sdk_revision"].encode("ascii")
-                         and git("hash-object", "bun.lock") == pins["sdk_lock_git_hash"].encode("ascii")
-                         and not git("status", "--porcelain", "--untracked-files=no"))
+            if (git("rev-parse", "--show-toplevel") == os.fsencode(sdk.resolve())
+                    and git("rev-parse", "HEAD") == pins["sdk_revision"].encode("ascii")
+                    and git("hash-object", "bun.lock") == pins["sdk_lock_git_hash"].encode("ascii")
+                    and not git("status", "--porcelain", "--untracked-files=no")):
+                sdk_reason = None
         except (OSError, subprocess.SubprocessError):
             pass
-    result = {"artifacts": artifacts, "sdk_source_verified": sdk_ready,
+    sdk_ready = sdk_reason is None
+    result = {"artifacts": artifacts, "sdk_source_verified": sdk_ready, "sdk_reason": sdk_reason,
               "namespace_probe": {"passed": False, "reason": "unsupported host"},
               "user_namespaces": None, "apparmor_userns_restricted": None,
               "cgroup": None, "ready_for_integration_tests": False}
