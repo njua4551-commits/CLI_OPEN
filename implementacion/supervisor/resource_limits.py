@@ -11,13 +11,13 @@ from the limits that are actually enforced. The module never requires root and
 never changes host-wide settings or unrelated processes.
 """
 import fcntl
+from contextlib import ExitStack
 import math
 import os
 import stat
 import time
 from pathlib import Path
 import runpy
-import shutil
 import tempfile
 
 HERE = Path(__file__).resolve().parent
@@ -28,6 +28,10 @@ PRESSURE_ROOT = Path("/proc/pressure")
 CONCURRENCY_ENV = "CLI_OPEN_TASK_CONCURRENCY"
 MAX_CONCURRENCY = 4
 MODES = ("off", "advisory", "enforce")
+
+
+class ResourceAdmissionError(ValueError):
+    """A resource rejection whose message contains only controlled text."""
 
 
 def concurrency_limit(env=None, cpus=None):
@@ -87,10 +91,11 @@ def adaptive_limit(limit, host, observed, rss_budget):
             return 1
         if cpu >= 20 or memory >= 2:
             return 1
-        if host["cpus"] < 2 or rss_budget <= 0:
+        cpus = _core["_integer"](host["cpus"])
+        available = _core["_integer"](host["mem_available_bytes"])
+        if cpus < 2 or available <= 0 or rss_budget <= 0:
             return 1
-        return max(1, min(limit, host["cpus"] // 2,
-                          host["mem_available_bytes"] // (2 * rss_budget)))
+        return max(1, min(limit, cpus // 2, available // (2 * rss_budget)))
     except (KeyError, TypeError, ValueError, OverflowError, ZeroDivisionError):
         return 1
 
@@ -98,11 +103,11 @@ def adaptive_limit(limit, host, observed, rss_budget):
 def cgroup(root=CGROUP_ROOT):
     """Report whether a delegated cgroup v2 hierarchy can bound this task."""
     controllers = root / "cgroup.controllers"
-    subtree = root / "cgroup.subtree_control"
     try:
         available = set(controllers.read_text(encoding="ascii").split())
     except OSError:
         return {"available": False, "reason": "no cgroup v2 hierarchy", "controllers": []}
+    subtree = root / "cgroup.subtree_control"
     writable = os.access(root, os.W_OK) and os.access(subtree, os.W_OK)
     required = {"cpu", "memory", "pids"}
     if not writable:
@@ -110,6 +115,9 @@ def cgroup(root=CGROUP_ROOT):
                 "controllers": sorted(available)}
     if not required <= available:
         return {"available": False, "reason": "required controllers are missing",
+                "controllers": sorted(available)}
+    if not required <= set(subtree.read_text(encoding="ascii").split()):
+        return {"available": False, "reason": "required subtree controllers are disabled",
                 "controllers": sorted(available)}
     return {"available": True, "reason": None, "controllers": sorted(available)}
 
@@ -125,7 +133,7 @@ def attach(values, root=CGROUP_ROOT, pid=None):
         (path / "cpu.max").write_text("max 100000", encoding="ascii")
         (path / "cgroup.procs").write_text(str(pid), encoding="ascii")
     except OSError:
-        shutil.rmtree(path, ignore_errors=True)
+        path.rmdir()
         raise
     return str(path)
 
@@ -140,29 +148,46 @@ def slot_directory(base=None):
     return base
 
 
+def open_slot(path):
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_nlink != 1 or info.st_mode & 0o022):
+            raise ValueError("invalid governor slot")
+        return os.fdopen(fd, "r+b")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def acquire(base, limit):
-    """Take one non-blocking concurrency slot, or report saturation."""
-    for index in range(limit):
-        fd = os.open(base / f"slot-{index}.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-        try:
-            info = os.fstat(fd)
-            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
-                    or info.st_nlink != 1 or info.st_mode & 0o022):
-                raise ValueError("invalid governor slot")
-            handle = os.fdopen(fd, "r+b")
-        except BaseException:
-            os.close(fd)
-            raise
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            handle.close()
-            continue
-        except BaseException:
-            handle.close()
-            raise
-        return index, handle
-    return None
+    """Count all occupied slots before admitting under the current cap."""
+    with open_slot(base / "admission.lock") as admission, ExitStack() as probes:
+        deadline = time.monotonic() + 0.25
+        while True:
+            try:
+                fcntl.flock(admission, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise ResourceAdmissionError("supervised task admission is busy") from None
+                time.sleep(0.005)
+        occupied = 0
+        free = []
+        for index in range(MAX_CONCURRENCY):
+            handle = probes.enter_context(open_slot(base / f"slot-{index}.lock"))
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                occupied += 1
+            else:
+                free.append((index, handle))
+        if occupied >= limit or not free:
+            return None
+        index, handle = free[0]
+        # Retain the same locked file description after closing the probes.
+        return index, os.fdopen(os.dup(handle.fileno()), "r+b")
 
 
 class Governor:
@@ -173,6 +198,7 @@ class Governor:
         self.monitor = None
         self.slot = None
         self.cgroup_path = None
+        self.cgroup_origin = None
         self.enforced = None
         self.closed = False
         self.next_sample = 0.0
@@ -195,27 +221,23 @@ class Governor:
             if self.monitor.result["violation"] is None:
                 self.monitor.result["violation"] = violation
             if self.mode == "enforce":
-                raise ValueError("supervised resource budget exceeded: " + violation)
+                raise ResourceAdmissionError("supervised resource budget exceeded: " + violation)
 
     def close(self):
         if self.closed:
             return
         self.closed = True
-        if self.slot is not None:
-            index, handle = self.slot
-            self.slot = None
-            try:
-                fcntl.flock(handle, fcntl.LOCK_UN)
-            finally:
-                handle.close()
-        if self.cgroup_path is not None:
-            path, self.cgroup_path = Path(self.cgroup_path), None
-            try:
+        try:
+            if self.cgroup_path is not None:
+                path = Path(self.cgroup_path)
+                self.cgroup_origin.write_text(str(os.getpid()), encoding="ascii")
                 path.rmdir()
-            except OSError:
-                # The caller still holds the cgroup; leave it visible rather
-                # than forcing a host-wide change.
-                pass
+                self.cgroup_path = None
+        finally:
+            if self.slot is not None:
+                _, handle = self.slot
+                self.slot = None
+                handle.close()
 
     def advisory(self):
         if self.mode == "off" or self.monitor is None:
@@ -270,7 +292,7 @@ def admit(deadline, *, mode="enforce", env=None, concurrency_base=None, root=Non
                               "adaptive": adaptive == "1"}
         governor.slot = acquire(base, limit)
         if governor.slot is None:
-            raise ValueError("host supervised task concurrency is saturated")
+            raise ResourceAdmissionError("host supervised task concurrency is saturated")
     root = os.getpid() if root is None else root
     try:
         governor.observe(root)
@@ -281,8 +303,14 @@ def admit(deadline, *, mode="enforce", env=None, concurrency_base=None, root=Non
             available = cgroup()
             if available["available"]:
                 try:
+                    membership = next(line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines()
+                                      if line.startswith("0::"))
+                    origin = CGROUP_ROOT / membership.lstrip("/") / "cgroup.procs"
+                    if not os.access(origin, os.W_OK):
+                        raise PermissionError("cannot return to original cgroup")
+                    governor.cgroup_origin = origin
                     governor.cgroup_path = attach(governor.budget)
-                except OSError:
+                except (OSError, StopIteration):
                     governor.cgroup_path = None
                     available = {**available, "reason": "per-task cgroup attachment failed"}
             governor.enforced["cgroup"] = {**available, "attached": governor.cgroup_path is not None}

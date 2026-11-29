@@ -116,6 +116,19 @@ def main():
                                  (recover, {**env, "CLI_OPEN_TASK_RECOVERY_TOKEN": secrets.token_urlsafe(32)})):
                 rejected = subprocess.run(denied, capture_output=True, timeout=5, env=auth)
                 assert rejected.returncode == 1 and not rejected.stdout
+            rejected = subprocess.run([*recover, "--resource-limits", "advisory"],
+                                      capture_output=True, timeout=5, env=env)
+            assert rejected.returncode == 1 and not rejected.stdout
+            # Actual read policy digest from 2a8fd3f, before owner-loop enforcement.
+            with sqlite3.connect(state / "task.sqlite") as db:
+                historical = {**binding, "policy": "e1dc44e86232f24cddeaaf8bf034d04dcb7230e30f521443edf6206b05f1a508"}
+                db.execute("UPDATE task_owner SET binding = ?", (json.dumps(historical),))
+            try:
+                rejected = subprocess.run(recover, capture_output=True, timeout=5, env=env)
+                assert rejected.returncode == 1 and not rejected.stdout
+            finally:
+                with sqlite3.connect(state / "task.sqlite") as db:
+                    db.execute("UPDATE task_owner SET binding = ?", (raw_binding,))
             with sqlite3.connect(state / "task.sqlite") as db:
                 assert db.execute("SELECT count(*) FROM listener_credential").fetchone() == original_credentials
                 assert db.execute("SELECT * FROM operation ORDER BY id").fetchall() == original_operations

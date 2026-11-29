@@ -197,6 +197,10 @@ def trial(options):
             else:
                 env = {"PATH": "/usr/bin:/bin", "HOME": str(root),
                        "CLI_OPEN_TASK_RECOVERY_TOKEN": secrets.token_urlsafe(32)}
+                for name in ("CLI_OPEN_TASK_ADAPTIVE", "CLI_OPEN_TASK_CONCURRENCY",
+                             "CLI_OPEN_TASK_RSS_BYTES"):
+                    if name in os.environ:
+                        env[name] = os.environ[name]
                 command = [sys.executable, "-I", "-B", str(ROOT / "implementacion/supervisor"),
                            "run-read-task", str(source), "--state", str(root / "task"), "--identity", "read_measure",
                            "--port", str(server.server_port), "--model", "fixture"]
@@ -224,6 +228,14 @@ def trial(options):
                                 "cancellation_disconnect_seconds": round(server.disconnected_at - stopped, 3)}
             else:
                 completed = subprocess.run(command, cwd=workspace, env=env, timeout=40, capture_output=True)
+                if (options.batch == "parallel" and env.get("CLI_OPEN_TASK_ADAPTIVE") == "1"
+                        and completed.returncode == 1 and not completed.stdout
+                        and completed.stderr.strip() == b"host supervised task concurrency is saturated"):
+                    assert not server.requests
+                    print(json.dumps({"read_profile": options.profile, "admission_rejected": True,
+                                      "completion_seconds": round(time.monotonic() - start, 3),
+                                      "provider_requests": 0}))
+                    return
                 assert completed.returncode == 0, completed.stderr.decode(errors="replace")
                 result = completed.stdout
                 trace = trace_events(completed.stderr)

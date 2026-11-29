@@ -1,4 +1,5 @@
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -106,9 +107,9 @@ class ResourceLimitsTest(unittest.TestCase):
             self.assertIsNotNone(first)
             self.assertIsNotNone(second)
             self.assertIsNone(limits["acquire"](base, 2))
-            for handle in (first, second):
-                limits["fcntl"].flock(handle[1], limits["fcntl"].LOCK_UN)
-                handle[1].close()
+            first[1].close()
+            self.assertIsNone(limits["acquire"](base, 1))
+            second[1].close()
             third = limits["acquire"](base, 2)
             self.assertIsNotNone(third)
             third[1].close()
@@ -133,6 +134,25 @@ class ResourceLimitsTest(unittest.TestCase):
         self.assertEqual(policy(4, host, {}, 1024 * MIB), 1)
         self.assertEqual(policy(4, host, {**psi, "cpu": {"some": {"avg10": 25}}}, 1024 * MIB), 1)
         self.assertEqual(policy(4, host, {**psi, "memory": {"some": {"avg10": float("nan")}}}, 1024 * MIB), 1)
+        self.assertEqual(policy(4, host, {**psi, "memory": {"some": {"avg10": 2}}}, 1024 * MIB), 1)
+        self.assertEqual(policy(4, {**host, "cpus": 1}, psi, 1024 * MIB), 1)
+        self.assertEqual(policy(4, {**host, "cpus": 8.5}, psi, 1024 * MIB), 1)
+        self.assertEqual(policy(4, {**host, "mem_available_bytes": float("nan")}, psi, 1024 * MIB), 1)
+
+    def test_simultaneous_slot_acquisition(self):
+        limits = module("resource_limits.py")
+        with tempfile.TemporaryDirectory() as directory, ThreadPoolExecutor(8) as threads:
+            base = limits["slot_directory"](directory)
+            pool = list(threads.map(lambda _: limits["acquire"](base, 2), range(8)))
+            held = [slot for slot in pool if slot is not None]
+            try:
+                self.assertEqual(sorted(index for index, _ in held), [0, 1])
+            finally:
+                for _, handle in held:
+                    handle.close()
+            index, handle = limits["acquire"](base, 2)
+            with handle:
+                self.assertEqual(index, 0)
 
     def test_slot_refuses_symlink_and_hardlink(self):
         limits = module("resource_limits.py")
@@ -161,6 +181,30 @@ class ResourceLimitsTest(unittest.TestCase):
             governor.poll(force=True)
         self.assertEqual(governor.monitor.result["violation"], "processes")
         governor.close()
+
+    def test_real_sampled_cpu_breach_reaps_managed_children(self):
+        owner = module("task_owner.py")
+        limits = owner["RESOURCE_LIMITS"]
+        governor = limits["Governor"]("enforce")
+        baseline = limits["_core"]["sample"](os.getpid())["cpu_seconds"]
+        governor.budget = {"processes": 4, "rss_bytes": 1024 * MIB, "cpu_seconds": baseline + 1}
+        governor.observe(os.getpid())
+        with tempfile.TemporaryDirectory() as directory:
+            base = limits["slot_directory"](directory)
+            governor.slot = limits["acquire"](base, 1)
+            worker = [sys.executable, "-I", "-B", "-c",
+                      "import time\nwhile time.process_time() < 0.75: pass\ntime.sleep(20)"]
+            with self.assertRaisesRegex(ValueError, "budget exceeded: cpu_seconds"):
+                with owner["ExitStack"]() as stack:
+                    stack.callback(governor.close)
+                    children = [stack.enter_context(owner["managed"](worker)) for _ in range(2)]
+                    deadline = time.monotonic() + 10
+                    while time.monotonic() < deadline:
+                        governor.poll(force=True)
+                        time.sleep(0.025)
+            self.assertTrue(all(child.returncode == -9 for child in children))
+            _, handle = limits["acquire"](base, 1)
+            handle.close()
 
     def test_cumulative_cpu_keeps_exited_processes_and_pid_reuse(self):
         limits = module("task_limits.py")

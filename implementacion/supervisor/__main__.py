@@ -143,9 +143,12 @@ def main(argv=None):
     elif options.command == "qualify-linux":
         return qualify_linux()
     elif options.command == "run-read-task":
+        owner = runpy.run_path(str(Path(__file__).with_name("task_owner.py")))
         try:
-            owner = runpy.run_path(str(Path(__file__).with_name("task_owner.py")))
             owner["run"](options, bubblewrap_command)
+        except owner["ResourceAdmissionError"] as error:
+            print(error, file=sys.stderr)
+            return 1
         except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError):
             print("Supervised read task rejected or failed.", file=sys.stderr)
             return 1

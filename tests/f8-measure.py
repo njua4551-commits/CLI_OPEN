@@ -128,10 +128,14 @@ def identify_process(pid):
 
 
 def measure(args, home):
+    env = {"PATH": "/usr/bin:/bin", "HOME": home}
+    for name in ("CLI_OPEN_TASK_ADAPTIVE", "CLI_OPEN_TASK_CONCURRENCY", "CLI_OPEN_TASK_RSS_BYTES"):
+        if name in os.environ:
+            env[name] = os.environ[name]
     with tempfile.TemporaryFile() as log:
         start = time.monotonic()
         with subprocess.Popen(args, cwd=ROOT, stdout=log, stderr=log, start_new_session=True,
-                              env={"PATH": "/usr/bin:/bin", "HOME": home}) as child:
+                              env=env) as child:
             peak_count = peak_tree_rss = 0
             samples = 0
             sampling_cpu = 0.0

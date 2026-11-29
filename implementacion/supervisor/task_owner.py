@@ -24,6 +24,8 @@ import time
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 BUN_SHA = "10702245766b225e70bbf6235fd6b47214fd94b4760d00ffaed8ab0df57ac235"
+RESOURCE_LIMITS = runpy.run_path(str(HERE / "resource_limits.py"))
+ResourceAdmissionError = RESOURCE_LIMITS["ResourceAdmissionError"]
 
 
 @contextmanager
@@ -109,7 +111,8 @@ def recovery_policy(mcp=False):
 
 def run(options, sandbox):
     with ExitStack() as stack:
-        run_owned(options, sandbox, stack)
+        report = run_owned(options, sandbox, stack)
+    print(json.dumps(report))
 
 
 def run_owned(options, sandbox, stack):
@@ -119,7 +122,7 @@ def run_owned(options, sandbox, stack):
     if not 1 <= options.port <= 65535 or not 1 <= options.seconds <= 300:
         raise ValueError("invalid local destination or deadline")
     # One admission point, before any gateway or native process inherits limits.
-    governor = runpy.run_path(str(HERE / "resource_limits.py"))["admit"](
+    governor = RESOURCE_LIMITS["admit"](
         options.seconds, mode=options.resource_limits)
     stack.callback(governor.close)
     backend = shutil.which("bwrap", path="/usr/bin:/bin")
@@ -294,5 +297,5 @@ def run_owned(options, sandbox, stack):
     output.seek(0)
     report = json.loads(output.read(131073))
     # The stack releases the slot only after managed children are reaped.
-    print(json.dumps(dict(task=options.identity, session=session, workspace=workspace, expires=expires,
-                          resource_limits=governor.summary(), **report)))
+    return dict(task=options.identity, session=session, workspace=workspace, expires=expires,
+                resource_limits=governor.summary(), **report)

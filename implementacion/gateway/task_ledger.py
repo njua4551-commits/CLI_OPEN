@@ -52,11 +52,12 @@ class Ledger:
         if binding is not None:
             scope = binding.get("scope") if isinstance(binding, dict) else None
             fields = {"source", "source_directory", "source_version", "source_digest",
-                      "workspace_directory", "native_database", "policy", "scope", "recovery_key"}
+                      "workspace_directory", "native_database", "policy", "scope", "recovery_key", "resource_mode"}
             if scope in ("synthetic-mcp:allow", "synthetic-mcp:deny"):
                 fields.add("receipts")
             if (owner is None or not isinstance(binding, dict)
                     or set(binding) != fields
+                    or binding["resource_mode"] not in ("off", "advisory", "enforce")
                     or scope not in ("read:input.txt", "synthetic-mcp:allow", "synthetic-mcp:deny")):
                 raise ValueError("invalid supervised task binding")
             binding = json.dumps(binding, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
