@@ -1,5 +1,11 @@
 # Cambios
 
+## Native ChatGPT evidence and handoff
+
+- Recorded a successful native account-backed inference comparison and three passing synthetic tests.
+- Documented the missing OAuth-to-gateway transport and the acceptance checks for a supported integration.
+- Recorded the current self-development review status and the observed real two-file proposal budget exhaustion.
+
 ## CachyOS scoped project tasks
 
 - Added supervised native project glob, grep and reading over explicitly authorized files.

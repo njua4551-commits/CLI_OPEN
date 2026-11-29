@@ -1,5 +1,19 @@
 # Project state
 
+## CachyOS qualification handoff
+
+Published checkpoint `e4469ad269dab6b3cc1e048e68f8b2803476d8e7`. The three deterministic profiles passed on runtime `db6c761a1e3c4bc10f8e1ca5a018dd73140d21c3`. The previous provider configuration checkpoint `12e05bc5843f707faaf08565f8a5e7edf514582f` also passed hosted CI. [Prior CI](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46287541662) · [Project checkpoint CI](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46289217284)
+
+Qwen's real project search and reading passed. Its real two-file proposal exhausted the request budget, while the synthetic two-file review, publication and bounded validation passed. Full daily-use qualification remains open. Pending gates include interactive session continuity, automatic local model startup, native skill activation, general F8.3 qualification, and separately authorized external inference.
+
+The self-development exercise was handed to the operator on an isolated clone at runtime revision `db6c761a1e3c4bc10f8e1ca5a018dd73140d21c3`. The original model proposal was rejected because it removed `MAX_FILE` and left the defect intact. A retry generated a proposal, and neither proposal was applied or published. Operator review and validation remain open.
+
+## ChatGPT OAuth connection status
+
+Native inference passed using the installed OpenCode v2.4.2 and `openai/gpt-6.2-sol`. The synthetic answer passed its three tests in a temporary directory. It changed the return contract of the existing predicate, so no proposal was applied. The visual launcher prepared for this exercise is a local-only prototype in the ignored exercise directory. Its GUI was not qualified end to end.
+
+Supervised ChatGPT OAuth remains **BLOCKED** at the transport boundary. The native provider owns account login, refresh and its Responses-compatible request flow. CLI_OPEN admits external inference through an explicitly approved HTTPS Chat Completions destination with a separate API credential. Its Responses fixture exercises the local synthetic path. There was no attempted supervised OAuth request and no observed HTTP or TLS failure at the gateway. [Transport decision](docs/DECISIONES.md#chatgpt-oauth-transport-boundary) · [Native comparison](docs/PRUEBAS.md#native-chatgpt-comparison)
+
 ## CachyOS selected project task checkpoint
 
 Runtime checkpoint `db6c761a1e3c4bc10f8e1ca5a018dd73140d21c3`. The supervised SDK can search and read an explicit project snapshot. Model proposals can replace selected files through the existing review workflow. The operator can run a bounded validation command on the exact reviewed commit. The synthetic regression verifies denied unselected files, a two-file review commit, an isolated writable validation copy and deadline enforcement.

@@ -1,10 +1,16 @@
 # Pruebas y evidencia
 
+## Native ChatGPT comparison
+
+The installed OpenCode 2.4.2 client listed OpenAI models with the existing account configuration. One standalone runtime invocation used `openai/gpt-6.2-sol` in an empty directory with an explicit deny-all tool policy and the API key environment variable unset. The synthetic prompt described path validation and attached no files. The resulting Python answer emitted no tool-use events. Its three included tests passed after inspection.
+
+The generated function returns the input string and raises exceptions on invalid inputs. CLI_OPEN's current predicate returns a boolean, so the output was not used as a replacement. This comparison exercised native account-backed inference. The supervised OAuth request was not attempted because the gateway offers an approved HTTPS Chat Completions transport with a separate API credential, and only a synthetic local Responses transport. No gateway HTTP status, TLS error or OAuth rejection was observed. The coding sandbox initially denied the native client's attempt to open its normal log file. The approved native invocation ran successfully outside that coding sandbox.
+
 ## CachyOS selected project tasks
 
 Portable, Linux and OpenCode passed for runtime `db6c761a1e3c4bc10f8e1ca5a018dd73140d21c3` on CachyOS. Portable ran 64 tests with one skip. The new composed fixture exercised glob, grep and read through the selected source manifest, denied the unselected decoy, created an approved two-file review commit, and validated that exact commit inside a private, bounded workspace. The host file and working tree stayed unchanged, and an over-deadline command was rejected.
 
-The Qwen3-1.7B project run returned a correct random release number after native grep and native read. The verified GGUF and llama.cpp artifacts were restored to the ignored `.fase1/model-fixtures/qwen3` directory after temporary storage cleanup. The real two-file proposal and self-development exercise have separate evidence gates.
+The Qwen3-1.7B project run returned a correct random release number after native grep and native read. The verified GGUF and llama.cpp artifacts were restored to the ignored `.fase1/model-fixtures/qwen3` directory after temporary storage cleanup. The real two-file proposal exhausted the request budget. The self-development baseline reproduced acceptance of backslash and NUL paths. The initial model proposal failed review, and the feedback retry generated a separate proposal. Neither proposal was applied. The operator will issue the final self-development request.
 
 ## CachyOS provider profile and Vercel discovery
 

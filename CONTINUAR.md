@@ -1,5 +1,15 @@
 # Continue CLI_OPEN
 
+## Operator-led self-development exercise
+
+Use the installed checkout as the launcher and the isolated copy at `.fase1/self-development.amtWTgFn/project` as the proposal target. The local llama.cpp and Qwen3-1.7B artifacts are in `.fase1/model-fixtures/qwen3`. The requested change is to make `canonical_relative` reject backslashes and NUL characters while preserving valid POSIX relative paths, rejection of empty and dot segments, the module docstring and `MAX_FILE`. Review the model's diff before using `apply-workspace`. Validate an approved commit with `validate-review` in the isolated copy. The exercise's review ref must remain separate from the installed runtime.
+
+## Resume the supervised ChatGPT OAuth connection
+
+Keep native account-backed inference and supervised OAuth qualification as separate results. Native OpenCode v2.4.2 reached `openai/gpt-6.2-sol` from an empty workspace with a synthetic text prompt and an explicit deny-all tool policy. The supervised route still requires a supported integration with the native OAuth provider.
+
+First identify an official interface that preserves provider ownership of login and refresh while letting the existing gateway enforce destination, reservations, streaming completion, cancellation and tool permissions. Exercise the interface against a synthetic Responses provider before attempting another account-backed run. The next acceptance fixture must include an allowed read, a denied read, final answer grounding, cancellation, and recorded request and token usage. Use approved synthetic content for any live check.
+
 ## Project snapshots and validated review refs
 
 Use repeated `--include` flags to select project inputs. A local provider may return a reviewed multi-file replacement after reading its sources. `validate-review` executes an operator-chosen command against the exact local review ref. The next session boundary is multi-turn interactive continuity, with retained snapshot authority and one persistent request budget.

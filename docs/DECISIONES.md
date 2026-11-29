@@ -4,6 +4,12 @@
 
 A local profile is an operator-selected input to the existing task owner. It supplies a model ID and loopback port. The schema has no credential, URL or permission fields. Catalog search reuses Vercel's public search endpoint with a fixed HTTPS destination and bounded response and time. Discovery and native skill activation have separate boundaries. [Vercel finder source](https://github.com/vercel-labs/skills/blob/main/src/find.ts)
 
+## ChatGPT OAuth transport boundary
+
+The successful OpenCode v2.4.2 native comparison reused its account configuration. The supervised entry point in `implementacion/supervisor/task_owner.py` creates a dedicated SDK profile pointed at the authenticated loopback gateway. The external gateway transport in `implementacion/gateway/remote_transport.py` admits a fixed HTTPS Chat Completions route with `CLI_OPEN_REMOTE_API_KEY`. OpenCode's native ChatGPT provider owns the OAuth credential and uses a Responses flow. The synthetic Responses listener covers local protocol handling and does not authorize account-backed traffic.
+
+The missing interface is the supported handoff from native OAuth-backed provider requests to supervised admission. The observed result is an integration gap, with native inference working in isolation. Keep OAuth tokens inside the native credential service. A future integration must preserve existing permission, reservation, deadline and cancellation behavior.
+
 ## Selected project snapshots and reviewed validation
 
 Project search is **EXTENSIBLE** through the existing OpenCode workspace driver and ripgrep spawner. The user selects canonical relative paths, and the supervisor snapshots only those files before allocating the SDK workspace. The filesystem adapter resolves only snapshot entries. The spawner maps native glob and grep arguments to an allowlisted ripgrep command in the private worker namespace. The durable task ledger binds the snapshot digest to a fresh local session.
