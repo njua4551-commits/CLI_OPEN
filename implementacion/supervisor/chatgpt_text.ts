@@ -117,7 +117,7 @@ try {
       diagnostic = "Native generation could not resolve the model or renew ChatGPT authorization."
   }
   // The Python owner accepts only exact allowlisted diagnostics from stdout.
-  console.log(JSON.stringify({ error: diagnostic }))
+  console.log(JSON.stringify({ error: diagnostic, dispatches: gate?.state.requests ?? 0 }))
   console.error(diagnostic)
   console.error("ChatGPT operation failed at " + phase +
     "; transport stage: " + (gate?.state.phase ?? "not-called") +

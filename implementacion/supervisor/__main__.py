@@ -228,7 +228,9 @@ def main(argv=None):
     for command in (ask, chat):
         command.add_argument("--profile", type=Path, required=True)
         command.add_argument("--model", required=True)
-        command.add_argument("--prompt", required=True)
+        question_input = command.add_mutually_exclusive_group(required=True)
+        question_input.add_argument("--prompt")
+        question_input.add_argument("--prompt-stdin", action="store_true")
         command.add_argument("--seconds", type=int, default=90)
         command.add_argument("--approve-chatgpt", action="store_true")
         command.add_argument("--accept-plan-output", action="store_true")
@@ -243,6 +245,12 @@ def main(argv=None):
     chat_status.add_argument("--model", required=True)
     chat_status.add_argument("--state", type=Path, required=True)
     chat_status.set_defaults(new_session=False, max_requests=None)
+    chat_resolve = commands.add_parser("chatgpt-chat-resolve", help="Acknowledge an uncertain reservation without refund or inference")
+    chat_resolve.add_argument("--profile", type=Path, required=True)
+    chat_resolve.add_argument("--model", required=True)
+    chat_resolve.add_argument("--state", type=Path, required=True)
+    chat_resolve.add_argument("--confirm-consumed", action="store_true", required=True)
+    chat_resolve.set_defaults(new_session=False, max_requests=None)
     commands.add_parser("diag", help="Start the read-only MCP broker over stdio")
     commands.add_parser("qualify-linux", help="Qualify isolation with a fixed synthetic session")
     review = commands.add_parser("review-workspace", help="Review a disposable copy with explicit changes")
@@ -366,10 +374,16 @@ def main(argv=None):
             print("ChatGPT native text operation rejected or failed; no automatic retry.", file=sys.stderr)
             return 1
         print(json.dumps(result))
-    elif options.command in ("chatgpt-ask", "chatgpt-chat", "chatgpt-chat-status"):
+    elif options.command in ("chatgpt-ask", "chatgpt-chat", "chatgpt-chat-status", "chatgpt-chat-resolve"):
         module = runpy.run_path(str(Path(__file__).with_name("chatgpt_chat.py")))
         try:
-            operation = {"chatgpt-ask": "ask", "chatgpt-chat": "chat", "chatgpt-chat-status": "status"}[options.command]
+            if getattr(options, "prompt_stdin", False):
+                raw = sys.stdin.buffer.read(4097)
+                if len(raw) > 4096:
+                    raise module["ChatDiagnostic"]("Prompt exceeds byte budget; no request sent.")
+                options.prompt = raw.decode("utf-8")
+            operation = {"chatgpt-ask": "ask", "chatgpt-chat": "chat", "chatgpt-chat-status": "status",
+                         "chatgpt-chat-resolve": "resolve_pending"}[options.command]
             result = module[operation](options)
         except module["ChatDiagnostic"] as error:
             print(error, file=sys.stderr)

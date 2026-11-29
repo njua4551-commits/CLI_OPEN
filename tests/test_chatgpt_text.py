@@ -30,6 +30,15 @@ class ChatGPTTextTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "too little room"):
             self.module["prompt_for"]("change", {"a.py": ("雪" * 1200).encode("utf-8")})
 
+    def test_native_dispatch_count_is_strict_and_legacy_unknown(self):
+        import json
+        message = "Another ChatGPT operation is using this profile."
+        for count, expected in ((0, 0), (1, 1), (True, None), (2, None), ("0", None)):
+            error = self.module["native_failure"](json.dumps({"error": message, "dispatches": count}).encode())
+            self.assertEqual(error.dispatches, expected)
+        error = self.module["native_failure"](json.dumps({"error": message}).encode())
+        self.assertIsNone(error.dispatches)
+
     def test_requires_both_approvals_before_access(self):
         for approval, output in ((False, False), (True, False), (False, True)):
             options = SimpleNamespace(approve_chatgpt=approval, accept_plan_output=output)

@@ -50,7 +50,11 @@ NATIVE_DIAGNOSTICS = frozenset((
 
 
 class NativeOperationError(ValueError):
-    """A fixed diagnostic safe to display in the terminal."""
+    """A fixed diagnostic with independently observed model dispatch count."""
+
+    def __init__(self, message, *, dispatches=None):
+        super().__init__(message)
+        self.dispatches = dispatches if type(dispatches) is int and dispatches in (0, 1) else None
 
 
 def native_failure(raw):
@@ -59,9 +63,9 @@ def native_failure(raw):
             result = json.loads(raw)
         except (ValueError, UnicodeError, RecursionError):
             result = None
-        if (isinstance(result, dict) and set(result) == {"error"}
+        if (isinstance(result, dict) and set(result) in ({"error"}, {"error", "dispatches"})
                 and isinstance(result["error"], str) and result["error"] in NATIVE_DIAGNOSTICS):
-            return NativeOperationError(result["error"])
+            return NativeOperationError(result["error"], dispatches=result.get("dispatches"))
     return NativeOperationError("ChatGPT operation failed. No automatic retry.")
 
 
@@ -96,12 +100,17 @@ def prompt_for(prompt, files, *, feedback=None, create_paths=()):
                + feedback if feedback is not None else ""))
 
 
-def invoke(options, prompt=None):
+def validate_profile(options):
     if platform.system() != "Linux" or platform.machine() != "x86_64" or os.geteuid() == 0:
         raise ValueError("ChatGPT profile requires unprivileged Linux x86_64")
     profile = options.profile.absolute()
-    if profile.resolve() != profile or profile.is_relative_to(ROOT):
+    if profile.resolve() != profile or profile.is_relative_to(ROOT) or ROOT.is_relative_to(profile):
         raise ValueError("native profile must be canonical and outside the runtime checkout")
+    return profile
+
+
+def invoke(options, prompt=None):
+    profile = validate_profile(options)
     owner = runpy.run_path(str(HERE / "task_owner.py"))
     ledger = runpy.run_path(str(HERE.parent / "gateway/task_ledger.py"))
     ledger["validate_ancestors"](profile.parent)
@@ -110,9 +119,9 @@ def invoke(options, prompt=None):
     bun = ROOT / ".fase1" / pins["bun"]["relative"]
     with bun.open("rb") as binary:
         if hashlib.file_digest(binary, "sha256").hexdigest() != pins["bun"]["executable_sha"]:
-            raise NativeOperationError("SDK initialization failed: pinned Bun checksum mismatch.")
+            raise NativeOperationError("SDK initialization failed: pinned Bun checksum mismatch.", dispatches=0)
     if not (sdk / "node_modules/effect").is_dir():
-        raise NativeOperationError("SDK initialization failed: pinned dependencies unavailable.")
+        raise NativeOperationError("SDK initialization failed: pinned dependencies unavailable.", dispatches=0)
     env_git = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
     def git(*args):
         return subprocess.check_output(["/usr/bin/git", "-C", str(sdk.parent.parent), *args],
@@ -120,7 +129,7 @@ def invoke(options, prompt=None):
     if (git("rev-parse", "HEAD").decode() != pins["sdk_revision"]
             or git("hash-object", "bun.lock").decode() != pins["sdk_lock_git_hash"]
             or git("status", "--porcelain", "--untracked-files=no")):
-        raise NativeOperationError("SDK initialization failed: pinned source mismatch.")
+        raise NativeOperationError("SDK initialization failed: pinned source mismatch.", dispatches=0)
     operation = {"chatgpt-login": "login", "chatgpt-models": "models", "chatgpt-check": "check",
                  "chatgpt-propose": "propose"}.get(options.command)
     if operation is None or (operation == "propose") != (prompt is not None):
@@ -129,9 +138,9 @@ def invoke(options, prompt=None):
     proposal = operation == "propose"
     seconds = options.seconds
     if not 1 <= seconds <= (600 if login else 300):
-        raise NativeOperationError("Invalid native operation deadline.")
+        raise NativeOperationError("Invalid native operation deadline.", dispatches=0)
     if operation in ("models", "propose") and not profile.exists():
-        raise NativeOperationError("ChatGPT authentication is missing. Run chatgpt-login.")
+        raise NativeOperationError("ChatGPT authentication is missing. Run chatgpt-login.", dispatches=0)
     if operation in ("login", "check"):
         profile.mkdir(mode=0o700, exist_ok=True)
     info = owner["private_info"](profile, directory=True)
@@ -143,7 +152,7 @@ def invoke(options, prompt=None):
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise NativeOperationError("Another ChatGPT operation is using this profile.") from None
+            raise NativeOperationError("Another ChatGPT operation is using this profile.", dispatches=0) from None
         db = profile / "native.sqlite"
         if operation in ("login", "check") and not db.exists():
             new = os.open(db, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)

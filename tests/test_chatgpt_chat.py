@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import runpy
 import stat
+from unittest.mock import patch
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -169,3 +170,90 @@ class ChatTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.module["ask"](self.opts(source=source, include=[name]), self.infer)
         self.assertEqual(self.calls, [])
+
+    def test_verified_zero_dispatch_releases_reservation(self):
+        error = self.module["CHAT"]["NativeOperationError"]
+        def refused(*_):
+            raise error("Another ChatGPT operation is using this profile.", dispatches=0)
+        with self.assertRaisesRegex(ValueError, "reservation released"):
+            self.module["chat"](self.opts(), refused)
+        result = self.module["status"](self.resume())
+        self.assertEqual(result["reserved_requests"], 0)
+        self.assertTrue(result["can_continue"])
+        self.module["chat"](self.resume(), self.infer)
+
+    def test_unknown_native_error_stays_pending_and_acknowledgment_never_refunds(self):
+        error = self.module["CHAT"]["NativeOperationError"]
+        def refused(*_):
+            raise error("Another ChatGPT operation is using this profile.")
+        with self.assertRaises(ValueError):
+            self.module["chat"](self.opts(), refused)
+        with self.assertRaises(ValueError):
+            self.module["resolve_pending"](self.resume(confirm_consumed=False))
+        result = self.module["resolve_pending"](self.resume(confirm_consumed=True))
+        self.assertEqual(result["reserved_requests"], 1)
+        self.assertEqual(result["inference_requests"], 0)
+        self.assertTrue(result["can_continue"])
+        self.assertEqual(self.module["chat"](self.resume(), self.infer)["reserved_requests"], 2)
+
+    def test_return_verified_response_but_withhold_potential_secret_from_history(self):
+        answer = "A PEM header is -----BEGIN PRIVATE KEY-----."
+        result = self.module["chat"](self.opts(), lambda *_: {"requests": 1, "answer": answer})
+        self.assertEqual(result["answer"], answer)
+        self.assertEqual(result["history_content"], "withheld")
+        self.assertTrue(result["history_persisted"])
+        path = self.opts().state / "conversation.json"
+        self.assertNotIn("PRIVATE KEY", path.read_text())
+        self.module["chat"](self.resume(), self.infer)
+        self.assertNotIn("PRIVATE KEY", self.calls[-1][1])
+
+    def test_final_save_failure_delivers_answer_and_requires_state_check(self):
+        globals_ = self.module["chat"].__globals__
+        real_save = globals_["save_state"]
+        def save(fd, data):
+            if data["history"]:
+                raise OSError("synthetic full disk")
+            real_save(fd, data)
+        with patch.dict(globals_, {"save_state": save}):
+            result = self.module["chat"](self.opts(), self.infer)
+        self.assertEqual(result["answer"], "The value is blue.")
+        self.assertFalse(result["history_persisted"])
+        self.assertTrue(result["state_check_required"])
+        self.assertTrue(self.module["status"](self.resume())["pending"])
+
+    def test_multibyte_history_is_retained_and_long_pair_truncated(self):
+        answer = "雪" * 2700
+        result = self.module["chat"](self.opts(prompt="question " + "é" * 1500),
+                                     lambda *_: {"requests": 1, "answer": answer})
+        self.assertEqual(result["answer"], answer)
+        self.assertEqual(result["history_content"], "truncated")
+        next_result = self.module["chat"](self.resume(), self.infer)
+        self.assertEqual(next_result["history_pairs_sent"], 1)
+        self.assertIn("雪", self.calls[-1][1])
+
+    def test_legacy_oversize_history_refused_before_reservation(self):
+        with self.assertRaisesRegex(ValueError, "Previous context does not fit"):
+            self.module["prompt_for"]("current?", [{"user": "x", "assistant": "a" * 8192}])
+
+    def test_corrupt_state_rejected(self):
+        self.module["chat"](self.opts(), self.infer)
+        path = self.opts().state / "conversation.json"
+        data = json.loads(path.read_text())
+        data["reserved"] = 99
+        path.write_text(json.dumps(data))
+        with self.assertRaises(ValueError):
+            self.module["chat"](self.resume(), self.infer)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_failed_reservation_does_not_dispatch(self):
+        globals_ = self.module["chat"].__globals__
+        real_save = globals_["save_state"]
+        def save(fd, data):
+            if data["pending"]:
+                raise OSError("synthetic full disk")
+            real_save(fd, data)
+        with patch.dict(globals_, {"save_state": save}):
+            with self.assertRaises(OSError):
+                self.module["chat"](self.opts(), self.infer)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.module["status"](self.resume())["reserved_requests"], 0)

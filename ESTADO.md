@@ -1,5 +1,9 @@
 # Project state
 
+## Independent continuity audit follow-up
+
+Base `8e87e0a`. The independent audit reported 14 focused tests, 98 discovery passes (4 skips), three green CI jobs, and issues A1–A3/M1–M3/B1–B5. This candidate uses a structured, bounded dispatch count in native failures (legacy errors are unknown); only verified zero dispatch releases a reservation. Explicit acknowledgment retains the reservation and does not send any request. Verified answers survive history-save errors; credential-like answers are withheld from history. UTF-8 history budgets, truncation markers, preflight checks, stdin prompts, pending timestamps and additional tests address the reported failures. No real inference or login; new tests pending execution. Provider stream-size behavior and incremental validation remain separate work, and heuristic secret detection is not a guarantee.
+
 ## Bounded text continuity candidate
 
 Base: `57164e1`. A separate, opt-in `chatgpt-ask` command reuses the qualified native text bridge; explicit `--source` and `--include` may supply a small selected snapshot. `chatgpt-chat` adds local conversation continuity, one approved request per invocation, immutable lifetime request budget, private directory/file permissions, exclusive ownership, atomic durable reservation and completion, and deterministic recent-history selection. This is not a native SDK session, native tool calling, or a strict upstream token cap. A pending/uncertain request closes that conversation to further requests. No automatic retry, tools, edits, or publication. Native OAuth tool qualification remains gated. An additional read-only status command exposes counters without inference or transcript disclosure. New tests are authored, execution pending. No real inference or login was performed.

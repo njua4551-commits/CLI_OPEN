@@ -1,5 +1,11 @@
 # Continue CLI_OPEN
 
+## Independent continuity audit follow-up
+
+Base `8e87e0a`. The independent audit reported 14 focused tests, 98 discovery passes (4 skips), three green CI jobs, and issues A1–A3/M1–M3/B1–B5. This candidate uses a structured, bounded dispatch count in native failures (legacy errors are unknown); only verified zero dispatch releases a reservation. Explicit acknowledgment retains the reservation and does not send any request. Verified answers survive history-save errors; credential-like answers are withheld from history. UTF-8 history budgets, truncation markers, preflight checks, stdin prompts, pending timestamps and additional tests address the reported failures. No real inference or login; new tests pending execution. Provider stream-size behavior and incremental validation remain separate work, and heuristic secret detection is not a guarantee.
+
+Run the focused Python and Node regressions before any explicitly authorized live check. Acknowledge uncertain reservations only after checking status; never refund unknown dispatches.
+
 ## Bounded text continuity candidate
 
 First run `python3 -m unittest discover -s tests -p test_chatgpt_chat.py` and the existing transport tests. For an explicitly approved local live check, use the existing private OAuth profile, an independent private state directory outside the checkout, and a small lifetime request limit. Example first turn (do not run automatically):

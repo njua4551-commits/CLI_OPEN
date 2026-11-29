@@ -260,3 +260,8 @@ Keep the HTTPS path bound to the authorized endpoint and read profile. Local cer
 ## Text continuity boundary
 
 Classify native SDK sessions as EXISTING but supervised OAuth tool transport as unqualified. Reuse the working text-only bridge for an opt-in bounded local transcript (PARTIAL continuity), not a replacement session engine. Each request remains independently authorized, with bounded context and no native tool authority. An uncertain request keeps its reservation and prevents continuation. The durable transcript is local, private and outside the runtime and credential profile. No history is sent without explicit approval. Native session integration, tool transport and Code Mode remain separate acceptance gates.
+
+
+## Independent continuity audit follow-up
+
+Base `8e87e0a`. The independent audit reported 14 focused tests, 98 discovery passes (4 skips), three green CI jobs, and issues A1–A3/M1–M3/B1–B5. This candidate uses a structured, bounded dispatch count in native failures (legacy errors are unknown); only verified zero dispatch releases a reservation. Explicit acknowledgment retains the reservation and does not send any request. Verified answers survive history-save errors; credential-like answers are withheld from history. UTF-8 history budgets, truncation markers, preflight checks, stdin prompts, pending timestamps and additional tests address the reported failures. No real inference or login; new tests pending execution. Provider stream-size behavior and incremental validation remain separate work, and heuristic secret detection is not a guarantee.
