@@ -21,6 +21,10 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 
 
+class NativeOperationError(ValueError):
+    """A fixed diagnostic safe to display in the terminal."""
+
+
 def prompt_for(prompt, files):
     proposal = runpy.run_path(str(HERE / "task_proposal.py"))
     proposal["instruction"](prompt)
@@ -58,9 +62,9 @@ def invoke(options, prompt=None):
     bun = ROOT / ".fase1" / pins["bun"]["relative"]
     with bun.open("rb") as binary:
         if hashlib.file_digest(binary, "sha256").hexdigest() != pins["bun"]["executable_sha"]:
-            raise ValueError("pinned Bun checksum mismatch")
+            raise NativeOperationError("SDK initialization failed: pinned Bun checksum mismatch.")
     if not (sdk / "node_modules/effect").is_dir():
-        raise ValueError("pinned SDK dependencies unavailable")
+        raise NativeOperationError("SDK initialization failed: pinned dependencies unavailable.")
     env_git = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
     def git(*args):
         return subprocess.check_output(["/usr/bin/git", "-C", str(sdk.parent.parent), *args],
@@ -68,13 +72,18 @@ def invoke(options, prompt=None):
     if (git("rev-parse", "HEAD").decode() != pins["sdk_revision"]
             or git("hash-object", "bun.lock").decode() != pins["sdk_lock_git_hash"]
             or git("status", "--porcelain", "--untracked-files=no")):
-        raise ValueError("pinned SDK source mismatch")
+        raise NativeOperationError("SDK initialization failed: pinned source mismatch.")
     operation = {"chatgpt-login": "login", "chatgpt-models": "models", "chatgpt-check": "check",
                  "chatgpt-propose": "propose"}.get(options.command)
     if operation is None or (operation == "propose") != (prompt is not None):
         raise ValueError("invalid native operation")
     login = operation == "login"
     proposal = operation == "propose"
+    seconds = options.seconds
+    if not 1 <= seconds <= (600 if login else 300):
+        raise NativeOperationError("Invalid native operation deadline.")
+    if operation in ("models", "propose") and not profile.exists():
+        raise NativeOperationError("ChatGPT authentication is missing. Run chatgpt-login.")
     if operation in ("login", "check"):
         profile.mkdir(mode=0o700, exist_ok=True)
     info = owner["private_info"](profile, directory=True)
@@ -83,15 +92,21 @@ def invoke(options, prompt=None):
         stack.callback(os.close, fd)
         if not os.path.samestat(info, os.fstat(fd)):
             raise ValueError("native profile changed")
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise NativeOperationError("Another ChatGPT operation is using this profile.") from None
         db = profile / "native.sqlite"
         if operation in ("login", "check") and not db.exists():
             new = os.open(db, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
             os.close(new)
         owner["private_info"](db)
-        seconds = options.seconds
-        if not 1 <= seconds <= (600 if login else 300):
-            raise ValueError("invalid native operation deadline")
+        for suffix in ("-wal", "-shm", "-journal"):
+            sidecar = db.with_name(db.name + suffix)
+            try:
+                owner["private_info"](sidecar)
+            except FileNotFoundError:
+                pass
         stage = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="cli-open-chatgpt-", dir="/tmp")))
         (stage / "workspace").mkdir()
         (stage / "node_modules/@opencode").mkdir(parents=True)
@@ -99,9 +114,9 @@ def invoke(options, prompt=None):
             (stage / "node_modules" / name).symlink_to(target)
         for name in ("chatgpt_text.ts", "chatgpt_text_transport.mjs"):
             shutil.copyfile(HERE / name, stage / name)
-        env = {"HOME": str(profile), "PATH": "/usr/bin:/bin",
-               "XDG_CONFIG_HOME": str(profile / "config"), "XDG_DATA_HOME": str(profile / "data"),
-               "XDG_STATE_HOME": str(profile / "state"), "XDG_CACHE_HOME": str(profile / "cache"),
+        env = {"HOME": str(stage), "PATH": "/usr/bin:/bin",
+               "XDG_CONFIG_HOME": str(stage / "config"), "XDG_DATA_HOME": str(stage / "data"),
+               "XDG_STATE_HOME": str(stage / "state"), "XDG_CACHE_HOME": str(stage / "cache"),
                "OPENCODE_CONFIG_PROJECT_DISABLE": "true", "OPENCODE_DISABLE_MODELS_FETCH": "true"}
         settings = dict(operation=operation, database=str(db),
                         directory=str(stage / "workspace"), seconds=seconds)
@@ -123,10 +138,12 @@ def invoke(options, prompt=None):
             if proposal:
                 governor.poll()
             if time.monotonic() >= until:
-                raise TimeoutError("native operation timed out; no automatic retry")
+                raise NativeOperationError("Native operation timed out. No automatic retry.")
             time.sleep(0.05)
-        if child.returncode or time.monotonic() >= until:
-            raise ValueError("native operation failed")
+        if child.returncode:
+            raise NativeOperationError("ChatGPT operation failed. No automatic retry.")
+        if time.monotonic() >= until:
+            raise NativeOperationError("Native operation timed out. No automatic retry.")
         if proposal:
             governor.poll(force=True)
         output.seek(0)
@@ -158,7 +175,12 @@ def propose(options, sandbox, infer=invoke):
     result = infer(options, prompt)
     if result.get("requests") != 1 or not isinstance(result.get("answer"), str):
         raise ValueError("native proposal response incomplete")
-    review = module["review_answer"](result["answer"], target, binding, sandbox, read_paths=list(files))
+    try:
+        review = module["review_answer"](result["answer"], target, binding, sandbox, read_paths=list(files))
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        raise NativeOperationError(
+            "One ChatGPT inference request completed, but the replacement failed local review. No automatic retry."
+        ) from error
     review["chatgpt"] = {"profile": "native-text-proposal", "model": options.model,
                          "requests": 1, "usage": result.get("usage"),
                          "snapshot_digest": manifest, "native_tools": False,

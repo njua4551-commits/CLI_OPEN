@@ -69,7 +69,8 @@ export function validateStream(raw, model) {
 }
 
 export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
-  const state = { requests: 0, completed: false, usage: null, status: null, answer: null, phase: "not-called" }
+  const state = { requests: 0, completed: false, usage: null, status: null, answer: null,
+    phase: "not-called", networkFailure: false }
   const fetch = async (input, init) => {
     if (state.requests !== 0) fail()
     state.phase = "request-validation"
@@ -113,31 +114,42 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
     headers.set("content-type", "application/json")
     headers.set("accept", "text/event-stream")
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(remaining)])
-    const response = await send(ENDPOINT, { method: "POST", headers, body, redirect: "error", signal })
+    let response
+    try {
+      response = await send(ENDPOINT, { method: "POST", headers, body, redirect: "error", signal })
+    } catch (error) {
+      state.networkFailure = !signal.aborted
+      throw error
+    }
     state.status = response.status
     if (!response.ok) {
       await response.body?.cancel()
       fail()
     }
     const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase()
-    if (!response.body || (type && type !== "text/event-stream")) {
+    if (!response.body || type !== "text/event-stream") {
+      state.phase = "stream-validation"
       await response.body?.cancel()
       fail()
     }
     state.phase = "stream-reading"
     const reader = response.body.getReader()
+    const cancel = () => { void reader.cancel().catch(() => {}) }
+    signal.addEventListener("abort", cancel, { once: true })
     const chunks = []
     let size = 0
     try {
       for (;;) {
         signal.throwIfAborted()
         const part = await reader.read()
+        signal.throwIfAborted()
         if (part.done) break
         size += part.value.byteLength
         if (size > MAX_RESPONSE) fail()
         chunks.push(part.value)
       }
     } finally {
+      signal.removeEventListener("abort", cancel)
       await reader.cancel().catch(() => {})
       reader.releaseLock()
     }

@@ -5,12 +5,14 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import runpy
 import shutil
 import socket
 import subprocess
 import sys
 import tempfile
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 PINS = json.loads((ROOT / "implementacion/pins.json").read_text(encoding="utf-8"))
@@ -28,6 +30,35 @@ def run(*args, timeout=120):
 
 def python(*args):
     run(sys.executable, "-I", "-B", *args)
+
+
+def chatgpt_preflight():
+    with tempfile.TemporaryDirectory(prefix="cli-open-chatgpt-check-") as directory:
+        profile = Path(directory) / "profile"
+
+        def invoke(command, *args):
+            return subprocess.run(
+                [ROOT / "bin/cli-open", command, "--profile", str(profile), *args],
+                cwd=ROOT, capture_output=True, text=True, timeout=45,
+            )
+
+        check = invoke("chatgpt-check")
+        assert check.returncode == 0, "Embedded SDK check failed"
+        assert json.loads(check.stdout) == {"sdk": "ready", "oauth_method": True, "inference_requests": 0}
+        login = invoke("chatgpt-login", "--seconds", "12")
+        assert login.returncode == 1 and "timed out" in login.stderr
+        attempt = re.search(r"https://auth\.openai\.com/\S+", login.stderr)
+        assert attempt, "Native browser handoff unavailable"
+        query = parse_qs(urlsplit(attempt.group()).query)
+        callback = urlsplit(query["redirect_uri"][0])
+        assert callback.hostname == "127.0.0.1" and callback.port and callback.path == "/auth/callback"
+        with socket.socket() as probe:
+            assert probe.connect_ex(("127.0.0.1", callback.port)) != 0, "OAuth callback remained open"
+        models = invoke("chatgpt-models")
+        assert models.returncode == 1 and "authentication is missing" in models.stderr
+        assert profile.stat().st_mode & 0o777 == 0o700
+        assert (profile / "native.sqlite").stat().st_mode & 0o777 == 0o600
+    print("PASS embedded OAuth check, browser preparation, timeout cleanup and private profile", flush=True)
 
 
 def preflight():
@@ -61,8 +92,7 @@ def preflight():
         python("tests/cachyos-run.py")
         python("tests/cachyos-project.py")
         python("tests/d0714-task.py")
-        with tempfile.TemporaryDirectory(prefix="cli-open-chatgpt-check-") as directory:
-            python("implementacion/supervisor", "chatgpt-check", "--profile", str(Path(directory) / "profile"))
+        chatgpt_preflight()
     elif os.environ.get("CI") == "true":
         raise SystemExit("BLOCKED: OpenCode CI requires pinned SDK dependencies")
     else:

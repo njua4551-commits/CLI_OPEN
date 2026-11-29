@@ -13,6 +13,7 @@ const location = Location.Ref.make({ directory: AbsolutePath.make(settings.direc
 const gate = oneShot(settings.model ?? "", settings.prompt ?? "", Date.now() + settings.seconds * 1000)
 const denied = async () => { throw new Error("model network disabled outside proposal") }
 let phase = "sdk-startup"
+let diagnostic = "SDK initialization failed."
 try {
   const report = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const host = yield* OpenCode.create({
@@ -32,6 +33,10 @@ try {
       fetch: settings.operation === "propose" ? gate.fetch : denied,
     })
     phase = "native-integration"
+    diagnostic = "Native ChatGPT integration or OAuth method unavailable."
+    // The pinned integration endpoint reads immediately. The model endpoint
+    // waits for the same location's built-in plugins to finish activation.
+    const available = yield* host.model.list({ location })
     const info = yield* host.integration.get({ integrationID, location })
     const methodAvailable = info.data.methods.some(method => method.type === "oauth" && method.id === methodID)
     if (settings.operation === "check") {
@@ -39,9 +44,12 @@ try {
       return { sdk: "ready", oauth_method: true, inference_requests: 0 }
     }
     if (settings.operation === "login") {
-      if (info.data.connections.length) throw new Error("profile already has a connection")
+      if (info.data.connections.length === 1 && info.data.connections[0].type === "credential" &&
+          info.data.connections[0].method === "oauth") return { connected: true }
+      if (info.data.connections.length) throw new Error("unexpected native connection")
       if (!methodAvailable) throw new Error("native ChatGPT method unavailable")
       phase = "browser-authorization"
+      diagnostic = "Browser authorization did not complete. Check account consent and the local callback."
       const started = yield* host.integration.oauth.connect({ integrationID, methodID, location })
       const attempt = started.data
       const url = new URL(attempt.url)
@@ -65,19 +73,22 @@ try {
           connected.data.connections[0].method !== "oauth") throw new Error("unexpected native connection")
       return { connected: true }
     }
+    diagnostic = "ChatGPT authentication is missing or incompatible. Run chatgpt-login with a dedicated profile."
     if (info.data.connections.length !== 1 || info.data.connections[0].type !== "credential" ||
         info.data.connections[0].method !== "oauth") throw new Error("dedicated native sign-in required")
     phase = "native-model-catalog"
-    const available = yield* host.model.list({ location })
+    diagnostic = "Native model catalog unavailable."
     const models = available.data.filter(model => model.providerID === "openai" &&
       model.enabled !== false && (model.type === undefined || model.type === "chat"))
       .map(model => ({ id: model.id, upstream: model.modelID }))
     if (settings.operation === "models")
       return { catalog: "pinned-sdk-not-live-entitlement", models, inference_requests: 0 }
     if (!settings.model || !settings.prompt) throw new Error("missing generation parameters")
+    diagnostic = "Selected model unavailable or aliased. Run chatgpt-models."
     if (!models.some(model => model.id === settings.model && model.upstream === settings.model))
       throw new Error("selected model unavailable or aliased; use chatgpt-models")
     phase = "native-generation"
+    diagnostic = "Native generation failed before a verified response."
     const model = Model.Ref.make({ providerID: Provider.ID.make("openai"), id: Model.ID.make(settings.model) })
     const answer = yield* host.experimental.generate.text({ model, prompt: settings.prompt })
     if (!gate.state.completed || gate.state.requests !== 1 ||
@@ -87,11 +98,23 @@ try {
   console.log(JSON.stringify(report))
 } catch {
   // Never dump SDK exceptions, response bodies or credential-bearing headers.
+  if (phase === "native-generation") {
+    const { status, networkFailure, phase: transport } = gate.state
+    if (status === 401) diagnostic = "ChatGPT authorization expired or was revoked. Sign in with a new private profile."
+    else if (status === 403) diagnostic = "ChatGPT denied authorization, model access or plan eligibility."
+    else if (status === 404) diagnostic = "ChatGPT model or Responses route unavailable."
+    else if (status === 429) diagnostic = "ChatGPT quota or rate limit reached."
+    else if (networkFailure) diagnostic = "ChatGPT network or TLS connection failed, or the provider redirected."
+    else if (transport.startsWith("stream-") || transport === "completed")
+      diagnostic = "ChatGPT returned an invalid or incomplete response."
+    else if (transport === "request-validation") diagnostic = "Native request rejected by the text transport."
+    else if (transport === "not-called")
+      diagnostic = "Native generation could not resolve the model or renew ChatGPT authorization."
+  }
+  console.error(diagnostic)
   console.error("ChatGPT operation failed at " + phase +
     "; transport stage: " + gate.state.phase +
     "; provider HTTP status: " + (gate.state.status ?? "not observed") +
     "; inference dispatches: " + gate.state.requests + ". No automatic retry.")
-  if (phase === "native-model-catalog") console.error("Run chatgpt-models to inspect the pinned native catalog.")
-  if (phase === "browser-authorization") console.error("Check the browser callback on the local machine and account consent.")
   process.exitCode = 1
 }

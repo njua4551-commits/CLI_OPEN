@@ -315,6 +315,12 @@ def main(argv=None):
         try:
             result = (module["propose"](options, bubblewrap_command) if options.command == "chatgpt-propose"
                       else module["invoke"](options))
+        except module["NativeOperationError"] as error:
+            print(error, file=sys.stderr)
+            return 1
+        except KeyboardInterrupt:
+            print("ChatGPT operation cancelled. No automatic retry.", file=sys.stderr)
+            return 130
         except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError):
             print("ChatGPT native text operation rejected or failed; no automatic retry.", file=sys.stderr)
             return 1

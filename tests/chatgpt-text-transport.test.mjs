@@ -80,3 +80,31 @@ test("provider rejection retains dispatch stage without storing error content", 
   assert.equal(gate.state.status, 403)
   assert.equal(gate.state.answer, null)
 })
+test("concurrent valid requests dispatch exactly once", async () => {
+  let calls = 0
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () => {
+    calls++
+    return new Response(stream, { headers: { "content-type": "text/event-stream" } })
+  })
+  const results = await Promise.allSettled([gate.fetch(request()), gate.fetch(request())])
+  assert.equal(results.filter(result => result.status === "fulfilled").length, 1)
+  assert.equal(calls, 1)
+})
+test("caller cancellation closes a stalled response reader", async () => {
+  const controller = new AbortController()
+  let started
+  const reading = new Promise(resolve => { started = resolve })
+  let cancelled = false
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () =>
+    new Response(new ReadableStream({
+      pull() { started() },
+      cancel() { cancelled = true },
+    }), { headers: { "content-type": "text/event-stream" } }))
+  const attempted = gate.fetch(request(), { signal: controller.signal })
+  await reading
+  controller.abort()
+  await assert.rejects(attempted)
+  assert.equal(cancelled, true)
+  assert.equal(gate.state.requests, 1)
+  assert.equal(gate.state.completed, false)
+})
