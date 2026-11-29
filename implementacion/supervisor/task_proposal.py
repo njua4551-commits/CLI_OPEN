@@ -52,7 +52,7 @@ def prepare(source, project, *, project_scope=False):
     return project, name, base
 
 
-def review_answer(answer, target, binding, sandbox, *, read_paths=None):
+def review_answer(answer, target, binding, sandbox, *, read_paths=None, create_paths=()):
     workspace = runpy.run_path(str(HERE / "workspace.py"))
     git = runpy.run_path(str(HERE / "workspace_git.py"))
     def unique(pairs):
@@ -76,9 +76,14 @@ def review_answer(answer, target, binding, sandbox, *, read_paths=None):
         binding = {name: [binding["source_version"], binding["source_digest"]]}
         read_paths = [name]
     edits = workspace["parse_request"](io.BytesIO(json.dumps(decoded).encode("ascii")))
-    if any(edit["operation"] != "replace" or edit["path"] not in binding for edit in edits):
+    allowed_create = set(create_paths)
+    if (name is not None and allowed_create or not allowed_create <= set(binding)
+            or any(binding[path] != [None, None] for path in allowed_create)):
+        raise ValueError("invalid new-file authorization")
+    if any(edit["path"] not in binding or edit["operation"] !=
+           ("create" if edit["path"] in allowed_create else "replace") for edit in edits):
         raise ValueError("model proposal exceeds the selected files")
-    if not {edit["path"] for edit in edits} <= set(read_paths or ()):
+    if not {edit["path"] for edit in edits if edit["operation"] == "replace"} <= set(read_paths or ()):
         raise ValueError("model proposed a replacement without reading its complete source")
     if any(hashlib.sha256(edit["text"].encode("utf-8")).hexdigest() == binding[edit["path"]][1] for edit in edits):
         raise ValueError("model proposed an unchanged replacement")

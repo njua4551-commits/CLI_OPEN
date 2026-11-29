@@ -7,9 +7,12 @@ to a new explicitly authorized inference request.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import runpy
+import sys
+import tempfile
 import time
 from types import SimpleNamespace
 
@@ -30,6 +33,60 @@ def feedback_for(report, validation):
     if len(value.encode("ascii")) > 4096 or policy["looks_secret"](value):
         raise ValueError("feedback exceeds its disclosure budget")
     return value
+
+
+def stage(operation, settings, seconds):
+    """Use a fresh child for each resource-admitted stage.
+
+    The existing governor sets inherited hard rlimits. Reapplying it inside
+    the development coordinator could permanently narrow later stages.
+    """
+    if not 1 <= seconds <= 300:
+        raise ValueError("invalid stage deadline")
+    owner = runpy.run_path(str(HERE / "task_owner.py"))
+    with tempfile.TemporaryFile() as output, owner["managed"](
+        [sys.executable, "-I", "-B", str(HERE / "development_stage.py"), operation],
+        env=os.environ.copy(), stdin=subprocess.PIPE, stdout=output,
+    ) as child:
+        child.communicate(json.dumps(settings, ensure_ascii=True).encode("ascii"), timeout=seconds + 2)
+        if child.returncode:
+            raise ValueError("development stage failed; no automatic retry")
+        output.seek(0)
+        raw = output.read(262145)
+        if len(raw) > 262144:
+            raise ValueError("development stage result exceeds limit")
+        result = json.loads(raw)
+        if not isinstance(result, dict):
+            raise ValueError("invalid development stage result")
+        return result
+
+
+def infer_stage(options, prompt):
+    return stage("infer", {"profile": str(options.profile), "model": options.model,
+                          "seconds": options.seconds, "prompt": prompt}, options.seconds)
+
+
+def validation_stage(root, proposal, digest, command, seconds, sandbox):
+    return stage("validate", {"root": str(root), "proposal": proposal, "approval": digest,
+                              "argv": command, "seconds": seconds}, seconds)
+
+
+def capture_new(root, names, workspace):
+    """Reserve absent paths whose existing parent chain is within the repo."""
+    if len(set(names)) != len(names):
+        raise ValueError("duplicate new-file path")
+    policy = workspace["WORKER_POLICY"]["canonical_relative"]
+    if any(not policy(name) or not workspace["NAME"].fullmatch(name)
+           or workspace["sensitive_path"](str(root / name)) for name in names):
+        raise ValueError("invalid new-file path")
+    directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for name in names:
+            if workspace["snapshot"](directory, name) is not None:
+                raise ValueError("new-file path already exists")
+    finally:
+        os.close(directory)
+    return {name: [None, None] for name in names}
 
 
 def develop(options, sandbox, *, infer=None, review=None, validate=None):
@@ -54,20 +111,27 @@ def develop(options, sandbox, *, infer=None, review=None, validate=None):
     project = runpy.run_path(str(HERE / "task_project.py"))
     git = runpy.run_path(str(HERE / "workspace_git.py"))
     workspace = runpy.run_path(str(HERE / "workspace.py"))
-    infer = chat["invoke"] if infer is None else infer
+    infer = infer_stage if infer is None else infer
     review = proposal["review_answer"] if review is None else review
-    validate = runpy.run_path(str(HERE / "candidate_validation.py"))["validate"] if validate is None else validate
+    validate = validation_stage if validate is None else validate
     target = proposal["prepare"](root, root, project_scope=True)
-    _, _, files, manifest, binding = project["capture"](root, options.include)
+    create = getattr(options, "create", [])
+    if len(options.include) + len(create) > 8 or set(create) & set(options.include):
+        raise ValueError("select at most eight distinct existing and new paths")
+    _, _, files, _, binding = project["capture"](root, options.include)
+    binding.update(capture_new(root, create, workspace))
+    manifest = hashlib.sha256(json.dumps(binding, sort_keys=True).encode("ascii")).hexdigest()
     sources = [{"path": name, "before_version": version, "before_sha256": digest}
                for name, (version, digest) in binding.items()]
     # Fail on dirty/untracked selected files before consuming model quota.
-    git["check_base"](root, target[2], [{**item, "operation": "replace"} for item in sources])
+    base_checks = [{**item, "operation": "create" if item["path"] in create else "replace"} for item in sources]
+    git["check_base"](root, target[2], base_checks)
+
     def verify():
         if git["base_commit"](root) != target[2]:
             raise ValueError("development Git base changed")
         workspace["verify_sources"](root, sources)
-        git["check_base"](root, target[2], [{**item, "operation": "replace"} for item in sources])
+        git["check_base"](root, target[2], base_checks)
     deadline = time.monotonic() + options.seconds
     attempts = []
     seen = set()
@@ -75,7 +139,7 @@ def develop(options, sandbox, *, infer=None, review=None, validate=None):
     last = None
     for attempt in range(1, options.attempts + 1):
         verify()
-        prompt = chat["prompt_for"](options.prompt, files, feedback=feedback)
+        prompt = chat["prompt_for"](options.prompt, files, feedback=feedback, create_paths=create)
         # Reserve time for isolated review and validation. All model requests
         # remain single-shot, using the existing native OAuth owner.
         remaining = int(deadline - time.monotonic())
@@ -87,7 +151,8 @@ def develop(options, sandbox, *, infer=None, review=None, validate=None):
         if result.get("requests") != 1 or not isinstance(result.get("answer"), str):
             raise ValueError("inference did not complete; no automatic retry")
         verify()
-        report = review(result["answer"], target, binding, sandbox, read_paths=list(files))
+        report = review(result["answer"], target, binding, sandbox, read_paths=list(files),
+                        **({"create_paths": create} if create else {}))
         identity = hashlib.sha256(json.dumps(report["proposal"], sort_keys=True).encode("ascii")).hexdigest()
         if identity in seen:
             raise ValueError("model repeated a failed proposal; no automatic retry")

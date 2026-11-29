@@ -8,7 +8,6 @@ import runpy
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 
@@ -30,6 +29,8 @@ os.execvpe(command[0], command, {"PATH": "/usr/bin:/bin", "HOME": "/tmp"})
 
 
 def extract_snapshot(archive, target):
+    """Retained legacy tar parser for callers/tests; not used by tree validation."""
+    import tarfile
     with tarfile.open(fileobj=archive, mode="r:") as source:
         for count, member in enumerate(source, start=1):
             path = PurePosixPath(member.name)
@@ -44,6 +45,59 @@ def extract_snapshot(archive, target):
                 with source.extractfile(member) as stream, destination.open("xb") as output:
                     shutil.copyfileobj(stream, output, length=65536)
                 destination.chmod(0o700 if member.mode & 0o100 else 0o600)
+
+
+def exact_snapshot(root, tree, target, git, deadline):
+    """Read tracked blobs, not git-archive's export-ignore/export-subst view."""
+    def remaining():
+        value = deadline - time.monotonic()
+        if value <= 0:
+            raise TimeoutError("snapshot deadline exceeded")
+        return value
+
+    # Bound the tree listing with a regular file and inherited per-child limit.
+    with tempfile.TemporaryFile() as listing:
+        def limit_listing():
+            _, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+            limit = 2 * 1024 * 1024
+            bound = limit if hard == resource.RLIM_INFINITY else min(hard, limit)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (bound, bound))
+
+        subprocess.run(
+            [git["GIT"], "-C", str(root), "ls-tree", "-rlz", tree],
+            env=git["ENV"], stdout=listing, stderr=subprocess.DEVNULL,
+            preexec_fn=limit_listing, check=True, timeout=remaining(),
+        )
+        listing.seek(0)
+        raw = listing.read(2 * 1024 * 1024 + 1)
+    if len(raw) > 2 * 1024 * 1024 or (raw and not raw.endswith(b"\0")):
+        raise ValueError("validation tree listing exceeds bounds")
+    entries = raw.rstrip(b"\0").split(b"\0") if raw else []
+    if len(entries) > 4096:
+        raise ValueError("validation tree has too many files")
+    total = 0
+    for entry in entries:
+        metadata, name = entry.split(b"\t", 1)
+        mode, kind, oid, size = metadata.split()
+        if mode not in (b"100644", b"100755") or kind != b"blob" or not size.isdigit():
+            raise ValueError("validation supports regular tracked files only")
+        path = PurePosixPath(os.fsdecode(name))
+        if (path.is_absolute() or not path.parts or any(part.casefold() == ".git" or part == ".."
+                                                       for part in path.parts)):
+            raise ValueError("unsafe validation path")
+        length = int(size)
+        total += length
+        if total > MAX_ARCHIVE:
+            raise ValueError("validation snapshot exceeds byte limit")
+        destination = target / path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("xb") as output:
+            subprocess.run([git["GIT"], "-C", str(root), "cat-file", "blob", oid.decode("ascii")],
+                           env=git["ENV"], stdout=output, stderr=subprocess.DEVNULL,
+                           timeout=remaining(), check=True)
+            if output.tell() != length:
+                raise ValueError("validation blob length changed")
+        destination.chmod(0o700 if mode == b"100755" else 0o600)
 
 
 def validate_command(command, seconds):
@@ -92,19 +146,7 @@ def validate_tree(root, tree, command, seconds, sandbox):
         governor = limits["admit"](seconds)
         stack.callback(governor.close)
         target = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="cli-open-validation-")))
-        with tempfile.TemporaryFile() as archive:
-            def limit_archive():
-                _, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
-                bound = MAX_ARCHIVE if hard == resource.RLIM_INFINITY else min(hard, MAX_ARCHIVE)
-                resource.setrlimit(resource.RLIMIT_FSIZE, (bound, bound))
-
-            subprocess.run(
-                [git["GIT"], "-c", "core.hooksPath=/dev/null", "-C", str(root), "archive", "--format=tar", tree],
-                stdout=archive, stderr=subprocess.DEVNULL, env=git["ENV"], preexec_fn=limit_archive,
-                timeout=max(0.001, deadline - time.monotonic()), check=True,
-            )
-            archive.seek(0)
-            extract_snapshot(archive, target)
+        exact_snapshot(root, tree, target, git, deadline)
         if time.monotonic() >= deadline:
             raise TimeoutError("validation expired during snapshot preparation")
         with tempfile.TemporaryFile() as log, owner["managed"](

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import runpy
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 
@@ -37,6 +38,17 @@ class DevelopmentTests(unittest.TestCase):
         self.assertEqual(self.git["git"](self.root, "status", "--porcelain"), b"")
         self.assertEqual(self.git["git"](self.root, "for-each-ref", "refs/heads/cli-open/"), b"")
         self.assertEqual(self.source.read_text(), "VALUE = 1\n")
+
+    def test_exact_snapshot_ignores_git_export_attributes(self):
+        self.root.joinpath(".gitattributes").write_text("example.py export-ignore\n")
+        self.git["git"](self.root, "add", ".gitattributes")
+        self.git["git"](self.root, "commit", "-m", "export attributes")
+        validation = runpy.run_path(str(HERE / "workspace_validation.py"))
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            validation["exact_snapshot"](self.root, self.git["base_commit"](self.root), target,
+                                         self.git, time.monotonic() + 10)
+            self.assertEqual((target / "example.py").read_text(), "VALUE = 1\n")
 
     def options(self, **overrides):
         values = dict(approve_chatgpt=True, accept_plan_output=True, attempts=2,
@@ -90,6 +102,13 @@ class DevelopmentTests(unittest.TestCase):
         self.source.write_text("VALUE = 999\n")
         with self.assertRaises(ValueError):
             self.flow["develop"](self.options(), None, infer=lambda *_: self.fail("unexpected inference"))
+
+    def test_new_file_scope_rejects_existing_and_outside_paths(self):
+        capture = self.flow["capture_new"]
+        self.assertEqual(capture(self.root, ["new_test.py"], self.workspace), {"new_test.py": [None, None]})
+        for path in ("example.py", "../outside.py", ".env", "new_test.py/child.py"):
+            with self.subTest(path=path), self.assertRaises((ValueError, OSError)):
+                capture(self.root, [path], self.workspace)
 
     def test_sensitive_feedback_and_large_feedback_rejected(self):
         report = {"proposal": {"edits": []}}

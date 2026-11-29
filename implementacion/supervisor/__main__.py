@@ -238,6 +238,8 @@ def main(argv=None):
     develop = commands.add_parser("chatgpt-develop", help="Bounded ChatGPT proposal, test and correction without publication")
     develop.add_argument("--profile", required=True, type=Path)
     develop.add_argument("--include", required=True, action="append")
+    develop.add_argument("--create", action="append", default=[],
+                         help="Authorize a specific absent file in an existing project directory")
     develop.add_argument("--model", required=True)
     develop.add_argument("--prompt", required=True)
     develop.add_argument("--approve-chatgpt", action="store_true")
