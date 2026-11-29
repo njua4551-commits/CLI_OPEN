@@ -1,5 +1,11 @@
 # Cambios
 
+## CachyOS scoped project tasks
+
+- Added supervised native project glob, grep and reading over explicitly authorized files.
+- Reused isolated editing and Git approval for model proposals that replace multiple selected files.
+- Added an operator-triggered command runner on the reviewed commit with bounded time, output and writable storage.
+
 ## CachyOS operator configuration
 
 - Added data-only local provider profiles and metadata-only Vercel catalog discovery.

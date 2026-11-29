@@ -1,5 +1,11 @@
 # Project state
 
+## CachyOS selected project task checkpoint
+
+Runtime checkpoint `db6c761a1e3c4bc10f8e1ca5a018dd73140d21c3`. The supervised SDK can search and read an explicit project snapshot. Model proposals can replace selected files through the existing review workflow. The operator can run a bounded validation command on the exact reviewed commit. The synthetic regression verifies denied unselected files, a two-file review commit, an isolated writable validation copy and deadline enforcement.
+
+Qwen3-1.7B observed native grep, native read and a grounded final answer on selected project files. Interactive continuity, native skill activation, additional F8.3 capabilities and authorized external inference remain open.
+
 ## CachyOS local provider profiles and skills discovery
 
 `run --local-profile` selects a stored loopback port and model using a bounded JSON file with exactly two fields. `find-skills` reports the Vercel catalog address and accepts a public search term for metadata lookup. Discovery runs without skill installation. Interactive continuity, multi-file supervision and native skill activation remain open.

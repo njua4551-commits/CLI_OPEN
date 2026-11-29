@@ -1,5 +1,9 @@
 # Continue CLI_OPEN
 
+## Project snapshots and validated review refs
+
+Use repeated `--include` flags to select project inputs. A local provider may return a reviewed multi-file replacement after reading its sources. `validate-review` executes an operator-chosen command against the exact local review ref. The next session boundary is multi-turn interactive continuity, with retained snapshot authority and one persistent request budget.
+
 ## Local configuration and skills discovery
 
 The local profile supplies the same effective port and model as the explicit flags. Public skill lookup is available in the checkout CLI. Native project tool exposure remains the next gate for the general agent and the self-development exercise.

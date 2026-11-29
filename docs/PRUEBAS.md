@@ -1,5 +1,11 @@
 # Pruebas y evidencia
 
+## CachyOS selected project tasks
+
+Portable, Linux and OpenCode passed for runtime `db6c761a1e3c4bc10f8e1ca5a018dd73140d21c3` on CachyOS. Portable ran 64 tests with one skip. The new composed fixture exercised glob, grep and read through the selected source manifest, denied the unselected decoy, created an approved two-file review commit, and validated that exact commit inside a private, bounded workspace. The host file and working tree stayed unchanged, and an over-deadline command was rejected.
+
+The Qwen3-1.7B project run returned a correct random release number after native grep and native read. The verified GGUF and llama.cpp artifacts were restored to the ignored `.fase1/model-fixtures/qwen3` directory after temporary storage cleanup. The real two-file proposal and self-development exercise have separate evidence gates.
+
 ## CachyOS provider profile and Vercel discovery
 
 Runtime checkpoint `281bbb383d13e59df079516941d7182171eecdd3`. Portable completed 64 tests with one skip, and Linux and OpenCode passed. The supervised proposal fixture used a local JSON profile for its approved review and explicit flags for the remaining cases. Portable covers rejection of duplicate keys, invalid ports and model IDs, extra destination fields, oversized profiles and invalid catalog queries.

@@ -4,6 +4,12 @@
 
 A local profile is an operator-selected input to the existing task owner. It supplies a model ID and loopback port. The schema has no credential, URL or permission fields. Catalog search reuses Vercel's public search endpoint with a fixed HTTPS destination and bounded response and time. Discovery and native skill activation have separate boundaries. [Vercel finder source](https://github.com/vercel-labs/skills/blob/main/src/find.ts)
 
+## Selected project snapshots and reviewed validation
+
+Project search is **EXTENSIBLE** through the existing OpenCode workspace driver and ripgrep spawner. The user selects canonical relative paths, and the supervisor snapshots only those files before allocating the SDK workspace. The filesystem adapter resolves only snapshot entries. The spawner maps native glob and grep arguments to an allowlisted ripgrep command in the private worker namespace. The durable task ledger binds the snapshot digest to a fresh local session.
+
+Multi-file proposals reuse the review-and-publish policy. Each replacement names an explicitly selected source that the model read. The supervisor checks the captured source signatures and Git base before and after isolated review. Validation runs an operator-selected command on the commit identified by the review ref, with explicit output and time limits, a bounded writable tmpfs and an archive limit.
+
 ## CachyOS run and native capability audit
 
 The supervised adapter requests ascending native message order before extracting the answer after the read. The authenticated gateway uses HTTP 429 for exhausted task reservations. The adapter maps that response to a terminal SDK error to avoid provider backoff and preserves the gateway's existing HTTP contract for other clients.

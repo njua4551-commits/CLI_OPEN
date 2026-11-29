@@ -33,6 +33,22 @@ For a local provider with Chat Completions JSON-schema support, add `--structure
 
 Save the local port and model in a JSON file such as `{"port":8080,"model":"local-model"}`. Pass it with `--local-profile ~/.config/cli-open/provider.json` in place of `--port` and `--model`. The profile accepts only those two fields and always uses loopback.
 
+Pass a project root as the source and repeat `--include` to select up to eight relative source files. OpenCode can glob, grep and read that local snapshot. The selected UTF-8 files share a 128 KiB limit. To request replacements in the selected files, use `--propose-edit` with the same root. Replacement inputs share a 4096-byte limit.
+
+```sh
+bin/cli-open run "$PWD" --include README.md --include implementacion/pins.json \
+  --local-profile ~/.config/cli-open/provider.json --prompt 'Find the pinned engine version.'
+```
+
+After creating an approved local review ref, run an explicit validation command against that commit:
+
+```sh
+bin/cli-open validate-review --approve "$digest" --seconds 90 "$PWD" -- \
+  python3 -I -B -m unittest discover -s tests
+```
+
+Validation reports the tested commit, exit code and bounded output. It uses a disposable writable copy of the Git archive with a private network. The validation command can use system binaries and committed project files.
+
 Run `bin/cli-open find-skills` for the catalog address or `bin/cli-open find-skills 'Python tests'` to send that public search term to Vercel. Results provide names and sources. Installing or loading a skill is a separate action. [Vercel Skills Directory](https://skills.sh/)
 
 The checkout launcher follows the Git revision in its checkout. To update a clean checkout on the release branch, use a fast-forward Git update, then rerun setup and `bin/cli-open doctor --require-ready`. To stop using the launcher, remove its bin directory from your PATH if you added it. Keep any state directories, local model files and Git reviews you want to retain.
