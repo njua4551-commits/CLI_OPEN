@@ -69,16 +69,37 @@ export function validateStream(raw, model) {
 }
 
 export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
-  const state = { requests: 0, completed: false, usage: null, status: null, answer: null }
+  const state = { requests: 0, completed: false, usage: null, status: null, answer: null, phase: "not-called" }
   const fetch = async (input, init) => {
+    if (state.requests !== 0) fail()
+    state.phase = "request-validation"
     const request = new Request(input, init)
-    if (request.url !== ENDPOINT || request.method !== "POST" || state.requests !== 0) fail()
+    if (request.url !== ENDPOINT || request.method !== "POST") fail()
     if (!request.headers.get("authorization")?.startsWith("Bearer ")) fail()
     // The native provider is configured with the public base URL, which
     // disables automatic compression at this pinned revision.
     if (request.headers.has("content-encoding")) fail()
-    const raw = await request.text()
-    if (bytes.encode(raw).length > MAX_REQUEST) fail()
+    // Enforce the size while consuming the Request, not after buffering it.
+    if (!request.body) fail()
+    const inputReader = request.body.getReader()
+    let inputSize = 0
+    const inputChunks = []
+    try {
+      for (;;) {
+        const part = await inputReader.read()
+        if (part.done) break
+        inputSize += part.value.byteLength
+        if (inputSize > MAX_REQUEST) fail()
+        inputChunks.push(part.value)
+      }
+    } finally {
+      await inputReader.cancel().catch(() => {})
+      inputReader.releaseLock()
+    }
+    const inputData = new Uint8Array(inputSize)
+    let inputOffset = 0
+    for (const chunk of inputChunks) { inputData.set(chunk, inputOffset); inputOffset += chunk.byteLength }
+    const raw = new TextDecoder("utf-8", { fatal: true }).decode(inputData)
     const body = JSON.stringify(normalizeBody(JSON.parse(raw), model, prompt))
     if (bytes.encode(body).length > MAX_REQUEST) fail()
     const remaining = deadlineMs - Date.now()
@@ -86,6 +107,7 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
     // Reserve synchronously before any asynchronous network operation.
     if (state.requests !== 0) fail()
     state.requests++
+    state.phase = "provider-dispatch"
     const headers = new Headers(request.headers)
     headers.delete("content-length")
     headers.set("content-type", "application/json")
@@ -102,6 +124,7 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
       await response.body?.cancel()
       fail()
     }
+    state.phase = "stream-reading"
     const reader = response.body.getReader()
     const chunks = []
     let size = 0
@@ -121,8 +144,10 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
     const data = new Uint8Array(size)
     let offset = 0
     for (const chunk of chunks) { data.set(chunk, offset); offset += chunk.byteLength }
+    state.phase = "stream-validation"
     const report = validateStream(new TextDecoder("utf-8", { fatal: true }).decode(data), model)
     state.completed = true
+    state.phase = "completed"
     state.usage = report.usage
     state.answer = report.answer
     // Only a verified terminal stream is returned to native generation.

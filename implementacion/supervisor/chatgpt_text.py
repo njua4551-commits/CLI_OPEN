@@ -27,6 +27,12 @@ def prompt_for(prompt, files):
     if sum(map(len, files.values())) > 4096:
         raise ValueError("ChatGPT proposals are limited to 4096 selected source bytes")
     data = {name: value.decode("utf-8") for name, value in files.items()}
+    # Reserve room for JSON escaping and modest growth before consuming quota.
+    # This is a baseline size check, not a guarantee about model output.
+    baseline = {"edits": [{"operation": "replace", "path": name, "text": text}
+                           for name, text in data.items()]}
+    if len(json.dumps(baseline, ensure_ascii=True).encode("ascii")) > 6144:
+        raise ValueError("selected source leaves too little room for an 8192-byte proposal")
     policy = runpy.run_path(str(HERE.parent / "context_policy.py"))
     if policy["looks_secret"](prompt) or any(policy["looks_secret"](value) for value in data.values()):
         raise ValueError("potential credential in selected content")
@@ -63,8 +69,13 @@ def invoke(options, prompt=None):
             or git("hash-object", "bun.lock").decode() != pins["sdk_lock_git_hash"]
             or git("status", "--porcelain", "--untracked-files=no")):
         raise ValueError("pinned SDK source mismatch")
-    login = prompt is None
-    if login:
+    operation = {"chatgpt-login": "login", "chatgpt-models": "models", "chatgpt-check": "check",
+                 "chatgpt-propose": "propose"}.get(options.command)
+    if operation is None or (operation == "propose") != (prompt is not None):
+        raise ValueError("invalid native operation")
+    login = operation == "login"
+    proposal = operation == "propose"
+    if operation in ("login", "check"):
         profile.mkdir(mode=0o700, exist_ok=True)
     info = owner["private_info"](profile, directory=True)
     with ExitStack() as stack:
@@ -74,7 +85,7 @@ def invoke(options, prompt=None):
             raise ValueError("native profile changed")
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         db = profile / "native.sqlite"
-        if login and not db.exists():
+        if operation in ("login", "check") and not db.exists():
             new = os.open(db, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
             os.close(new)
         owner["private_info"](db)
@@ -92,11 +103,11 @@ def invoke(options, prompt=None):
                "XDG_CONFIG_HOME": str(profile / "config"), "XDG_DATA_HOME": str(profile / "data"),
                "XDG_STATE_HOME": str(profile / "state"), "XDG_CACHE_HOME": str(profile / "cache"),
                "OPENCODE_CONFIG_PROJECT_DISABLE": "true", "OPENCODE_DISABLE_MODELS_FETCH": "true"}
-        settings = dict(operation="login" if login else "propose", database=str(db),
+        settings = dict(operation=operation, database=str(db),
                         directory=str(stage / "workspace"), seconds=seconds)
-        if not login:
+        if proposal:
             settings.update(model=options.model, prompt=prompt)
-        if not login:
+        if proposal:
             governor = owner["RESOURCE_LIMITS"]["admit"](seconds, mode="enforce")
             stack.callback(governor.close)
         output = stack.enter_context(tempfile.TemporaryFile())
@@ -109,19 +120,25 @@ def invoke(options, prompt=None):
         child.stdin.write(json.dumps(settings).encode("ascii"))
         child.stdin.close()
         while child.poll() is None:
-            if not login:
+            if proposal:
                 governor.poll()
             if time.monotonic() >= until:
                 raise TimeoutError("native operation timed out; no automatic retry")
             time.sleep(0.05)
         if child.returncode or time.monotonic() >= until:
             raise ValueError("native operation failed")
-        if not login:
+        if proposal:
             governor.poll(force=True)
         output.seek(0)
         result = json.loads(output.read(65537))
         if login and result != {"connected": True}:
             raise ValueError("native sign-in not confirmed")
+        if operation == "check" and result != {"sdk": "ready", "oauth_method": True, "inference_requests": 0}:
+            raise ValueError("native SDK check not confirmed")
+        if operation == "models" and (result.get("catalog") != "pinned-sdk-not-live-entitlement"
+                                      or result.get("inference_requests") != 0
+                                      or not isinstance(result.get("models"), list)):
+            raise ValueError("native catalog check not confirmed")
         return result
 
 

@@ -1,5 +1,9 @@
 # Project state
 
+## ChatGPT bridge audit follow-up
+
+An independent reviewer reported five passing Node tests and three passing Python tests for `dbaa74b`. The Python tests already run through unittest discovery in Portable. The pinned SDK fallback set contains 22 slugs, including GPT-6.2; it is not a live account entitlement check. This follow-up adds native SDK startup/OAuth-method qualification without login, a non-inference pinned model catalog command, stage-only diagnostics, an input size preflight accounting for JSON escaping, and bounded request-body reads. Local browser callback is the supported CachyOS path; remote/headless OAuth is deferred. Live sign-in and inference remain unqualified. The new offline SDK check is registered in the existing OpenCode profile, not a paid request.
+
 ## Candidate · Native ChatGPT reviewed text proposal
 
 The qualified baseline is `b0494eb`. This candidate adds an opt-in dedicated native SDK OAuth profile and one stateless text proposal using explicitly selected source content, followed by the existing isolated review. No OAuth credential is copied into a task database, environment variable, gateway or tool process. The public Responses fetch guard checks the exact model, submitted content, destination and completed SSE; it rejects tools, redirects, retries and incomplete output. Native login/refresh remain owned by the pinned SDK and are not mediated by the model fetch guard. The native text route is separate from the persistent supervised tool gateway. The upstream plan preview lacks a strict output-token cap, and the operator must explicitly accept that limitation. The account-backed path, SDK binding, and self-development qualification are pending execution. No remote inference runs automatically in CI.

@@ -61,6 +61,8 @@ def preflight():
         python("tests/cachyos-run.py")
         python("tests/cachyos-project.py")
         python("tests/d0714-task.py")
+        with tempfile.TemporaryDirectory(prefix="cli-open-chatgpt-check-") as directory:
+            python("implementacion/supervisor", "chatgpt-check", "--profile", str(Path(directory) / "profile"))
     elif os.environ.get("CI") == "true":
         raise SystemExit("BLOCKED: OpenCode CI requires pinned SDK dependencies")
     else:

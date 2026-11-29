@@ -66,3 +66,17 @@ test("expiry and invalid streams fail closed", async () => {
   await assert.rejects(gate.fetch(request()))
   assert.equal(gate.state.completed, false)
 })
+
+test("oversized request rejected before dispatch with safe stage", async () => {
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () => assert.fail("unexpected dispatch"))
+  await assert.rejects(gate.fetch(request({ ...body, padding: "x".repeat(32768) })))
+  assert.equal(gate.state.phase, "request-validation")
+  assert.equal(gate.state.requests, 0)
+})
+test("provider rejection retains dispatch stage without storing error content", async () => {
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () => new Response("private error", { status: 403 }))
+  await assert.rejects(gate.fetch(request()))
+  assert.equal(gate.state.phase, "provider-dispatch")
+  assert.equal(gate.state.status, 403)
+  assert.equal(gate.state.answer, null)
+})

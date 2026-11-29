@@ -24,6 +24,12 @@ class ChatGPTTextTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.module["prompt_for"](prompt, files)
 
+    def test_escaped_source_rejected_before_inference(self):
+        # UTF-8 source fits 4096 bytes, but ASCII JSON escaping does not
+        # leave enough room for the full replacement result.
+        with self.assertRaisesRegex(ValueError, "too little room"):
+            self.module["prompt_for"]("change", {"a.py": ("雪" * 1200).encode("utf-8")})
+
     def test_requires_both_approvals_before_access(self):
         for approval, output in ((False, False), (True, False), (False, True)):
             options = SimpleNamespace(approve_chatgpt=approval, accept_plan_output=output)

@@ -206,6 +206,12 @@ def main(argv=None):
     chat_login = commands.add_parser("chatgpt-login", help="Connect a dedicated native ChatGPT OAuth profile")
     chat_login.add_argument("--profile", type=Path, required=True)
     chat_login.add_argument("--seconds", type=int, default=300)
+    chat_check = commands.add_parser("chatgpt-check", help="Check native SDK OAuth method without sign-in or inference")
+    chat_check.add_argument("--profile", type=Path, required=True)
+    chat_check.add_argument("--seconds", type=int, default=30)
+    chat_models = commands.add_parser("chatgpt-models", help="Show the connected profile's pinned SDK model catalog without inference")
+    chat_models.add_argument("--profile", type=Path, required=True)
+    chat_models.add_argument("--seconds", type=int, default=30)
     chat_propose = commands.add_parser("chatgpt-propose", help="Prepare a reviewed proposal with one native ChatGPT text request")
     chat_propose.add_argument("source", type=Path)
     chat_propose.add_argument("--profile", type=Path, required=True)
@@ -304,11 +310,11 @@ def main(argv=None):
         except ValueError as error:
             print(error, file=sys.stderr)
             return 1
-    elif options.command in ("chatgpt-login", "chatgpt-propose"):
+    elif options.command in ("chatgpt-login", "chatgpt-propose", "chatgpt-check", "chatgpt-models"):
         module = runpy.run_path(str(Path(__file__).with_name("chatgpt_text.py")))
         try:
-            result = (module["invoke"](options) if options.command == "chatgpt-login"
-                      else module["propose"](options, bubblewrap_command))
+            result = (module["propose"](options, bubblewrap_command) if options.command == "chatgpt-propose"
+                      else module["invoke"](options))
         except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError):
             print("ChatGPT native text operation rejected or failed; no automatic retry.", file=sys.stderr)
             return 1
