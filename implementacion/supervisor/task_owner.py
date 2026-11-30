@@ -98,6 +98,7 @@ def policy_files(mcp=False):
     """Return every source file bound to the recovery policy digest."""
     files = [HERE / "task_run.ts", HERE / "task_sdk.ts", HERE / "task_trace.ts", HERE / "task_read_worker.py",
              HERE / "task_owner.py", HERE / "workspace.py", HERE / "workspace_limits.py",
+             HERE / "responses_tool_guard.mjs",
              HERE / "resource_limits.py", HERE / "task_limits.py",
              HERE.parent / "context_policy.py", HERE.parent / "pins.json", HERE.parent / "gateway" / "__main__.py",
              HERE.parent / "gateway" / "task_ledger.py", HERE.parent / "gateway" / "remote_transport.py",
@@ -321,7 +322,7 @@ def run_owned(options, sandbox, stack):
     for name, target in {"@opencode/sdk": sdk, "@opencode/core": sdk.parent / "core",
                          "effect": sdk / "node_modules/effect"}.items():
         (stage / "node_modules" / name).symlink_to(target)
-    for module in ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_project.ts"):
+    for module in ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_project.ts", "responses_tool_guard.mjs"):
         shutil.copyfile(HERE / module, stage / module)
     if mcp:
         shutil.copyfile(HERE / "task_mcp.ts", stage / "task_mcp.ts")

@@ -1,0 +1,288 @@
+// Protocol qualification for the fresh native read-only SDK profile.
+// No token extraction, provider registration, network destination selection,
+// tool execution, or OAuth admission is implemented here. The existing owner
+// and ledger retain permission, isolation, dispatch and budget authority.
+const encoder = new TextEncoder()
+const MAX_REQUEST = 131072
+const MAX_RESPONSE = 262144
+const MAX_CALLS = 32
+const MAX_ARGUMENTS = 8192
+const fail = () => { throw new Error("Native Responses tool contract rejected") }
+const object = value => value !== null && typeof value === "object" && !Array.isArray(value)
+const text = value => typeof value === "string" && encoder.encode(value).length <= MAX_REQUEST
+const identity = value => typeof value === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(value)
+const allowedFields = (value, fields) => object(value) && Object.keys(value).every(key => fields.includes(key))
+const keyOf = item => item.namespace ? item.namespace + "." + item.name : item.name
+
+function argumentsFor(value) {
+  if (!text(value) || encoder.encode(value).length > MAX_ARGUMENTS) fail()
+  let parsed
+  try { parsed = JSON.parse(value) } catch { fail() }
+  if (!object(parsed)) fail()
+  return parsed
+}
+
+function equal(a, b) {
+  if (a === b) return true
+  if (Array.isArray(a) || Array.isArray(b))
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => equal(x, b[i]))
+  return object(a) && object(b) && Object.keys(a).length === Object.keys(b).length &&
+    Object.keys(a).every(k => Object.hasOwn(b, k) && equal(a[k], b[k]))
+}
+
+function layout(tools, allowed, declared, inPlace, count) {
+  if (!Array.isArray(tools) || tools.length > 64) fail()
+  const batch = new Set()
+  function leaf(tool, namespace) {
+    if (!allowedFields(tool, ["type", "name", "description", "parameters", "strict"]) ||
+        tool.type !== "function" || !identity(tool.name) ||
+        (tool.description !== undefined && !text(tool.description)) ||
+        (tool.parameters !== undefined && !object(tool.parameters)) ||
+        (tool.strict !== undefined && typeof tool.strict !== "boolean")) fail()
+    const key = namespace ? namespace + "." + tool.name : tool.name
+    if (!allowed.has(key) || batch.has(key) || ++count.value > 64) fail()
+    // A native in-place declaration can redefine only an earlier in-place
+    // declaration. It cannot silently replace a top-level definition.
+    if (declared.has(key) && (!inPlace || declared.get(key) !== "in-place")) fail()
+    declared.set(key, inPlace ? "in-place" : "top")
+    batch.add(key)
+  }
+  for (const tool of tools) {
+    if (tool?.type === "namespace") {
+      if (!allowedFields(tool, ["type", "name", "description", "tools"]) ||
+          !identity(tool.name) || !text(tool.description) || !Array.isArray(tool.tools) ||
+          !tool.tools.length || tool.tools.length > 64) fail()
+      for (const child of tool.tools) leaf(child, tool.name)
+    } else leaf(tool)
+  }
+}
+
+function messageContent(value) {
+  return text(value) || Array.isArray(value) && value.every(part =>
+    allowedFields(part, ["type", "text", "annotations"]) &&
+    ["input_text", "output_text"].includes(part.type) && text(part.text))
+}
+
+const requestFields = ["model", "input", "instructions", "tools", "tool_choice", "store", "stream",
+  "max_output_tokens", "parallel_tool_calls", "temperature", "top_p", "text", "reasoning", "prompt_cache_key",
+  "include", "service_tier"]
+
+// Verify the SDK's exact stateless conversation, including the calls previously
+// issued by verified responses and their corresponding native tool results.
+// This is independent of the workspace's resource/path permission checks.
+export function inspectRequest(body, model, allowed, history = new Map()) {
+  if (!allowedFields(body, requestFields) || body.model !== model ||
+      body.stream !== true || body.store !== false ||
+      !Array.isArray(body.input) || body.input.length < 1 || body.input.length > 128 ||
+      encoder.encode(JSON.stringify(body)).length > MAX_REQUEST) fail()
+  const declared = new Map(), count = { value: 0 }
+  layout(body.tools ?? [], allowed, declared, false, count)
+  const seenCalls = new Set(), seenResults = new Set()
+  let users = 0
+  for (const item of body.input) {
+    if (!object(item)) fail()
+    if (item.type === "additional_tools") {
+      if (!allowedFields(item, ["type", "role", "tools"]) || item.role !== "developer" || !item.tools?.length) fail()
+      layout(item.tools, allowed, declared, true, count)
+    } else if (item.type === "message") {
+      if (!allowedFields(item, ["type", "role", "content", "id", "status", "phase"]) ||
+          !["system", "developer", "user", "assistant"].includes(item.role) ||
+          !messageContent(item.content)) fail()
+      if (item.role === "user") users++
+    } else if (item.type === "function_call") {
+      if (!allowedFields(item, ["type", "id", "call_id", "name", "namespace", "arguments", "status"]) ||
+          !identity(item.call_id) || !identity(item.name) ||
+          (item.namespace !== undefined && !identity(item.namespace)) ||
+          seenCalls.has(item.call_id) || !history.has(item.call_id)) fail()
+      const prior = history.get(item.call_id)
+      if (prior.name !== keyOf(item) || !equal(prior.args, argumentsFor(item.arguments))) fail()
+      seenCalls.add(item.call_id)
+    } else if (item.type === "function_call_output") {
+      if (!allowedFields(item, ["type", "call_id", "output", "id", "status"]) ||
+          !seenCalls.has(item.call_id) || seenResults.has(item.call_id) || !messageContent(item.output)) fail()
+      seenResults.add(item.call_id)
+    } else if (item.type === "reasoning") {
+      if (!allowedFields(item, ["type", "id", "summary", "encrypted_content", "status"]) ||
+          (item.encrypted_content !== undefined && !text(item.encrypted_content))) fail()
+    } else fail()
+  }
+  if (users !== 1 || seenCalls.size !== history.size || seenResults.size !== history.size) fail()
+  const choice = body.tool_choice ?? "auto"
+  if (!["auto", "none", "required"].includes(choice) &&
+      (!allowedFields(choice, ["type", "name", "namespace"]) || choice.type !== "function" ||
+       !declared.has(keyOf(choice)))) fail()
+  return new Set(choice === "none" ? [] : typeof choice === "object" ? [keyOf(choice)] : declared.keys())
+}
+
+// Pure preview request projection. Not connected to a real account. Do not
+// forward this to a provider until durable admission, auth and live model
+// eligibility have been qualified. The preview does not accept max_output_tokens.
+export function planBody(body, model, allowed, history = new Map()) {
+  inspectRequest(body, model, allowed, history)
+  const result = {
+    model, input: body.input.map(item => item.type === "message" && item.role === "system"
+      ? { ...item, role: "developer" } : item), store: false, stream: true,
+  }
+  for (const field of ["instructions", "tools", "tool_choice", "parallel_tool_calls", "text",
+    "reasoning", "prompt_cache_key", "include", "service_tier"])
+    if (body[field] !== undefined) result[field] = body[field]
+  return result
+}
+
+// Verify the complete bounded stream before native SDK tool dispatch. Compare
+// added/delta/done and final items; reject unadvertised, duplicate, orphan or
+// mismatched calls. A failure never authorizes a new local request.
+export function verifyToolStream(raw, model, advertised, previous = new Map()) {
+  if (typeof raw !== "string" || encoder.encode(raw).length > MAX_RESPONSE) fail()
+  let id, complete = false, sentinel = false, usage = null
+  const active = new Map(), finished = new Map(), calls = new Map()
+  const passive = new Set(["response.in_progress", "response.content_part.added", "response.content_part.done",
+    "response.output_text.delta", "response.output_text.done", "response.reasoning_summary_part.added",
+    "response.reasoning_summary_part.done", "response.reasoning_summary_text.delta", "response.reasoning_summary_text.done"])
+  function checkCall(item) {
+    if (!identity(item.id) || !identity(item.call_id) || !identity(item.name) ||
+        (item.namespace !== undefined && !identity(item.namespace)) ||
+        !advertised.has(keyOf(item)) || previous.has(item.call_id)) fail()
+  }
+  for (const frame of raw.split(/\r?\n\r?\n/)) {
+    const lines = frame.split(/\r?\n/)
+    const payload = lines.filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart()).join("\n")
+    if (!payload) continue
+    if (payload === "[DONE]") {
+      if (!complete || sentinel) fail()
+      sentinel = true
+      continue
+    }
+    if (complete) fail()
+    let event
+    try { event = JSON.parse(payload) } catch { fail() }
+    if (!object(event)) fail()
+    const names = lines.filter(line => line.startsWith("event:")).map(line => line.slice(6).trim())
+    if (names.length && (names.length !== 1 || names[0] !== event.type)) fail()
+    if (event.type === "response.created") {
+      if (id || !identity(event.response?.id) || event.response.model !== model) fail()
+      id = event.response.id
+      continue
+    }
+    if (!id || (event.response?.id !== undefined && event.response.id !== id)) fail()
+    if (event.type === "response.output_item.added" || event.type === "response.output_item.done") {
+      const item = event.item
+      if (!object(item) || !["function_call", "message", "reasoning"].includes(item.type) ||
+          !identity(item.id) || !Number.isSafeInteger(event.output_index) || event.output_index < 0 ||
+          event.output_index >= MAX_CALLS) fail()
+      const index = event.output_index
+      if (event.type.endsWith(".added")) {
+        if (active.has(index) || finished.has(index) || [...active.values()].some(v => v.item.id === item.id) ||
+            [...finished.values()].some(v => v.id === item.id)) fail()
+        if (item.type === "function_call") {
+          checkCall(item)
+          if (item.arguments !== "" || [...active.values()].some(v => v.item.call_id === item.call_id) ||
+              calls.has(item.call_id)) fail()
+        }
+        active.set(index, { item, delta: "", argsDone: false })
+      } else {
+        const entry = active.get(index)
+        if (!entry || entry.item.id !== item.id || entry.item.type !== item.type) fail()
+        if (item.type === "function_call") {
+          checkCall(item)
+          if (item.call_id !== entry.item.call_id || keyOf(item) !== keyOf(entry.item) ||
+              !entry.argsDone || item.arguments !== entry.delta || calls.has(item.call_id)) fail()
+          calls.set(item.call_id, { name: keyOf(item), args: argumentsFor(item.arguments) })
+          if (calls.size + previous.size > MAX_CALLS) fail()
+        }
+        active.delete(index)
+        finished.set(index, item)
+      }
+    } else if (event.type === "response.function_call_arguments.delta" ||
+               event.type === "response.function_call_arguments.done") {
+      const entry = active.get(event.output_index)
+      if (!entry || entry.item.type !== "function_call" || entry.item.id !== event.item_id || entry.argsDone) fail()
+      if (event.type.endsWith(".delta")) {
+        if (typeof event.delta !== "string") fail()
+        entry.delta += event.delta
+        if (encoder.encode(entry.delta).length > MAX_ARGUMENTS) fail()
+      } else {
+        if (event.arguments !== entry.delta) fail()
+        argumentsFor(entry.delta)
+        entry.argsDone = true
+      }
+    } else if (event.type === "response.completed") {
+      const response = event.response
+      if (response?.id !== id || response.model !== model || response.status !== "completed" ||
+          active.size || !Array.isArray(response.output) || response.output.length !== finished.size ||
+          response.output.some((item, index) => !equal(item, finished.get(index)))) fail()
+      if (response.usage !== undefined) {
+        const { input_tokens: input, output_tokens: output } = response.usage
+        if (![input, output].every(n => Number.isSafeInteger(n) && n >= 0)) fail()
+        usage = { input, output }
+      }
+      complete = true
+    } else if (!passive.has(event.type)) fail()
+  }
+  if (!complete || !finished.size) fail()
+  return { calls, usage }
+}
+
+async function boundedBody(body, limit, signal) {
+  if (!body) fail()
+  const reader = body.getReader(), decoder = new TextDecoder("utf-8", { fatal: true })
+  let size = 0, raw = ""
+  const cancel = () => { void reader.cancel().catch(() => {}) }
+  signal?.addEventListener("abort", cancel, { once: true })
+  try {
+    for (;;) {
+      signal?.throwIfAborted()
+      const part = await reader.read()
+      signal?.throwIfAborted()
+      if (part.done) break
+      size += part.value.byteLength
+      if (size > limit) fail()
+      raw += decoder.decode(part.value, { stream: true })
+    }
+    return raw + decoder.decode()
+  } finally {
+    signal?.removeEventListener("abort", cancel)
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+}
+
+// Local-only integration: the existing authenticated gateway owns the durable
+// reservations. The guard cannot route to an account endpoint or retry.
+export function localToolGuard(endpoint, model, names, send = globalThis.fetch) {
+  const url = new URL(endpoint)
+  if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" ||
+      url.pathname !== "/v1/responses" || !url.port || url.search || url.hash || url.username || url.password) fail()
+  const allowed = new Set(names), history = new Map()
+  let busy = false, closed = false
+  return async request => {
+    if (closed || busy || request.url !== endpoint || request.method !== "POST") fail()
+    busy = true
+    try {
+      const raw = await boundedBody(request.body, MAX_REQUEST, request.signal)
+      const body = JSON.parse(raw)
+      const advertised = inspectRequest(body, model, allowed, history)
+      // Exercise the same pure preview projection without sending it: local
+      // providers still require their own explicit output budget.
+      planBody(body, model, allowed, history)
+      const headers = new Headers(request.headers)
+      headers.delete("content-length")
+      const response = await send(endpoint, { method: "POST", headers, body: raw,
+        redirect: "error", signal: request.signal })
+      if (response.status !== 200 || response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "text/event-stream") {
+        await response.body?.cancel().catch(() => {})
+        // Preserve gateway HTTP budget denial for the existing SDK adapter.
+        if (response.status === 429) { closed = true; return new Response(null, { status: 429 }) }
+        fail()
+      }
+      const stream = await boundedBody(response.body, MAX_RESPONSE, request.signal)
+      const verified = verifyToolStream(stream, model, advertised, history)
+      for (const [id, call] of verified.calls) history.set(id, call)
+      if (!verified.calls.size) closed = true
+      return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } })
+    } catch (error) {
+      closed = true
+      throw error
+    } finally { busy = false }
+  }
+}

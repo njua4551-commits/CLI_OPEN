@@ -5,6 +5,7 @@ import { makeMemoryDriver } from "@opencode/core/environment/index"
 import { DateTime, Effect, Layer } from "effect"
 import { createTaskHost } from "./task_sdk"
 import { projectScope } from "./task_project"
+import { localToolGuard } from "./responses_tool_guard.mjs"
 // Optional MCP implementation and its process adapter are loaded only for MCP tasks.
 const entryAt = performance.now()
 
@@ -32,6 +33,8 @@ const baseURL = `http://127.0.0.1:${settings.port}/v1`
 const endpoint = baseURL + (settings.responses ? "/responses" : "/chat/completions")
 const provider = "supervised"
 const model = Model.Ref.make({ providerID: Provider.ID.make(provider), id: Model.ID.make(settings.model) })
+const guardedFetch = settings.responses ? localToolGuard(endpoint, settings.model,
+  settings.projectFiles ? ["read", "glob", "grep"] : ["read"]) : undefined
 const info = { type: "file" as const, size: settings.size, mtimeMs: 0 }
 const project = settings.projectFiles ? projectScope(settings.directory, settings.projectFiles) : undefined
 const stat = (path: string) => project
@@ -200,7 +203,7 @@ try {
             method: request.method, headers, body: JSON.stringify(body), signal: request.signal,
           })
         }
-        const response = await fetch(request, { redirect: "error" })
+        const response = guardedFetch ? await guardedFetch(request) : await fetch(request, { redirect: "error" })
         // The authenticated gateway reserves 429 for a terminal task budget denial.
         // Translate it at the SDK boundary so provider backoff does not retry it.
         if (response.status === 429) {

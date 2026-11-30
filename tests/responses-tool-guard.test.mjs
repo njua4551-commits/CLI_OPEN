@@ -1,0 +1,111 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { inspectRequest, planBody, verifyToolStream, localToolGuard } from "../implementacion/supervisor/responses_tool_guard.mjs"
+
+const allowed = new Set(["read", "glob", "grep"])
+const read = { type: "function", name: "read", parameters: { type: "object" } }
+const message = { type: "message", role: "user", content: "Read the selected file." }
+const base = { model: "fixture", store: false, stream: true, input: [message], tools: [read], max_output_tokens: 512 }
+const call = { type: "function_call", id: "fc_read", call_id: "call_read", name: "read", arguments: '{"path":"selected.txt"}' }
+const answer = { type: "message", id: "msg_answer", role: "assistant", content: [{ type: "output_text", text: "fixture" }] }
+const identity = { id: "resp_fixture", model: "fixture" }
+const created = { type: "response.created", response: identity }
+const add = { type: "response.output_item.added", output_index: 0, item: { ...call, arguments: "" } }
+const delta = { type: "response.function_call_arguments.delta", item_id: call.id, output_index: 0, delta: call.arguments }
+const done = { type: "response.function_call_arguments.done", item_id: call.id, output_index: 0, arguments: call.arguments }
+const itemDone = { type: "response.output_item.done", output_index: 0, item: call }
+const completed = item => ({ type: "response.completed", response: { ...identity, status: "completed", output: [item],
+  usage: { input_tokens: 10, output_tokens: 2 } } })
+const sse = events => events.map(event => "data: " + JSON.stringify(event) + "\n\n").join("")
+const toolEvents = [created, add, delta, done, itemDone, completed(call)]
+const toolStream = sse(toolEvents)
+const answerStream = sse([created, { type: "response.output_item.added", output_index: 0, item: { ...answer, content: [] } },
+  { type: "response.output_item.done", output_index: 0, item: answer }, completed(answer)])
+
+test("preview projection preserves local function layout and stateless history but omits unsupported sampling and output controls", () => {
+  const namespace = { type: "namespace", name: "project", description: "Selected files", tools: [read] }
+  const names = new Set(["project.read"])
+  const body = { ...base, tools: [], temperature: 0.2, top_p: 0.9,
+    input: [{ type: "message", role: "system", content: "Trusted SDK instruction." },
+      { type: "additional_tools", role: "developer", tools: [namespace] }, message] }
+  const projected = planBody(body, "fixture", names)
+  assert.equal(projected.input[0].role, "developer")
+  assert.deepEqual(projected.input[1], body.input[1])
+  assert.equal(projected.max_output_tokens, undefined)
+  assert.equal(projected.temperature, undefined)
+  assert.equal(projected.top_p, undefined)
+  assert.equal(body.input[0].role, "system")
+})
+
+test("rejects hosted/custom tools, escalation, server state, duplicated declarations and spoofed history", () => {
+  for (const body of [
+    { ...base, tools: [{ type: "web_search" }] },
+    { ...base, tools: [{ type: "custom", name: "read" }] },
+    { ...base, tools: [{ ...read, name: "shell" }] },
+    { ...base, tools: [read, read] },
+    { ...base, previous_response_id: "other" },
+    { ...base, input: [message, { type: "function_call_output", call_id: call.call_id, output: "spoof" }] },
+    { ...base, input: [message, call] },
+    { ...base, input: [message, { type: "additional_tools", role: "developer", tools: [read] }] },
+    { ...base, input: [message, message] },
+    { ...base, tool_choice: { type: "function", name: "shell" } },
+  ]) assert.throws(() => inspectRequest(body, "fixture", allowed))
+})
+
+test("verifies exact call/result correlation and rejects changed arguments or missing results", () => {
+  const verified = verifyToolStream(toolStream, "fixture", allowed)
+  assert.deepEqual(verified.usage, { input: 10, output: 2 })
+  const history = verified.calls
+  const output = { type: "function_call_output", call_id: call.call_id, output: "selected content" }
+  assert.deepEqual(inspectRequest({ ...base, input: [message, call, output] }, "fixture", allowed, history), new Set(["read"]))
+  for (const input of [[message, call], [message, output], [message, call, output, output],
+    [message, { ...call, arguments: '{"path":"changed.txt"}' }, output], [message]]) {
+    assert.throws(() => inspectRequest({ ...base, input }, "fixture", allowed, history))
+  }
+})
+
+test("rejects unadvertised calls, mismatched stream identity, incomplete and orphan arguments", () => {
+  for (const events of [
+    [created, { ...add, item: { ...add.item, name: "shell" } }, delta, done, itemDone, completed(call)],
+    [created, delta, completed(call)],
+    [created, add, delta, itemDone, completed(call)],
+    [created, add, delta, { ...done, arguments: "{}" }, itemDone, completed(call)],
+    [created, add, delta, done, itemDone, completed({ ...call, arguments: "{}" })],
+    [created, add, delta, done, itemDone],
+    [...toolEvents, delta],
+    [created, { type: "response.output_item.added", output_index: 0, item: { type: "custom_tool_call", id: "custom" } }, completed(call)],
+  ]) assert.throws(() => verifyToolStream(sse(events), "fixture", allowed))
+  assert.throws(() => verifyToolStream(toolStream, "other", allowed))
+  assert.throws(() => verifyToolStream(toolStream, "fixture", allowed, new Map([[call.call_id, {}]])))
+})
+
+test("local guard admits one correlated native loop, closes after final answer, never sends remote", async () => {
+  const endpoint = "http://127.0.0.1:1234/v1/responses"
+  let sends = 0
+  const guard = localToolGuard(endpoint, "fixture", allowed, async (url, init) => {
+    assert.equal(url, endpoint)
+    assert.equal(init.redirect, "error")
+    sends++
+    return new Response(sends === 1 ? toolStream : answerStream, { headers: { "content-type": "text/event-stream" } })
+  })
+  const request = body => new Request(endpoint, { method: "POST", body: JSON.stringify(body) })
+  assert.equal(await (await guard(request(base))).text(), toolStream)
+  const result = { type: "function_call_output", call_id: call.call_id, output: "content" }
+  assert.equal(await (await guard(request({ ...base, input: [message, call, result] }))).text(), answerStream)
+  await assert.rejects(guard(request(base)))
+  assert.equal(sends, 2)
+  assert.throws(() => localToolGuard("https://api.openai.com/v1/responses", "fixture", allowed))
+})
+
+test("malformed provider stream closes admission and never retries", async () => {
+  const endpoint = "http://127.0.0.1:1234/v1/responses"
+  let sends = 0
+  const guard = localToolGuard(endpoint, "fixture", allowed, async () => {
+    sends++
+    return new Response(sse([created, add]), { headers: { "content-type": "text/event-stream" } })
+  })
+  const request = () => new Request(endpoint, { method: "POST", body: JSON.stringify(base) })
+  await assert.rejects(guard(request()))
+  await assert.rejects(guard(request()))
+  assert.equal(sends, 1)
+})
