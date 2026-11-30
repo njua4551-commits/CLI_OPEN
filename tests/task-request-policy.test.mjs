@@ -179,16 +179,25 @@ test("user text with supervisor marker is preserved as untrusted data", () => {
   assert.equal(result.body.messages[0].role,"system")
 })
 
-test("JSON formatting starts only after the selected file is verified, retaining exposed schemas", () => {
-  const original = body([glob, read], {tool_choice:"auto", parallel_tool_calls:true})
-  assert.equal(prepareReadAnswer(original, [], "marker.txt"), null)
-  assert.equal(prepareReadAnswer(original, ["notes.txt"], "marker.txt"), null)
-  const final = prepareReadAnswer(original, ["notes.txt","marker.txt"], "marker.txt")
-  assert.deepEqual(final.response_format, {type:"json_object"})
-  assert.equal(final.tool_choice, "none")
-  assert.equal(final.parallel_tool_calls, undefined)
-  assert.deepEqual(final.tools, original.tools)
-  assert.match(final.messages.find(m => m.content.startsWith("Final answer phase")).content, /no tool calls/)
-  assert.equal(original.response_format, undefined)
-  assert.equal(original.tool_choice, "auto")
+test("final JSON has no tool schemas or call transcript, and preserves verified data", () => {
+  const original = body([glob, read], {tool_choice:"auto", parallel_tool_calls:true,
+    messages:[{role:"system",content:"old native tool instructions"},{role:"user",content:"Read"},
+      {role:"assistant",tool_calls:[{id:"one",function:{name:"read"}}]},
+      {role:"tool",tool_call_id:"one",content:"raw result"}]})
+  const options = {identity,readPhaseTools:["glob","read"],question:"Report marker",readReport:true}
+  assert.equal(prepareReadAnswer(original, new Map(), "marker.txt",options), null)
+  assert.equal(prepareReadAnswer(original, new Map([["notes.txt","notes"]]),"marker.txt",options),null)
+  const final = prepareReadAnswer(original,new Map([["marker.txt","first\nsecond"]]),"marker.txt",options)
+  assert.equal(final.response_format.type,"json_schema")
+  assert.deepEqual(final.response_format.json_schema.schema.required,["marker","agent","tools","count"])
+  assert.equal(final.response_format.json_schema.schema.additionalProperties,false)
+  assert.equal(final.tools,undefined)
+  assert.equal(final.tool_choice,undefined)
+  assert.equal(final.parallel_tool_calls,undefined)
+  assert(final.messages.every(m => ["system","user"].includes(m.role)))
+  assert.match(final.messages.find(m => m.content.startsWith("Final answer phase")).content,/Previous read phase count: 2/)
+  assert.match(final.messages.find(m => m.content.includes(IDENTITY_MARKER)).content,/Tools exposed by the supervisor: none/)
+  assert(final.messages.at(-1).content.includes(JSON.stringify([{path:"marker.txt",text:"first\nsecond"}])))
+  assert.equal(original.response_format,undefined)
+  assert.equal(original.tool_choice,"auto")
 })

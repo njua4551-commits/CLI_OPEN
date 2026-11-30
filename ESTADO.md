@@ -1,3 +1,9 @@
+# Latest qualification status
+
+77e09e9 deterministic CI and CachyOS PASS; real Qwen identity and optional PASS; file gate failed on valid JSON describing another tool call and last-page evidence. OAuth and self-improvement not run. Main stores that validated development baseline, not a V1 release. This candidate adds separate text-only final generation and verified merged read evidence; CI and local qualification pending.
+
+---
+
 # Latest local qualification
 
 958c6e0: CI and all three local deterministic suites PASS; Qwen identity and optional-capabilities PASS; file-read retrieved marker but invalid JSON; project/OAuth/self-improvement blocked. Next candidate adds an explicit verified-delivery final JSON request for read tasks; no real-model qualification yet.

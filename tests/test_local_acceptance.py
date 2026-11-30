@@ -186,10 +186,12 @@ class AcceptanceTests(unittest.TestCase):
         raw = '{"marker":"gate-fixture","agent":"CLI_OPEN","tools":["read"],"count":1}'
         data = MODULE["decode"](raw)
         evidence = {"reads":1,"result":"marker=gate-fixture",
-                    "json_answer":{"format":"json_object","required_path":"input.txt","verified_delivery":True}}
+                    "json_answer":{"format":"json_schema","required_path":"input.txt","verified_delivery":True,
+                                   "read_phase_exposed":["read"]}}
         self.assertTrue(MODULE["read_pass"](data, evidence, "gate-fixture", ["read"], "input.txt"))
         for wrong in ({**data,"marker":"guessed"}, {**data,"agent":"fixture-agent"},
-                      {**data,"tools":["shell"]}, {**data,"count":False}, {**data,"extra":True}):
+                      {**data,"tools":["shell"]}, {**data,"count":False}, {**data,"extra":True},
+                      {"name":"read","arguments":{"path":"input.txt"}}):
             self.assertFalse(MODULE["read_pass"](wrong, evidence, "gate-fixture", ["read"], "input.txt"))
         for bad in ({**evidence,"reads":0}, {**evidence,"result":"missing"},
                     {**evidence,"json_answer":None}, {**evidence,"json_answer":{**evidence["json_answer"],"required_path":"other.txt"}}):

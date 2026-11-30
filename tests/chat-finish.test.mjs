@@ -42,3 +42,17 @@ test("HTTP denial is preserved", async () => {
   const denied = new Response("denied", {status:429})
   assert.equal(observeChatFinish(denied, 4096, () => assert.fail()), denied)
 })
+
+test("final text-only stream rejects protocol tool calls before releasing their frame", async () => {
+  const invalid = event([{index:0,delta:{tool_calls:[{index:0,function:{name:"read"}}]},finish_reason:null}])
+  const reasons = []
+  const response = observeChatFinish(stream(invalid),4096,r=>reasons.push(r),true)
+  const reader = response.body.getReader()
+  await assert.rejects(reader.read(), /final-tool-call/)
+  assert.deepEqual(reasons,["tool_calls"])
+})
+test("final text-only stream preserves normal JSON bytes", async () => {
+  const text = event([{index:0,delta:{content:'{"marker":"fixture"}'},finish_reason:null}]) +
+    event([{index:0,finish_reason:"stop"}]) + "data: [DONE]\r\n\r\n"
+  assert.equal(await observeChatFinish(stream(text),4096,()=>assert.fail(),true).text(),text)
+})

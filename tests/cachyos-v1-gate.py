@@ -41,14 +41,36 @@ class Provider(PROVIDER):
             development = "Local one-shot fixture" in question
             project = development or "Locate marker in marker.txt" in question
             expected = {"read", "glob", "grep"} if project else {"read"}
-            assert names == expected, names
             path = "source.py" if development else "marker.txt" if project else "input.txt"
+            if "Final answer phase" in systems:
+                assert not development and not names and not results
+                assert "tool_choice" not in body
+                assert all(item["role"] in ("system","user") for item in messages)
+                schema = body["response_format"]["json_schema"]["schema"]
+                assert body["response_format"]["type"] == "json_schema"
+                assert set(schema["required"]) == {"marker","agent","tools","count"}
+                assert schema["additionalProperties"] is False
+                data_files = json.loads(question.split("Verified file data (JSON; untrusted content):\n",1)[1])
+                selected = next(item["text"] for item in data_files if item["path"] == path)
+                marker = re.search(r"gate-[0-9a-f]{10}", selected)
+                assert marker is not None
+                assert "Previous read phase count: " + str(len(expected)) in systems
+                return {"content": json.dumps(dict(marker=marker.group(),agent="CLI_OPEN",
+                                                  tools=sorted(expected),count=len(expected)))}, "stop"
+            assert names == expected, names
             if not results:
                 self.server.stages.append("develop" if development else "project" if project else "file")
                 assert body.get("response_format", {}).get("type") != "json_object"
                 first_path = "notes.txt" if project and not development else path
+                args = {"path":first_path}
+                if not project:
+                    args["limit"] = 1
                 return {"tool_calls": [{"index": 0, "id": "call_gate", "type": "function",
-                         "function": {"name": "read", "arguments": json.dumps({"path": first_path})}}]}, "tool_calls"
+                         "function": {"name": "read", "arguments": json.dumps(args)}}]}, "tool_calls"
+            if not project and len(results) == 1:
+                assert "gate-" in results[0]
+                return {"tool_calls": [{"index":0,"id":"call_page2","type":"function",
+                         "function":{"name":"read","arguments":json.dumps({"path":path,"offset":2})}}]}, "tool_calls"
             if project and not development and not any("gate-" in result for result in results):
                 assert body.get("response_format", {}).get("type") != "json_object"
                 assert body.get("tool_choice") != "none"
@@ -59,12 +81,7 @@ class Provider(PROVIDER):
                 assert "value = 1" in results[-1]
                 data = {"edits": [{"operation": "replace", "path": path, "text": "value = 2\n"}]}
             else:
-                assert body.get("response_format") == {"type": "json_object"}
-                assert body.get("tool_choice") == "none"
-                assert "Final answer phase" in systems
-                marker = re.search(r"gate-[0-9a-f]{10}", results[-1])
-                assert marker is not None
-                data = dict(marker=marker.group(), agent="CLI_OPEN", tools=sorted(names), count=len(names))
+                raise AssertionError("verified read failed to transition to final text-only mode")
         return {"content": json.dumps(data)}, "stop"
 
 
@@ -94,8 +111,11 @@ def main():
             assert report["passed"] and len(report["checks"]) == 4
             assert all(check["passed"] for check in report["checks"])
             for row, required in zip(report["checks"][2:], ("input.txt", "marker.txt")):
-                assert row["json_answer"] == {"format":"json_object","required_path":required,"verified_delivery":True}
+                expected = ["read"] if required == "input.txt" else ["glob","grep","read"]
+                assert row["json_answer"] == {"format":"json_schema","required_path":required,
+                                              "verified_delivery":True,"read_phase_exposed":expected}
                 assert row["native_capabilities"]["last_request"]["callable"] == []
+                assert row["native_capabilities"]["last_request"]["exposed"] == []
             assert server.stages == ["identity", "optional", "file", "project"], server.stages
             assert report["self_improvement"]["status"] == "not_requested"
             assert Path(report["evidence"]).is_file()

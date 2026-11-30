@@ -23,6 +23,7 @@ const settings = await Bun.stdin.json() as {
   userInstruction?: string
   structuredProposal?: boolean
   jsonAnswerAfter?: string
+  jsonReadReport?: boolean
   responses?: boolean
   informational?: boolean
   capabilities?: { profile: string; allowedTools: string[]; identity: string; singleFile: boolean
@@ -151,6 +152,9 @@ let exposureRequests = 0
 let outputTruncated = false
 let jsonAnswerSent = false
 let jsonAnswerAccepted = false
+let jsonFinalToolCall = false
+let jsonVerifiedText: string | undefined
+let jsonReadPhaseTools: string[] = []
 let terminalFinish: string | null = null
 const stop = () => cancellation.abort()
 process.once("SIGTERM", stop)
@@ -312,8 +316,9 @@ try {
             console.error(`Native read coverage rejected: provider-request/${check}`)
             return Response.json({ error: { message: "Native provider request rejected" } }, { status: 400 })
           }
-          delivered = readCoverage.coveredFiles(body, settings.readManifest,
+          const verified = readCoverage.verifiedReadFiles(body, settings.readManifest,
             path => project ? project.name(path) : resolve(settings.directory, path) === filename ? "input.txt" : "")
+          delivered = [...verified.keys()]
           const completeProposal = settings.structuredProposal && delivered.length === (proposalPaths.length || 1)
           if (completeProposal) {
             body.tool_choice = "none"
@@ -338,10 +343,19 @@ try {
               },
             }
           }
-          if (settings.jsonAnswerAfter) {
-            const structured = prepareReadAnswer(body, delivered, settings.jsonAnswerAfter)
+          if (settings.jsonAnswerAfter && verified.has(settings.jsonAnswerAfter)) {
+            if (!settings.capabilities || !lastExposure || !settings.userInstruction)
+              throw new Error("native-host/result/json-read-not-delivered")
+            const structured = prepareReadAnswer(body, verified, settings.jsonAnswerAfter, {
+              identity: settings.capabilities.identity,
+              readPhaseTools: lastExposure.exposed,
+              question: settings.userInstruction,
+              readReport: settings.jsonReadReport === true,
+            })
             if (structured) {
               body = structured
+              jsonVerifiedText = verified.get(settings.jsonAnswerAfter)
+              jsonReadPhaseTools = [...lastExposure.exposed]
               finalJson = true
             }
           }
@@ -365,10 +379,14 @@ try {
           }
         } else {
           response = await fetch(request, { redirect: "error" })
-          response = observeChatFinish(response, settings.budget.event_bytes, () => {
-            outputTruncated = true
-            terminalFinish = "length"
-          })
+          response = observeChatFinish(response, settings.budget.event_bytes, reason => {
+            if (reason === "length") {
+              outputTruncated = true
+              terminalFinish = "length"
+            } else if (reason === "tool_calls") {
+              jsonFinalToolCall = true
+            }
+          }, finalJson)
         }
         // The authenticated gateway reserves 429 for a terminal task budget denial.
         // Translate it at the SDK boundary so provider backoff does not retry it.
@@ -466,6 +484,7 @@ try {
           lastAssistant.rawFinish === "max_output_tokens") outputTruncated = true
     }
     if (outputTruncated) throw new Error("native-host/result/output-length")
+    if (jsonFinalToolCall) throw new Error("native-host/result/json-final-tool-call")
     const parts = history.data.flatMap((message) => message.type === "assistant" ? message.content : [])
     const complete = parts.findLast((part) => part.type === "tool" && part.name === "read" && part.state.status === "completed")
     if (mcp) yield* Effect.sync(mcp.reconcile)
@@ -481,19 +500,26 @@ try {
     }
     if (settings.remoteRead || settings.userInstruction) {
       const lastRead = settings.informational || !complete ? -1 : parts.lastIndexOf(complete)
-      const answer = parts.slice(lastRead + 1)
-        .flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").trim()
+      const answerParts = settings.jsonAnswerAfter && lastAssistant?.type === "assistant"
+        ? lastAssistant.content : parts.slice(lastRead + 1)
+      const answer = answerParts.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").trim()
       if (!answer) throw new Error(settings.informational ? "native-host/result/empty-answer" : "missing final model answer")
       if (Buffer.byteLength(answer) > settings.budget.answer_bytes) throw new Error("native-host/result/answer_bytes")
       mark("result_ready")
       if (settings.structuredProposal && !project && !completeFiles.includes("input.txt")) {
         throw new Error("the complete selected file was not sent to the provider")
       }
-      if (settings.jsonAnswerAfter && (!jsonAnswerAccepted || !completeFiles.includes(settings.jsonAnswerAfter))) {
+      if (settings.jsonAnswerAfter && (!jsonAnswerAccepted || jsonVerifiedText === undefined ||
+          !completeFiles.includes(settings.jsonAnswerAfter))) {
         throw new Error("native-host/result/json-read-not-delivered")
       }
+      if (settings.jsonAnswerAfter) {
+        if (Buffer.byteLength(jsonVerifiedText!) > 128 * 1024) throw new Error("native-host/result/read_page_bytes")
+        result = jsonVerifiedText!
+      }
       return { reads, result, answer, ...(settings.jsonAnswerAfter ? {
-        json_answer: { format: "json_object", required_path: settings.jsonAnswerAfter, verified_delivery: true },
+        json_answer: { format: settings.jsonReadReport ? "json_schema" : "json_object",
+          required_path: settings.jsonAnswerAfter, verified_delivery: true, read_phase_exposed: jsonReadPhaseTools },
       } : {}), ...(project ? { _read_paths: completeFiles, internal_read_bytes: readBytes } : {}),
         ...(settings.delegation ? { delegation: { mode: settings.delegation.mode, completed: delegated } } : {}) }
     }
@@ -510,6 +536,7 @@ try {
     },
   } : {}) }))
 } catch (error) {
+  if (jsonFinalToolCall) console.error("Final JSON generation rejected an unexpected protocol tool call.")
   if (outputTruncated) {
     console.log(JSON.stringify({ native_failure: "output_length" }))
     console.error("Model output truncated (output token limit); no answer or proposal accepted.")

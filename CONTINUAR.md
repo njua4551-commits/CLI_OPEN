@@ -1,3 +1,9 @@
+# Follow-up: final text-only read report
+
+77e09e9 passed CI and local deterministic suites. Real Qwen passed identity and optional capabilities, but returned a JSON tool request instead of a read report; the last read page alone omitted the marker. Keep the verified baseline on main and test this candidate separately. The final request removes schemas and historical tool calls, uses a verified merged snapshot as data and a strict read-report schema without expected values. Check multi-page and wrong-file cases, read-phase versus final exposure, no new dispatch, and no protocol tool calls delivered to SDK. Real Qwen/llama.cpp schema compatibility remains unverified. Do not mark V1 qualified until all real gates pass. Before local testing check free space in /tmp and use only operator-owned disposable state; do not delete unrelated files.
+
+---
+
 # Follow-up: structured read answers
 
 958c6e0 passed all deterministic suites in CachyOS and CI. Qwen identity/optional PASS; file read found the marker but failed raw JSON; project, OAuth and self-improvement not run. A reusable read-only JSON mode now applies provider response_format=json_object only after verified delivery of the explicitly selected file, leaves search/read available until then, and stops further dispatch after the final generation. No extraction of JSON from prose, guessed markers, new permission, local correction, or automatic retries. Test both native read gates and a project reading notes before marker. Preserve the actual Qwen response, raw-format result, verified-delivery receipt, actual exposed/callable inventory and usage. Provider support and actual model pass remain unverified. The open interview remains separate; report invented capabilities as failures, not evidence of actual access.

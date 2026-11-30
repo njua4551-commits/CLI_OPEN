@@ -302,6 +302,8 @@ def run_owned(options, sandbox, stack):
                       or getattr(options, "structured_proposal", False)):
         raise EnvironmentUnavailable("Responses requires a fresh enforced local read task without structured proposals.")
     json_answer_after = getattr(options, "json_answer_after", None)
+    if getattr(options, "json_read_report", False) and json_answer_after is None:
+        raise EnvironmentUnavailable("Read report schema requires --json-answer-after.")
     if json_answer_after is not None:
         selected = getattr(options, "include", []) or ["input.txt"]
         if (json_answer_after not in selected or instruction is None or informational or responses
@@ -572,6 +574,7 @@ def run_owned(options, sandbox, stack):
         settings["readManifest"] = read_manifest(files if project else {"input.txt": data})
     if json_answer_after is not None:
         settings["jsonAnswerAfter"] = json_answer_after
+        settings["jsonReadReport"] = getattr(options, "json_read_report", False)
     if mcp:
         command = sandbox(backend, [(HERE / "task_mcp_service.py", "/service.py")],
                           [sys.executable, "-I", "-B", "/service.py", str(state),

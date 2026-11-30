@@ -66,11 +66,13 @@ export function frameReader(validator, maximum) {
 // Observe the authenticated gateway stream before the SDK sees its finish
 // event. Never rewrite provider bytes or synthesize success. The callback
 // runs synchronously, including on fragmented SSE frames.
-export function observeChatFinish(response, maximum, onFinish) {
+export function observeChatFinish(response, maximum, onFinish, forbidTools = false) {
   if (!response.ok || !response.body ||
       response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "text/event-stream") return response
+  let pending = []
   const frames = frameReader({
     accept(frame) {
+      if (forbidTools) pending.push(frame)
       const data = frame.split(/\r?\n/).filter(line => line.startsWith("data:"))
         .map(line => line.slice(5).trimStart()).join("\n")
       if (!data || data === "[DONE]") return
@@ -79,6 +81,11 @@ export function observeChatFinish(response, maximum, onFinish) {
       if (!Array.isArray(event?.choices)) return
       for (const choice of event.choices) {
         if (choice?.index === 0 && choice.finish_reason === "length") onFinish("length")
+        if (forbidTools && (choice?.finish_reason === "tool_calls" || choice?.finish_reason === "function_call" ||
+            choice?.delta?.tool_calls?.length || choice?.delta?.function_call || choice?.message?.tool_calls?.length)) {
+          onFinish("tool_calls")
+          rejectStream("final-tool-call")
+        }
       }
     },
     finish() {},
@@ -86,7 +93,12 @@ export function observeChatFinish(response, maximum, onFinish) {
   const observed = response.body.pipeThrough(new TransformStream({
     transform(chunk, controller) {
       frames.push(chunk)
-      controller.enqueue(chunk)
+      if (forbidTools) {
+        // Release only complete inspected frames, so no fragmented tool call
+        // can reach the native SDK before its denial.
+        for (const frame of pending) controller.enqueue(new TextEncoder().encode(frame))
+        pending = []
+      } else controller.enqueue(chunk)
     },
     flush() { frames.finish() },
   }))

@@ -61,7 +61,7 @@ function* readResults(input: unknown) {
   }
 }
 
-export function coveredFiles(body: unknown, manifest: Manifest, pathName: (path: string) => string) {
+export function verifiedReadFiles(body: unknown, manifest: Manifest, pathName: (path: string) => string) {
   const pages = new Map<string, Map<number, string>>()
   // Only text that survived native formatting, message compaction, and protocol
   // lowering can contribute. The selected file digest verifies the merged source.
@@ -91,14 +91,19 @@ export function coveredFiles(body: unknown, manifest: Manifest, pathName: (path:
     page.forEach((line, index) => merged.set(from + index, line))
     pages.set(name, merged)
   }
-  const complete = []
+  const complete = new Map<string, string>()
   for (const [name, lines] of pages) {
     const expected = manifest[name]!
     if (lines.size !== expected.lines) continue
     const ordered = Array.from({ length: expected.lines }, (_, index) => lines.get(index + 1)!)
-    if (createHash("sha256").update(ordered.join("\n"), "utf8").digest("hex") === expected.sha256) {
-      complete.push(name)
+    const text = ordered.join("\n")
+    if (createHash("sha256").update(text, "utf8").digest("hex") === expected.sha256) {
+      complete.set(name, text)
     }
   }
   return complete
+}
+
+export function coveredFiles(body: unknown, manifest: Manifest, pathName: (path: string) => string) {
+  return [...verifiedReadFiles(body, manifest, pathName).keys()]
 }

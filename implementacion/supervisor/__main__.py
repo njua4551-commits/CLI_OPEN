@@ -378,6 +378,8 @@ def main(argv=None, *, local_stage=False):
                      help="Use a JSON schema for the final proposal with a compatible local provider")
     run.add_argument("--json-answer-after", metavar="RELATIVE_FILE",
                      help="Request a JSON object only after verified delivery of this authorized file; local Chat Completions only")
+    run.add_argument("--json-read-report", action="store_true",
+                     help="Use the exact read report schema with --json-answer-after")
     run.add_argument("--responses", action="store_true",
                      help="Experimental fresh local Responses function-tool task (no OAuth or remote endpoint)")
     run.add_argument("--delegation", choices=("off", "manual", "auto"), default="off",
