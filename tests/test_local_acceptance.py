@@ -199,3 +199,19 @@ class AcceptanceTests(unittest.TestCase):
         for answer in ("Here is the JSON: " + raw, raw + " extra", raw + raw):
             with self.assertRaises(ValueError):
                 MODULE["decode"](answer)
+
+    def test_qualification_sampling_and_type_only_reports_are_explicit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            calls = []
+            def dispatch(argv):
+                calls.append(argv)
+                print(json.dumps({"answer":"invalid","reads":0}))
+                return 0
+            rows = MODULE["qualification_steps"](options(root, local_seed=42), root, dispatch, "fixture")
+            self.assertFalse(rows[0]["passed"])
+            self.assertEqual(len(calls),1)
+            argv = calls[0]
+            for flag,value in (("--local-temperature","0"),("--local-seed","42"),("--json-info-report","identity")):
+                self.assertEqual(argv[argv.index(flag)+1],value)
+            self.assertEqual(rows[0]["sampling_requested"],{"temperature":0,"seed":42})

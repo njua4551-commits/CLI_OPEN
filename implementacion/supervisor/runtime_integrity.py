@@ -18,7 +18,7 @@ def sdk_source_reason(sdk, pins):
            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_OPTIONAL_LOCKS": "0"}
     try:
         if sdk.resolve() != sdk.absolute():
-            raise ValueError("noncanonical checkout")
+            return "Pinned SDK checkout path is not canonical (symbolic link or path alias); use a verified real checkout."
         def git(*args):
             return subprocess.check_output(["/usr/bin/git", "-C", str(sdk), *args],
                                            env=env, stderr=subprocess.DEVNULL, timeout=10).strip()

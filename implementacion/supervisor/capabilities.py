@@ -122,12 +122,8 @@ def identity(*, model, provider, engine, system, machine, profile, scope,
         architecture = (
             "Architecture: OpenCode runs tools; Gateway mediates inference; supervisor enforces scope and budgets.",
             "Project memory: selective stored project facts, operator-managed; not model weights.",
-            "Conditional capability IDs (not necessarily exposed):",
-            "- glob: selected project search",
-            "- grep: selected project content search",
-            "- skill: selected skill, local Responses",
-            "- run_read_batch: local Responses Code Mode",
-            "- subagent: indirect read-only worker",
+            "Conditional capability IDs (not necessarily exposed): glob, grep, skill, run_read_batch, subagent.",
+            "glob/grep: selected project search; skill/run_read_batch: local Responses; subagent: indirect read-only worker.",
             "The guided TUI can request a fresh approved profile. External MCP is unverified; shell/write are not authorized; no web, network or arbitrary program access.",
         )
     visible = ", ".join(_field(name) for name in tools) or "none"

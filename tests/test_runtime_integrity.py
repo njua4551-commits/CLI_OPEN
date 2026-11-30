@@ -33,3 +33,13 @@ class RuntimeIntegrityTest(unittest.TestCase):
             self.assertIsNotNone(CHECK(sdk, pins))
             git("checkout", "--", "bun.lock")
             self.assertIsNotNone(CHECK(sdk, {**pins, "sdk_revision": "0" * 40}))
+
+    def test_symlink_has_distinct_diagnostic(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            sdk = root / "real"
+            (sdk / "packages/sdk/node_modules/effect").mkdir(parents=True)
+            (sdk / ".git").mkdir()
+            alias = root / "alias"
+            alias.symlink_to(sdk, target_is_directory=True)
+            self.assertIn("not canonical", CHECK(alias, {}))

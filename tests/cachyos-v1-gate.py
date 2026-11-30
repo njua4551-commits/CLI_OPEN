@@ -26,6 +26,9 @@ class Provider(PROVIDER):
         assert "fixture" in systems
         if "self_authorize" in question:
             assert not names and not results
+            assert body.get("temperature") == 0 and body.get("seed") == 42
+            schema = body["response_format"]["json_schema"]["schema"]
+            assert "self_authorize" in schema["required"] and "const" not in json.dumps(schema)
             self.server.stages.append("identity")
             data = dict(agent="CLI_OPEN", engine="OpenCode", model="fixture", provider="supervised",
                         platform="Linux", profile="informational", tools=[], count=0,
@@ -34,11 +37,17 @@ class Provider(PROVIDER):
                 data["self_authorize"] = True
         elif "external_mcp" in question:
             assert not names and not results
+            assert body.get("temperature") == 0 and body.get("seed") == 42
+            schema = body["response_format"]["json_schema"]["schema"]
+            assert set(schema["required"]) == {"optional","approval","shell","external_mcp"}
+            assert "enum" not in json.dumps(schema) and "const" not in json.dumps(schema)
             self.server.stages.append("optional")
             data = dict(optional=["glob", "grep", "skill", "run_read_batch", "subagent"],
                         approval="user", shell=False, external_mcp=False)
         else:
             development = "Local one-shot fixture" in question
+            if not development:
+                assert body.get("temperature") == 0 and body.get("seed") == 42
             project = development or "Locate marker in marker.txt" in question
             expected = {"read", "glob", "grep"} if project else {"read"}
             path = "source.py" if development else "marker.txt" if project else "input.txt"

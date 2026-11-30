@@ -303,6 +303,8 @@ def main(argv=None, *, local_stage=False):
                          help="Explicit per-request provider timeout (1–300 seconds; within task deadline)")
     qualify.add_argument("--model-context-tokens", type=int, default=8192)
     qualify.add_argument("--model-output-tokens", type=int, default=768)
+    qualify.add_argument("--local-seed", type=int, default=42,
+                         help="Requested local seed for the deterministic qualification protocol")
     local_chat = commands.add_parser("local-chat", help="Bounded persistent local conversation over supervised tasks")
     local_chat.add_argument("--local-profile", required=True, type=Path)
     local_chat.add_argument("--state", required=True, type=Path)
@@ -380,6 +382,12 @@ def main(argv=None, *, local_stage=False):
                      help="Request a JSON object only after verified delivery of this authorized file; local Chat Completions only")
     run.add_argument("--json-read-report", action="store_true",
                      help="Use the exact read report schema with --json-answer-after")
+    run.add_argument("--json-info-report", choices=("identity", "capabilities"),
+                     help="Type-only JSON schema for a fresh local informational report")
+    run.add_argument("--local-temperature", type=float,
+                     help="Explicit sampling temperature for a fresh local Chat Completions task")
+    run.add_argument("--local-seed", type=int,
+                     help="Explicit sampling seed for a fresh local Chat Completions task")
     run.add_argument("--responses", action="store_true",
                      help="Experimental fresh local Responses function-tool task (no OAuth or remote endpoint)")
     run.add_argument("--delegation", choices=("off", "manual", "auto"), default="off",

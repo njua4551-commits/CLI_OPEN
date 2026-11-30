@@ -301,6 +301,23 @@ def run_owned(options, sandbox, stack):
                       or options.recover or options.synthetic_mcp or options.resource_limits != "enforce"
                       or getattr(options, "structured_proposal", False)):
         raise EnvironmentUnavailable("Responses requires a fresh enforced local read task without structured proposals.")
+    temperature = getattr(options, "local_temperature", None)
+    seed = getattr(options, "local_seed", None)
+    info_report = getattr(options, "json_info_report", None)
+    sampling = {}
+    if temperature is not None:
+        if not 0 <= temperature <= 2:
+            raise ValueError("local temperature must be between 0 and 2")
+        sampling["temperature"] = temperature
+    if seed is not None:
+        if type(seed) is not int or not 0 <= seed <= 2147483647:
+            raise ValueError("local seed must be between 0 and 2147483647")
+        sampling["seed"] = seed
+    if (sampling or info_report) and (instruction is None or options.recover or responses
+            or options.remote_url is not None or options.synthetic_mcp or delegation != "off"):
+        raise EnvironmentUnavailable("Explicit sampling and informational schema require a fresh local Chat Completions task.")
+    if info_report and (not informational or info_report not in ("identity", "capabilities")):
+        raise ValueError("Informational report schema requires the informational profile.")
     json_answer_after = getattr(options, "json_answer_after", None)
     if getattr(options, "json_read_report", False) and json_answer_after is None:
         raise EnvironmentUnavailable("Read report schema requires --json-answer-after.")
@@ -556,6 +573,10 @@ def run_owned(options, sandbox, stack):
                                   "informational": informational,
                                   "loopGuard": (None if responses or options.synthetic_mcp
                                                 else {"limit": loop_limit, "rescue": loop_rescue})})
+    if sampling:
+        settings["sampling"] = sampling
+    if info_report:
+        settings["infoReport"] = info_report
     if responses:
         settings["toolJournal"] = {"path": str(ledger), "maxCalls": max_tool_calls}
     if delegation != "off":

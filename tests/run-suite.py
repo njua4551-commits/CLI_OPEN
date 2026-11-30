@@ -97,6 +97,7 @@ def preflight(skip_oauth=False):
     python("tests/fase5-supervisor-stop.py")
     python("tests/fase6-d07-restart.py")
     if (ROOT / ".fase1/opencode/packages/sdk/node_modules/effect").is_dir():
+        run(bun, "--no-install", "tests/task-read-coverage.ts")
         run(bun, "--no-install", "tests/task-tool-journal.ts")
         run(bun, "--no-install", "tests/tui-native-loader.ts")
         python("tests/d079-sdk-admission.py")

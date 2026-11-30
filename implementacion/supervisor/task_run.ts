@@ -6,7 +6,7 @@ import { DateTime, Effect, Layer } from "effect"
 import { createTaskHost } from "./task_sdk"
 import { projectScope } from "./task_project"
 import type { localToolGuard } from "./responses_tool_guard.mjs"
-import { observeLoop, prepareRequest, rescueRequest, describeExposure, describeRegistry, prepareReadAnswer } from "./task_request_policy.mjs"
+import { observeLoop, prepareRequest, rescueRequest, describeExposure, describeRegistry, prepareReadAnswer, prepareLocalGeneration } from "./task_request_policy.mjs"
 import { observeChatFinish } from "./sse_frames.mjs"
 import type { Delegation } from "./task_delegation"
 import type { Permission } from "@opencode/core/permission"
@@ -24,6 +24,8 @@ const settings = await Bun.stdin.json() as {
   structuredProposal?: boolean
   jsonAnswerAfter?: string
   jsonReadReport?: boolean
+  infoReport?: "identity" | "capabilities"
+  sampling?: { temperature?: number; seed?: number }
   responses?: boolean
   informational?: boolean
   capabilities?: { profile: string; allowedTools: string[]; identity: string; singleFile: boolean
@@ -283,7 +285,7 @@ try {
             }
           }
           const prepared = prepareRequest(parsed, settings.capabilities)
-          finalRequest = prepared.body
+          finalRequest = prepareLocalGeneration(prepared.body, settings.sampling, settings.infoReport)
           if (prepared.removed.length && !exposureLogged) {
             exposureLogged = true
             console.error("Native tool exposure filtered: " + prepared.removed.join(","))
@@ -292,7 +294,7 @@ try {
           headers.delete("content-length")
           headers.set("content-type", "application/json")
           request = new Request(request.url, { method: request.method, headers,
-            body: JSON.stringify(prepared.body), signal })
+            body: JSON.stringify(finalRequest), signal })
         }
         if (firstProvider) {
           firstProvider = false
@@ -527,7 +529,10 @@ try {
     return { reads, result }
   })), { signal: cancellation.signal })
   cancellation.signal.throwIfAborted()
-  console.log(JSON.stringify({ ...report, finish_reason: terminalFinish, ...(settings.capabilities ? {
+  console.log(JSON.stringify({ ...report, finish_reason: terminalFinish,
+    ...(settings.sampling ? { sampling_requested: settings.sampling } : {}),
+    ...(settings.infoReport ? { informational_schema: settings.infoReport } : {}),
+    ...(settings.capabilities ? {
     native_capabilities: {
       registry: registryReport, requests_observed: exposureRequests,
       first_request: firstExposure ?? null, last_request: lastExposure ?? null,

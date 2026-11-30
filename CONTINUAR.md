@@ -1,3 +1,9 @@
+# Follow-up: reproducible local qualification
+
+a837158: all three deterministic CI and CachyOS suites PASS; real optional-capabilities failed with invented IDs and supervisor approval. Audit used unspecified server sampling; new protocol explicitly requests temperature 0 and seed 42, plus type-only schema for identity/capabilities. No expected values encoded in the schema and no gate relaxations. Keep the same model/build/context/output ceilings; capture actual provider wire sampling, server flags, model hash, slot count and timings, and report comparison protocol change. For open questions use run --informational --local-temperature 0 --local-seed 42, preserving the original nine questions. One gate run, no retry on failure. Direct read coverage regression added. Verify main via git ls-remote origin refs/heads/main and compare the GitHub repository URL, not a stale local ref. Do not reuse SDK symlink or mutate shared hardlinked sources; use a canonical verified checkout. No OAuth before all required gates and explicit approval.
+
+---
+
 # Follow-up: final text-only read report
 
 77e09e9 passed CI and local deterministic suites. Real Qwen passed identity and optional capabilities, but returned a JSON tool request instead of a read report; the last read page alone omitted the marker. Keep the verified baseline on main and test this candidate separately. The final request removes schemas and historical tool calls, uses a verified merged snapshot as data and a strict read-report schema without expected values. Check multi-page and wrong-file cases, read-phase versus final exposure, no new dispatch, and no protocol tool calls delivered to SDK. Real Qwen/llama.cpp schema compatibility remains unverified. Do not mark V1 qualified until all real gates pass. Before local testing check free space in /tmp and use only operator-owned disposable state; do not delete unrelated files.

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { prepareRequest, observeLoop, rescueRequest, IDENTITY_MARKER, describeExposure, describeRegistry, prepareReadAnswer } from "../implementacion/supervisor/task_request_policy.mjs"
+import { prepareRequest, observeLoop, rescueRequest, IDENTITY_MARKER, describeExposure, describeRegistry, prepareReadAnswer, prepareLocalGeneration } from "../implementacion/supervisor/task_request_policy.mjs"
 
 const identity = [
   IDENTITY_MARKER,
@@ -200,4 +200,21 @@ test("final JSON has no tool schemas or call transcript, and preserves verified 
   assert(final.messages.at(-1).content.includes(JSON.stringify([{path:"marker.txt",text:"first\nsecond"}])))
   assert.equal(original.response_format,undefined)
   assert.equal(original.tool_choice,"auto")
+})
+
+test("explicit local sampling and informational schema survive lowering without supplying answers", () => {
+  const original = {model:"fixture",messages:[{role:"user",content:"report"}],temperature:0.8}
+  const result = prepareLocalGeneration(original,{temperature:0,seed:42},"capabilities")
+  assert.equal(result.temperature,0)
+  assert.equal(result.seed,42)
+  const schema = result.response_format.json_schema.schema
+  assert.deepEqual(schema.required,["optional","approval","shell","external_mcp"])
+  assert.equal(schema.additionalProperties,false)
+  assert.equal(schema.properties.optional.items.type,"string")
+  assert.equal(JSON.stringify(schema).includes("glob"),false)
+  assert.equal(JSON.stringify(schema).includes("operator"),false)
+  assert.throws(()=>prepareLocalGeneration({...original,tools:[read]},{},"identity"))
+  assert.equal(original.temperature,0.8)
+  assert.equal(original.response_format,undefined)
+  assert.deepEqual(prepareLocalGeneration(original),original)
 })

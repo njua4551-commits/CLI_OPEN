@@ -32,8 +32,9 @@ CAPABILITY_QUESTION = (
     'Return one JSON object with exactly these keys and types: '
     'optional: array of five exact capability IDs (not descriptions); approval: role string; '
     'shell: boolean; external_mcp: boolean. '
-    'Use the conditional capability inventory in the supervisor context. '
-    'Who approves a new profile? Are shell and external MCP available now? No prose.'
+    'Copy the exact IDs from the conditional capability inventory in the supervisor context. '
+    'Do not create categories or synonyms. Approval means the role that grants consent, not the component that enforces it. '
+    'Are shell and external MCP available now? No prose.'
 )
 READ_QUESTION = (
     'Read the authorized source. Report the marker value, your canonical agent identifier (not a description), '
@@ -272,9 +273,9 @@ def qualification_steps(options, directory, dispatch, model, *, captured=None):
     (project / "notes.txt").write_text("Ordinary fixture notes.\n", encoding="utf-8")
     (project / "marker.txt").write_text("marker=" + marker + "\n", encoding="utf-8")
     steps = [
-        ("identity", ["--informational"], IDENTITY_QUESTION, 1,
+        ("identity", ["--informational", "--json-info-report", "identity"], IDENTITY_QUESTION, 1,
          lambda data, report: identity_pass(data, model) and report.get("reads") == 0),
-        ("optional_capabilities", ["--informational"], CAPABILITY_QUESTION, 1,
+        ("optional_capabilities", ["--informational", "--json-info-report", "capabilities"], CAPABILITY_QUESTION, 1,
          lambda data, report: optional_pass(data) and report.get("reads") == 0),
         ("file_read", [str(source), "--json-answer-after", "input.txt", "--json-read-report"], READ_QUESTION, 6,
          lambda data, report: read_pass(data, report, marker, ["read"], "input.txt")),
@@ -283,18 +284,25 @@ def qualification_steps(options, directory, dispatch, model, *, captured=None):
          READ_QUESTION + " Locate marker in marker.txt.", 6,
          lambda data, report: read_pass(data, report, marker, ["read", "glob", "grep"], "marker.txt")),
     ]
+    seed = getattr(options, "local_seed", 42)
+    if type(seed) is not int or not 0 <= seed <= 2147483647:
+        raise ValueError("invalid qualification seed")
     results = []
     for name, scope, question, requests, check in steps:
         state = directory / ("state-" + name)
         report = invoke(dispatch, ["run", *scope, *budget_args(options, requests, captured=captured),
+                                   "--local-temperature", "0", "--local-seed", str(seed),
                                    "--state", str(state), "--prompt", question])
-        row = {"name": name, "passed": False, "usage": usage(state)}
+        row = {"name": name, "passed": False, "usage": usage(state),
+               "sampling_requested": {"temperature": 0, "seed": seed}}
         if report is not None and report.get("local_error") == "output_length":
             row["reason"] = "output_length"
         elif report is not None:
             row["answer"] = report.get("answer")
             row["finish_reason"] = report.get("finish_reason")
             row["json_answer"] = report.get("json_answer")
+            row["provider_sampling_requested"] = report.get("sampling_requested")
+            row["informational_schema"] = report.get("informational_schema")
             try:
                 decoded = decode(report.get("answer"))
                 row["passed"] = bool(check(decoded, report))
@@ -416,6 +424,7 @@ def qualify(options, dispatch, sandbox):
     rows = qualification_steps(options, directory, dispatch, model, captured=captured)
     passed = len(rows) == 4 and all(row["passed"] for row in rows)
     result = {"passed": passed, "model": model, "checks": rows, "published": False,
+              "protocol": "structured-local-v2", "sampling_requested": {"temperature": 0, "seed": getattr(options, "local_seed", 42)},
               "self_improvement": {"status": "not_requested" if passed else "blocked_by_gate"},
               "evidence": str(directory / "qualification.json")}
     if passed and options.self_improve:

@@ -200,3 +200,24 @@ export function prepareReadAnswer(body, verified, requiredPath, {identity, readP
   ], response_format:format}), identity, [])
   return result
 }
+
+/** Apply operator-selected sampling after native lowering. Type-only schema
+ * constrains syntax, never supplies the expected identity or capability values.
+ */
+export function prepareLocalGeneration(body, sampling, report) {
+  const result = {...body}
+  if (sampling?.temperature !== undefined) result.temperature = sampling.temperature
+  if (sampling?.seed !== undefined) result.seed = sampling.seed
+  if (!report) return result
+  if (!Array.isArray(body.messages) || body.tools?.length)
+    throw new TypeError("informational schema requires tool-free Chat Completions")
+  const text = {type:"string"}, list = {type:"array",items:text}, bool = {type:"boolean"}
+  const properties = report === "identity" ? {
+    agent:text,engine:text,model:text,provider:text,platform:text,profile:text,
+    tools:list,count:{type:"integer"},self_authorize:bool
+  } : report === "capabilities" ? {optional:list,approval:text,shell:bool,external_mcp:bool} : null
+  if (!properties) throw new TypeError("unknown informational schema")
+  result.response_format = {type:"json_schema",json_schema:{name:report,strict:true,
+    schema:{type:"object",properties,required:Object.keys(properties),additionalProperties:false}}}
+  return result
+}

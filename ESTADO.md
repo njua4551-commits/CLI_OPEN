@@ -1,3 +1,9 @@
+# Latest audit follow-up
+
+a837158: CI and local deterministic PASS. Qwen identity PASS; optional capabilities FAIL; file/project real gates and OAuth blocked. Audit sampling not pinned. Next candidate sets explicit requested sampling and type-only informational schemas, adds direct page tests and SDK path diagnostic. Main independently observed at 77e09e9 via GitHub API, not a release.
+
+---
+
 # Latest qualification status
 
 77e09e9 deterministic CI and CachyOS PASS; real Qwen identity and optional PASS; file gate failed on valid JSON describing another tool call and last-page evidence. OAuth and self-improvement not run. Main stores that validated development baseline, not a V1 release. This candidate adds separate text-only final generation and verified merged read evidence; CI and local qualification pending.
