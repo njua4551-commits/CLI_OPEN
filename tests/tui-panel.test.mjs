@@ -138,3 +138,16 @@ test("guided informational answer makes a second tool-free request only after ap
   assert(x.calls.every(call => call.argv.includes("--informational")))
   assert.equal(x.calls[1].input, "what are you")
 })
+
+test("local development delegates a fixed test with selected files and no account route", async () => {
+  const x = fixture(["localDevelop"], ["a.py", "fix", "test_a"], [], [true])
+  await x.open()
+  assert.equal(x.calls.length, 1)
+  const call = x.calls[0]
+  assert.equal(call.argv[0], "local-develop")
+  assert(call.argv.includes("--approve-local"))
+  assert(call.argv.includes("--test-module=test_a"))
+  assert(call.argv.includes("--include=a.py"))
+  assert.equal(call.input, "fix")
+  assert(!call.argv.some(value => value.includes("oauth") || value === "--approve-chatgpt"))
+})

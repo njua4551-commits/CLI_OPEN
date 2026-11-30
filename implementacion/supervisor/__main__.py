@@ -288,6 +288,27 @@ def main(argv=None):
     develop.add_argument("--test-seconds", type=int, default=90)
     develop.add_argument("source", type=Path)
     develop.add_argument("argv", nargs=argparse.REMAINDER, help="Operator-selected command after the project root")
+    local_develop = commands.add_parser("local-develop", help="Local reviewed proposal and isolated fixed unittest; no publication")
+    local_develop.add_argument("--local-profile", required=True, type=Path)
+    local_develop.add_argument("--include", required=True, action="append")
+    local_develop.add_argument("--test-module", required=True)
+    local_develop.add_argument("--approve-local", action="store_true")
+    local_develop.add_argument("--state", required=True, type=Path, help="New private state outside the target project")
+    local_prompt = local_develop.add_mutually_exclusive_group(required=True)
+    local_prompt.add_argument("--prompt")
+    local_prompt.add_argument("--prompt-stdin", action="store_true")
+    local_develop.add_argument("--seconds", type=int, default=240)
+    local_develop.add_argument("--test-seconds", type=int, default=90)
+    local_develop.add_argument("--model-context-tokens", type=int, default=8192)
+    local_develop.add_argument("--model-output-tokens", type=int, default=768)
+    local_develop.add_argument("source", type=Path)
+    qualify = commands.add_parser("qualify-v1", help="Opt-in local identity, capability and grounded read acceptance gate")
+    qualify.add_argument("--local-profile", required=True, type=Path)
+    qualify.add_argument("--approve-local", action="store_true")
+    qualify.add_argument("--self-improve", action="store_true", help="After every gate passes, test a proposal on a disposable copy of skill_catalog.py")
+    qualify.add_argument("--seconds", type=int, default=240, help="Deadline for each model task")
+    qualify.add_argument("--model-context-tokens", type=int, default=8192)
+    qualify.add_argument("--model-output-tokens", type=int, default=768)
     validate = commands.add_parser("validate-review", help="Run an operator-selected command on an isolated reviewed commit")
     validate.add_argument("--seconds", type=int, default=45)
     validate.add_argument("--approve", required=True, metavar="REVIEW_DIGEST")
@@ -483,6 +504,26 @@ def main(argv=None):
         except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError):
             print("Supervised read task rejected or failed.", file=sys.stderr)
             return 1
+    elif options.command in ("local-develop", "qualify-v1"):
+        module = runpy.run_path(str(Path(__file__).with_name("local_acceptance.py")))
+        try:
+            if options.command == "local-develop":
+                if options.prompt_stdin:
+                    raw = sys.stdin.buffer.read(4097)
+                    if len(raw) > 4096:
+                        raise ValueError("local instruction exceeds 4096 bytes")
+                    options.prompt = raw.decode("utf-8")
+                result = module["develop"](options, main, bubblewrap_command)
+            else:
+                result = module["qualify"](options, main, bubblewrap_command)
+        except KeyboardInterrupt:
+            print("Local qualification cancelled; no publication.", file=sys.stderr)
+            return 130
+        except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError, RecursionError):
+            print("Local qualification stopped; no automatic retry or publication.", file=sys.stderr)
+            return 1
+        print(json.dumps(result, ensure_ascii=True))
+        return 0 if result["passed"] else 1
     elif options.command in ("validate-proposal", "chatgpt-develop"):
         development = runpy.run_path(str(Path(__file__).with_name("development_flow.py")))
         try:

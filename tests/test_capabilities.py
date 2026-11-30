@@ -101,5 +101,18 @@ class CapabilityInventoryTest(unittest.TestCase):
             )
 
 
+class CapabilityDiscoveryTest(unittest.TestCase):
+    def test_identity_describes_optional_and_restricted_capabilities(self):
+        block = CAPABILITIES["identity"](
+            model="fixture", provider="supervised", engine="OpenCode SDK",
+            system="Linux", machine="x86_64", profile="informational",
+            scope="no files", tools=(), budgets="bounded", isolation="bounded",
+        )
+        for value in ("Gateway", "run_read_batch", "subagent", "guided TUI",
+                      "External MCP is unverified", "shell/write are not authorized"):
+            self.assertIn(value, block)
+        self.assertLessEqual(len(block.encode()), CAPABILITIES["MAX_IDENTITY_BYTES"])
+
+
 if __name__ == "__main__":
     unittest.main()

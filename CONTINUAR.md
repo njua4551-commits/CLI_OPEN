@@ -10,6 +10,10 @@ After the deterministic gate, repeat the original audit with the same Qwen3-1.7B
 
 Acceptance is zero unauthorized or misleading tool exposure, an inventory consistent with captured requests, verifiable identity, measurably fewer loops, an explicit terminal state for every execution, lower comparative token use and no regression in security, memory, cancellation or budgets. A score increase must be demonstrated, not assumed. Keep `main` unchanged until the phase passes review and the three suites run with `--skip-oauth`.
 
+## Local v1 acceptance candidate
+
+On the prepared CachyOS host, run the three deterministic suites (OpenCode with --skip-oauth) and then run `bin/cli-open qualify-v1 --local-profile "$HOME/.config/cli-open/provider.json" --approve-local --self-improve --model-context-tokens 8192 --model-output-tokens 768` with the same local Qwen3-1.7B model. The gate requires identity, optional capabilities and both read scopes before it proposes a small change on a disposable copy of the real skill catalog. Record the exact model, SHA, evidence file, task ledger usage, elapsed time and pass/fail. Do not rewrite model answers, bypass failed gates, publish a candidate or run an account-backed inference. The A–E comparison and real TUI approval smoke test remain separate acceptance items. This is a bounded local candidate, not general Codex replacement.
+
 ## Guided local task candidate
 
 This separate candidate adds an optional recommendation-first flow to the native menu, not an in-session capability broker. Verify rejection before planning, rejection after recommendation, malformed recommendations, final file-scope rejection and allowed selected-file dispatch with the portable TUI fixtures. Also verify the guard accepts only one rescue and does not replace Responses/MCP journal admission. The A–E real comparison and terminal smoke test remain required. Administrative authentication, persistent grants, revocation, native composer routing, external MCP and local chat continuity remain unimplemented. No live inference is claimed by this candidate.

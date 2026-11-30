@@ -72,6 +72,17 @@ The menu invokes existing supervisor commands for diagnostics, model catalog, bo
 
 The control center offers **Inspect capabilities** (deterministic profile template, no inference) and **Guided local task (preview)**. The latter requests approval for one local informational planning dispatch, validates a fixed profile recommendation, asks before continuing and requires the existing explicit selected-file and budget approval for read tasks. Model text never supplies command arguments or permissions. Each dispatch has a fresh state; there is no in-session activation or persistent grant. A malformed recommendation fails closed; use the manual menu. Only existing read-only local profiles are eligible. No shell, arbitrary MCP, installation, privilege elevation, or native composer integration is enabled. Planning adds a separate bounded inference request and is optional.
 
+## Local v1 acceptance candidate
+
+Use a prepared local loopback model profile. The opt-in acceptance command checks identity, exact active tool count, conditional capabilities and permission authority, then two grounded read tasks. It stops at the first failure. With `--self-improve`, only after all four checks pass, it asks the same model to improve a disposable copy of the existing skill catalog, reviews the proposal and runs fixed mocked unit tests in the existing isolated candidate validator. The production catalog and Git refs are unchanged. Reports are private; no real inference is run by ordinary CI.
+
+```sh
+bin/cli-open qualify-v1 --local-profile "$HOME/.config/cli-open/provider.json" \
+  --approve-local --self-improve --model-context-tokens 8192 --model-output-tokens 768
+```
+
+The model must return the requested JSON. Failure is evidence, not a reason to relax permission checks or automatically retry. The command reports provider usage from the task ledger where available. The self-improvement candidate is review-only and must be independently evaluated before a separate publication decision. For an operator-selected small tracked Python change, `local-develop` or the Local development candidate TUI menu uses the same existing review and isolated unittest validator. No administrative privileges or account access are involved. Native composer integration, in-session activation, persistent authorization, local conversational continuity and general Codex parity are not qualified by this workflow.
+
 ## Develop and test
 
 Use Git and Python 3.11 or later. The portable profile also uses Node.js 18 or later and ripgrep for its JavaScript and path-discovery fixtures. The full Linux and OpenCode profiles require an unprivileged Linux x86-64 user, working Bubblewrap namespaces, loopback sockets, and the tools reported by the supervisor. The suspended-restart fixture uses Linux PID file descriptors to signal only the synthetic native process it owns.

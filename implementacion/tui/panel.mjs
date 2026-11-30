@@ -291,6 +291,22 @@ export function registerPanel(context, execute = startSupervisor) {
         "\nFiles: " + files.join(", ") + "\nMode: " + mode + "; budget: " + budget + "\n" + scope.join("\n"))
       await show("Local supervised result", await run(argv, prompt))
     },
+    async localDevelop() {
+      const project = absolute(config.project)
+      const localProfile = absolute(config.localProfile || await ask("Local provider JSON profile",
+        "Existing loopback profile path."))
+      const files = relativeFiles(await ask("Existing candidate files", "Select tracked project-relative source files. Do not select the validator."))
+      const prompt = await ask("Local development mission", "Review and test only. No secrets, application or push.")
+      const module = await ask("Fixed Python unittest module", "Choose an existing test module, not model-supplied commands.", "tests.test_example")
+      if (!/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(module)) throw new Error("Invalid unittest module.")
+      const state = join(config.reports, "local-candidate-" + randomUUID())
+      await confirm("Authorize a bounded local proposal and isolated test.\nProject: " + project +
+        "\nFiles: " + files.join(", ") + "\nTest: python3 -B -m unittest " + module +
+        "\nNo automatic correction, application, elevated privileges or publication.")
+      await show("Local reviewed development", await run(["local-develop", "--local-profile=" + localProfile,
+        ...filesArgs(files), "--test-module=" + module, "--state=" + state, "--approve-local",
+        "--prompt-stdin", project], prompt))
+    },
     async develop() {
       const selected = await model()
       const project = absolute(config.project)
@@ -328,6 +344,7 @@ export function registerPanel(context, execute = startSupervisor) {
     ["local", "Local supervised tools", "Read, search, Code Mode, selected skills or workers"],
     ["guided", "Guided local task (preview)", "Model recommends a read-only profile; user approves exact scope"],
     ["capabilities", "Inspect capabilities", "Read-only profile inventory without inference"],
+    ["localDevelop", "Local development candidate (preview)", "Local proposal and isolated fixed unittest; no publication"],
     ["develop", "Develop and test candidate", "Reviewed edits; isolated Python test; no push"],
     ["memory", "Project memory", "Local selective context and path lookup"],
     ["skills", "Find skills", "Public catalog search only"],
