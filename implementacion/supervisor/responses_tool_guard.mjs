@@ -31,31 +31,66 @@ function equal(a, b) {
     Object.keys(a).every(k => Object.hasOwn(b, k) && equal(a[k], b[k]))
 }
 
-function layout(tools, allowed, declared, inPlace, count) {
-  if (!Array.isArray(tools) || tools.length > 64) fail()
-  const batch = new Set()
+function layout(tools, allowed, declared, inPlace, count, select = false) {
+  if (!Array.isArray(tools) || tools.length > 64) fail("tool-layout-size")
+  const batch = new Set(), namespaces = new Set(), scoped = []
   function leaf(tool, namespace) {
     if (!allowedFields(tool, ["type", "name", "description", "parameters", "strict"]) ||
         tool.type !== "function" || !identity(tool.name) ||
         (tool.description !== undefined && !text(tool.description)) ||
         (tool.parameters !== undefined && !object(tool.parameters)) ||
-        (tool.strict !== undefined && typeof tool.strict !== "boolean")) fail()
+        (tool.strict !== undefined && typeof tool.strict !== "boolean")) fail("tool-layout-shape")
     const key = namespace ? namespace + "." + tool.name : tool.name
-    if (!allowed.has(key) || batch.has(key) || ++count.value > 64) fail()
+    if (batch.has(key) || ++count.value > 64) fail("tool-layout-duplicate-or-limit")
     // A native in-place declaration can redefine only an earlier in-place
     // declaration. It cannot silently replace a top-level definition.
-    if (declared.has(key) && (!inPlace || declared.get(key) !== "in-place")) fail()
+    if (declared.has(key) && (!inPlace || declared.get(key) !== "in-place")) fail("tool-layout-redefinition")
     declared.set(key, inPlace ? "in-place" : "top")
     batch.add(key)
+    if (!allowed.has(key)) {
+      if (!select) fail("tool-layout-scope")
+      return false
+    }
+    return true
   }
   for (const tool of tools) {
     if (tool?.type === "namespace") {
       if (!allowedFields(tool, ["type", "name", "description", "tools"]) ||
-          !identity(tool.name) || !text(tool.description) || !Array.isArray(tool.tools) ||
-          !tool.tools.length || tool.tools.length > 64) fail()
-      for (const child of tool.tools) leaf(child, tool.name)
-    } else leaf(tool)
+          !identity(tool.name) || namespaces.has(tool.name) || !text(tool.description) ||
+          !Array.isArray(tool.tools) || !tool.tools.length || tool.tools.length > 64) fail("tool-layout-namespace")
+      namespaces.add(tool.name)
+      const children = tool.tools.filter(child => leaf(child, tool.name))
+      if (children.length) scoped.push({ ...tool, tools: children })
+    } else if (leaf(tool)) scoped.push(tool)
   }
+  return scoped
+}
+
+// The trusted SDK can advertise extra native functions independently of the
+// supervisor's read profile. Project its declarations onto the fixed host
+// allowlist BEFORE sending anything. Malformed/hosted/custom definitions,
+// duplicate identities and excessive catalogs still fail, even if unselected.
+// The subsequent strict request and stream validators see only the projection.
+export function scopeNativeTools(body, allowed) {
+  if (!object(body) || !Array.isArray(body.input) || body.input.length < 1 || body.input.length > 128)
+    fail("request-size")
+  const declared = new Map(), count = { value: 0 }
+  const tools = layout(body.tools === undefined ? [] : body.tools, allowed, declared, false, count, true)
+  const input = []
+  for (const item of body.input) {
+    if (item?.type !== "additional_tools") {
+      input.push(item)
+      continue
+    }
+    if (!allowedFields(item, ["type", "role", "tools"]) || item.role !== "developer" || !item.tools?.length)
+      fail("request-tool-update")
+    const selected = layout(item.tools, allowed, declared, true, count, true)
+    if (selected.length) input.push({ ...item, tools: selected })
+  }
+  // Required choice cannot be satisfied by a removed definition.
+  if (body.tool_choice === "required" && !tools.length &&
+      !input.some(item => item?.type === "additional_tools")) fail("request-tool-choice")
+  return { ...body, ...(body.tools === undefined ? {} : { tools }), input }
 }
 
 function messageContent(value) {
@@ -80,16 +115,14 @@ export function inspectRequest(body, model, allowed, history = new Map()) {
   if (!Array.isArray(body.input) || body.input.length < 1 || body.input.length > 128 ||
       encoder.encode(JSON.stringify(body)).length > MAX_REQUEST) fail("request-size")
   const declared = new Map(), count = { value: 0 }
-  try { layout(body.tools ?? [], allowed, declared, false, count) }
-  catch { fail("request-tool-layout") }
+  layout(body.tools === undefined ? [] : body.tools, allowed, declared, false, count)
   const seenCalls = new Set(), seenResults = new Set()
   let users = 0
   for (const item of body.input) {
     if (!object(item)) fail()
     if (item.type === "additional_tools") {
       if (!allowedFields(item, ["type", "role", "tools"]) || item.role !== "developer" || !item.tools?.length) fail()
-      try { layout(item.tools, allowed, declared, true, count) }
-      catch { fail("request-tool-update") }
+      layout(item.tools, allowed, declared, true, count)
     } else if (item.type === "message") {
       if (!allowedFields(item, ["type", "role", "content", "id", "status", "phase"]) ||
           !["system", "developer", "user", "assistant"].includes(item.role) ||
@@ -269,7 +302,9 @@ export function localToolGuard(endpoint, model, names, send = globalThis.fetch, 
     try {
       const raw = await boundedBody(request.body, MAX_REQUEST, request.signal)
       stage = "request-json"
-      const body = JSON.parse(raw)
+      const native = JSON.parse(raw)
+      stage = "request-tool-selection"
+      const body = scopeNativeTools(native, allowed)
       stage = "request-validation"
       const advertised = inspectRequest(body, model, allowed, history)
       // Match the gateway's documented default without forwarding arbitrary

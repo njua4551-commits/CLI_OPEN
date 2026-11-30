@@ -41,7 +41,7 @@ class Provider(BaseHTTPRequestHandler):
         leaves = [leaf for tool in declarations for leaf in
                   (tool["tools"] if tool["type"] == "namespace" else [tool])]
         names = {tool["name"] for tool in leaves}
-        assert "read" in names and not {"shell", "write", "edit", "execute", "webfetch"} & names
+        assert "read" in names and names <= {"read", "glob", "grep"}
         assert all(tool["type"] == "function" for tool in leaves)
         results = [item for item in body["input"] if item["type"] == "function_call_output"]
         identity = {"id": "resp_" + str(len(self.server.requests)), "model": "fixture", "output": []}

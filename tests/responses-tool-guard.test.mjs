@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { inspectRequest, planBody, verifyToolStream, localToolGuard } from "../implementacion/supervisor/responses_tool_guard.mjs"
+import { inspectRequest, planBody, verifyToolStream, localToolGuard, scopeNativeTools } from "../implementacion/supervisor/responses_tool_guard.mjs"
 
 const allowed = new Set(["read", "glob", "grep"])
 const read = { type: "function", name: "read", parameters: { type: "object" } }
@@ -138,4 +138,56 @@ test("contract failure reports a fixed stage and check without tool data and clo
   assert.deepEqual(reports, [["request-validation", "request-store"]])
   await assert.rejects(guard(new Request(endpoint, { method: "POST", body: JSON.stringify(base) })))
   assert.equal(sends, 0)
+})
+
+
+test("SDK catalog is projected onto the read-only profile before dispatch", async () => {
+  const extra = { ...read, name: "sdk_extra", description: "unselected native function" }
+  const ns = { type: "namespace", name: "other", description: "unselected namespace", tools: [read] }
+  const native = { ...base, tools: [read, extra, ns] }
+  assert.throws(() => inspectRequest(native, "fixture", allowed))
+  assert.deepEqual(scopeNativeTools(native, allowed), base)
+  assert.deepEqual(native.tools, [read, extra, ns])
+  const endpoint = "http://127.0.0.1:1234/v1/responses"
+  let sends = 0
+  const guard = localToolGuard(endpoint, "fixture", allowed, async (_url, init) => {
+    sends++
+    assert.deepEqual(JSON.parse(init.body), base)
+    return new Response(answerStream, { headers: { "content-type": "text/event-stream" } })
+  })
+  await guard(new Request(endpoint, { method: "POST", body: JSON.stringify(native) }))
+  assert.equal(sends, 1)
+})
+
+test("catalog projection preserves scope for in-place updates and rejects malformed unselected declarations", () => {
+  const extra = { ...read, name: "sdk_extra" }
+  const update = { type: "additional_tools", role: "developer", tools: [extra, { ...read, name: "glob" }] }
+  const scoped = scopeNativeTools({ ...base, input: [message, update] }, allowed)
+  assert.deepEqual(scoped.input[1].tools, [{ ...read, name: "glob" }])
+  assert.deepEqual(inspectRequest(scoped, "fixture", allowed), new Set(["read", "glob"]))
+  for (const tools of [[read, { type: "web_search" }], [read, { ...extra, strict: "false" }],
+    [read, extra, extra], [read, { ...extra, parameters: null }], null]) {
+    assert.throws(() => scopeNativeTools({ ...base, tools }, allowed))
+  }
+  const choice = { type: "function", name: extra.name }
+  assert.throws(() => inspectRequest(scopeNativeTools({ ...base, tools: [read, extra], tool_choice: choice }, allowed), "fixture", allowed))
+  assert.throws(() => scopeNativeTools({ ...base, tools: [extra], tool_choice: "required" }, allowed))
+})
+
+test("a function removed from the SDK catalog cannot be executed via provider output", async () => {
+  const endpoint = "http://127.0.0.1:1234/v1/responses"
+  const extra = { ...read, name: "sdk_extra" }
+  const unexpected = { ...call, name: extra.name }
+  const stream = sse([created, { ...add, item: { ...unexpected, arguments: "" } },
+    delta, done, { ...itemDone, item: unexpected }, completed(unexpected)])
+  let sends = 0
+  const guard = localToolGuard(endpoint, "fixture", allowed, async (_url, init) => {
+    sends++
+    assert.deepEqual(JSON.parse(init.body).tools, [read])
+    return new Response(stream, { headers: { "content-type": "text/event-stream" } })
+  })
+  const request = () => new Request(endpoint, { method: "POST", body: JSON.stringify({ ...base, tools: [read, extra] }) })
+  await assert.rejects(guard(request()))
+  await assert.rejects(guard(request()))
+  assert.equal(sends, 1)
 })
