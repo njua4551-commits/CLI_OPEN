@@ -1,5 +1,9 @@
 # Model diagnosis candidate
 
+## OAuth text transport stabilization
+
+Base `6610e016fd36dfe05701f973743403919e1fdf2e`. The transport candidate separates read, validation, spool and replay failures and requires complete verified replay for success. [Evidence](docs/PRUEBAS.md#oauth-text-transport-fault-isolation). The historic live failure remains undiagnosed at the underlying I/O level. A new explicitly authorized interview remains the live qualification gate.
+
 The synchronized acac878 baseline passed CI. The next candidate separates model diagnosis from the strict release gate and makes the shared identity more explicit. No real inference has yet validated the new protocol; V1 and automejora remain unqualified. See docs/DIAGNOSTICO_MODELOS_V1.md.
 
 ---

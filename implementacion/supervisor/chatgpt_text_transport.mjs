@@ -54,6 +54,15 @@ export function normalizeBody(body, model, prompt) {
     ...(body.service_tier === "priority" ? { service_tier: "priority" } : {}) }
 }
 
+const recognizedEvents = new Set([
+  "error", "response.created", "response.in_progress", "response.completed",
+  "response.failed", "response.incomplete", "response.output_item.added",
+  "response.output_item.done", "response.content_part.added", "response.content_part.done",
+  "response.output_text.delta", "response.output_text.done",
+  "response.reasoning_summary_part.added", "response.reasoning_summary_part.done",
+  "response.reasoning_summary_text.delta", "response.reasoning_summary_text.done",
+])
+
 function streamValidator(model, budget, metrics) {
   let id, responseModel, completed = false, sentinel = false, usage = null
   const countText = textByteCounter()
@@ -73,6 +82,8 @@ function streamValidator(model, budget, metrics) {
     let event
     try { event = JSON.parse(data) } catch { rejectStream("invalid-event-json") }
     if (typeof event?.type !== "string") rejectStream("invalid-event-type")
+    if (recognizedEvents.has(event.type)) metrics.lastEvent = event.type
+    if (event.type === "response.completed") metrics.completionSeen = true
     if (event.type === "error") rejectStream("provider-error-event")
     if (event.type === "response.failed") rejectStream("response-failed")
     if (event.type === "response.incomplete") {
@@ -137,7 +148,8 @@ function streamValidator(model, budget, metrics) {
 
 function metricsForOperation(streamLimitBytes = 0) {
   return { requestBytes: 0, receivedBytes: 0, textBytes: 0, events: 0,
-    elapsedMs: 0, rssBytes: 0, peakRssBytes: 0, streamLimitBytes }
+    elapsedMs: 0, stageMs: {}, lastEvent: null, completionSeen: false,
+    validation: "pending", replay: "pending", replayedBytes: 0, rssBytes: 0, peakRssBytes: 0, streamLimitBytes }
 }
 
 export function validateStream(raw, model, options = {}) {
@@ -150,12 +162,34 @@ export function validateStream(raw, model, options = {}) {
 
 export const closeSpool = closeSync
 
+function cleanup(operation) {
+  try { operation() } catch { /* Preserve the primary outcome. */ }
+}
+
+function addTime(metrics, stage, start) {
+  metrics.stageMs[stage] = (metrics.stageMs[stage] ?? 0) + performance.now() - start
+}
+
+function timed(metrics, stage, operation) {
+  const start = performance.now()
+  try { return operation() } finally { addTime(metrics, stage, start) }
+}
+
+function streamPhase(check) {
+  if (check === "invalid-stream-encoding") return "stream-utf8"
+  if (["unterminated-event", "event-too-large", "invalid-event-json"].includes(check)) return "stream-sse"
+  if (["missing-completed", "empty-answer", "output-length", "response-incomplete"].includes(check)) {
+    return "stream-finalization"
+  }
+  return "stream-validation"
+}
+
 export function privateSpool(directory = tmpdir()) {
   // On Linux the file is anonymous after unlink and disappears even on SIGKILL.
   const path = join(directory, "cli-open-sse-" + randomUUID())
   const fd = openSync(path, "wx+", 0o600)
   try { unlinkSync(path) }
-  catch (error) { closeSync(fd); throw error }
+  catch (error) { cleanup(() => closeSync(fd)); throw error }
   return fd
 }
 
@@ -170,44 +204,59 @@ export function writeSpool(fd, chunk) {
   } catch { rejectStream("spool-write-failed") }
 }
 
-export function replaySpool(fd, size, signal, state) {
+export function replaySpool(fd, size, signal, state, read = readSync) {
   let offset = 0, closed = false, abort
+  const { metrics = metricsForOperation() } = state
   function close() {
     if (closed) return
     closed = true
     signal.removeEventListener("abort", abort)
-    closeSync(fd)
+    cleanup(() => closeSync(fd))
   }
-  const body = new ReadableStream({
+  function stop(check, stage) {
+    metrics.replay = "failed"
+    state.phase = stage
+    state.streamCheck = check
+    close()
+  }
+  return new ReadableStream({
     start(controller) {
+      metrics.replay = "active"
       abort = () => {
-        state.streamCheck = interruption(signal, "replay")
-        close()
+        stop(interruption(signal, "replay"), "stream-replay")
         controller.error(signal.reason)
       }
       if (signal.aborted) abort()
       else signal.addEventListener("abort", abort, { once: true })
     },
     pull(controller) {
+      let stage = "stream-spool-read"
       try {
         const chunk = Buffer.allocUnsafe(Math.min(64 * KiB, size - offset))
-        const length = readSync(fd, chunk, 0, chunk.byteLength, offset)
+        const length = timed(metrics, stage, () => read(fd, chunk, 0, chunk.byteLength, offset))
         if (length <= 0) rejectStream("spool-replay-incomplete")
-        offset += length
-        controller.enqueue(chunk.subarray(0, length))
-        if (offset === size) {
-          close()
-          controller.close()
-        }
+        stage = "stream-replay"
+        timed(metrics, stage, () => {
+          controller.enqueue(chunk.subarray(0, length))
+          offset += length
+          metrics.replayedBytes = offset
+          if (offset === size) {
+            controller.close()
+            metrics.replay = "complete"
+            if (state.metrics) state.phase = "completed"
+            close()
+          }
+        })
       } catch (error) {
-        state.streamCheck = error instanceof StreamRejection ? error.message : "spool-replay-failed"
-        close()
+        stop(error instanceof StreamRejection ? error.message
+          : stage === "stream-spool-read" ? "spool-read-failed" : "sdk-replay-failed", stage)
         controller.error(error)
       }
     },
-    cancel: close,
+    cancel() {
+      if (!closed) stop("sdk-replay-cancelled", "stream-replay")
+    },
   }, { highWaterMark: 0 })
-  return body
 }
 
 function interruption(signal, phase) {
@@ -240,7 +289,10 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch, opti
     // Enforce the size while consuming the Request, not after buffering it.
     if (!request.body) fail()
     const remaining = deadlineMs - Date.now()
-    if (remaining <= 0 || request.signal.aborted) fail()
+    if (remaining <= 0 || request.signal.aborted) {
+      state.streamCheck = remaining <= 0 ? "request-deadline" : interruption(request.signal, "request")
+      fail()
+    }
     const signal = AbortSignal.any([request.signal, cancelled.signal, AbortSignal.timeout(remaining)])
     const started = performance.now()
     const inputReader = request.body.getReader()
@@ -262,14 +314,16 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch, opti
     } catch (error) {
       if (!state.requests) {
         metrics.requestBytes = inputSize
-        state.streamCheck = error instanceof StreamRejection ? error.message : "request-reading-interrupted"
+        state.streamCheck = signal.aborted ? interruption(signal, "request")
+          : error instanceof StreamRejection ? error.message : "request-reading-failed"
         sample(started)
       }
       throw error
     } finally {
       signal.removeEventListener("abort", inputCancel)
       inputCancel()
-      inputReader.releaseLock()
+      cleanup(() => inputReader.releaseLock())
+      addTime(metrics, "request-reading", started)
     }
     if (cancelled.signal.aborted || state.requests !== 0) fail()
     metrics.requestBytes = inputSize
@@ -283,7 +337,10 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch, opti
       state.streamCheck = "request-too-large"
       fail()
     }
-    signal.throwIfAborted()
+    if (signal.aborted) {
+      state.streamCheck = interruption(signal, "request")
+      signal.throwIfAborted()
+    }
     // Reserve synchronously before any asynchronous network operation.
     if (cancelled.signal.aborted || state.requests !== 0) fail()
     state.requests++
@@ -293,6 +350,7 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch, opti
     headers.set("content-type", "application/json")
     headers.set("accept", "text/event-stream")
     let response
+    const dispatchStarted = performance.now()
     try {
       response = await send(ENDPOINT, { method: "POST", headers, body, redirect: "error", signal })
     } catch (error) {
@@ -300,6 +358,8 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch, opti
       state.streamCheck = signal.aborted ? interruption(signal, "request") : "provider-dispatch-failed"
       sample(started)
       throw error
+    } finally {
+      addTime(metrics, "provider-dispatch", dispatchStarted)
     }
     sample(started)
     state.status = response.status
@@ -312,56 +372,70 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch, opti
     // whether the body can be passed to the SDK.
     const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? ""
     state.contentType = !type ? "absent"
-      : /^[a-z0-9][a-z0-9.+-]{0,40}\/[a-z0-9][a-z0-9.+-]{0,40}$/.test(type) ? type : "invalid"
+      : ["text/event-stream", "application/json", "text/plain", "application/octet-stream"].includes(type)
+        ? type : "other"
     if (!response.body) {
-      state.phase = "stream-validation"
+      state.phase = "stream-reading"
+      metrics.validation = "failed"
       state.streamCheck = "missing-response-body"
       fail()
     }
     state.phase = "stream-reading"
     const reader = response.body.getReader()
-    const cancel = () => { void reader.cancel().catch(() => {}) }
+    const cancel = () => cleanup(() => { void reader.cancel().catch(() => {}) })
     signal.addEventListener("abort", cancel, { once: true })
-    const frames = frameReader(streamValidator(model, budget, metrics), budget.eventBytes)
+    const frames = frameReader(streamValidator(model, budget, metrics), budget.eventBytes,
+      (stage, operation) => timed(metrics, stage, operation))
     let fd, replay
     try {
-      try { fd = privateSpool(options.spoolDirectory ?? tmpdir()) }
+      state.phase = "stream-spool-open"
+      try { fd = timed(metrics, state.phase, () => privateSpool(options.spoolDirectory ?? tmpdir())) }
       catch { rejectStream("spool-open-failed") }
       for (;;) {
+        state.phase = "stream-reading"
         signal.throwIfAborted()
-        const part = await reader.read()
+        const readStarted = performance.now()
+        let part
+        try { part = await reader.read() }
+        finally { addTime(metrics, state.phase, readStarted) }
         signal.throwIfAborted()
         if (part.done) break
         metrics.receivedBytes += part.value.byteLength
         if (metrics.receivedBytes > budget.streamBytes) rejectStream("response-too-large")
-        frames.push(part.value)
-        writeSpool(fd, part.value)
+        state.phase = "stream-validation"
+        timed(metrics, state.phase, () => frames.push(part.value))
+        state.phase = "stream-spool-write"
+        timed(metrics, state.phase, () => (options.spoolWrite ?? writeSpool)(fd, part.value))
       }
-      const report = frames.finish()
-      // Transfer ownership to the SDK response stream; no full-body copy.
-      replay = replaySpool(fd, metrics.receivedBytes, signal, state)
+      state.phase = "stream-finalization"
+      const report = timed(metrics, state.phase, () => frames.finish())
+      metrics.validation = "complete"
+      state.phase = "stream-replay"
+      replay = replaySpool(fd, metrics.receivedBytes, signal, state, options.spoolRead)
       fd = undefined
       const response = new Response(replay, {
         status: 200, headers: { "content-type": "text/event-stream" },
       })
       state.completed = true
-      state.phase = "completed"
       state.usage = report.usage
       state.answer = report.answer
       return response
     } catch (error) {
-      if (replay) void replay.cancel().catch(() => {})
-      state.streamCheck = error instanceof StreamRejection ? error.message
-        : signal.aborted ? interruption(signal, "stream") : "stream-read-failed"
-      if (!["response-too-large", "stream-cancelled", "stream-deadline", "stream-read-failed"].includes(state.streamCheck)) {
-        state.phase = "stream-validation"
-      }
+      const stage = state.phase
+      const check = signal.aborted ? interruption(signal, "stream")
+        : error instanceof StreamRejection ? error.message
+        : { "stream-spool-write": "spool-write-failed", "stream-reading": "stream-read-failed",
+            "stream-replay": "sdk-replay-failed" }[stage] ?? "stream-processing-failed"
+      if (replay) await replay.cancel().catch(() => {})
+      state.streamCheck = check
+      state.phase = ["stream-validation", "stream-finalization"].includes(stage) ? streamPhase(check) : stage
+      if (metrics.validation !== "complete") metrics.validation = "failed"
       throw error
     } finally {
-      if (fd !== undefined) closeSync(fd)
+      if (fd !== undefined) cleanup(() => closeSync(fd))
       signal.removeEventListener("abort", cancel)
-      cancel()
-      reader.releaseLock()
+      cleanup(cancel)
+      cleanup(() => reader.releaseLock())
       sample(started)
     }
   }

@@ -74,3 +74,12 @@ class ChatGPTTextTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_native_success_requires_complete_byte_identical_replay(self):
+        verified = self.module["verified_transport"]
+        transport = {"completionSeen": True, "validation": "complete", "replay": "complete",
+                     "receivedBytes": 128, "replayedBytes": 128}
+        self.assertTrue(verified({"requests": 1, "transport": transport}))
+        for key, value in (("completionSeen", False), ("replay", "failed"), ("replayedBytes", 127)):
+            self.assertFalse(verified({"requests": 1, "transport": {**transport, key: value}}))
+        self.assertFalse(verified({"requests": True, "transport": transport}))

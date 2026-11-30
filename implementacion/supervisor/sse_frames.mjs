@@ -16,7 +16,7 @@ export function textByteCounter() {
 
 // A bounded frame buffer avoids rescanning incomplete events and defers UTF-8
 // decoding until a frame is complete. It handles both LF and CRLF byte by byte.
-export function frameReader(validator, maximum) {
+export function frameReader(validator, maximum, measure = (_, operation) => operation()) {
   let buffer = Buffer.allocUnsafe(Math.min(maximum, 4096))
   let used = 0, lineBytes = 0, previous = -1
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
@@ -40,9 +40,9 @@ export function frameReader(validator, maximum) {
           if (lineBytes === 0 || (lineBytes === 1 && previous === 13)) {
             append(chunk.subarray(start, index + 1))
             let frame
-            try { frame = decoder.decode(buffer.subarray(0, used)) }
+            try { frame = measure("stream-utf8", () => decoder.decode(buffer.subarray(0, used))) }
             catch { rejectStream("invalid-stream-encoding") }
-            validator.accept(frame)
+            measure("stream-events", () => validator.accept(frame))
             used = 0
             start = index + 1
           }
@@ -54,7 +54,7 @@ export function frameReader(validator, maximum) {
     },
     finish() {
       if (used) {
-        try { decoder.decode(buffer.subarray(0, used)) }
+        try { measure("stream-utf8", () => decoder.decode(buffer.subarray(0, used))) }
         catch { rejectStream("invalid-stream-encoding") }
         rejectStream("unterminated-event")
       }

@@ -76,6 +76,17 @@ def native_failure(raw):
     return NativeOperationError("ChatGPT operation failed. No automatic retry.")
 
 
+def verified_transport(result):
+    transport = result.get("transport")
+    if not isinstance(transport, dict) or type(result.get("requests")) is not int or result["requests"] != 1:
+        return False
+    received = transport.get("receivedBytes")
+    replayed = transport.get("replayedBytes")
+    return (transport.get("completionSeen") is True and transport.get("validation") == "complete"
+            and transport.get("replay") == "complete"
+            and type(received) is int and received > 0 and type(replayed) is int and replayed == received)
+
+
 def prompt_for(prompt, files, *, feedback=None, create_paths=(), budget=None,
                feedback_limit=BUDGETS["FEEDBACK_BYTES"]):
     budget = BUDGETS["selected"]() if budget is None else budget
@@ -263,6 +274,8 @@ def invoke(options, prompt=None):
         if proposal and (not isinstance(result.get("answer"), str)
                          or len(result["answer"].encode("utf-8")) > budget["answer_bytes"]):
             raise NativeOperationError("ChatGPT host answer exceeds its local byte budget.")
+        if proposal and not verified_transport(result):
+            raise NativeOperationError("ChatGPT returned an invalid or incomplete response.")
         if login and result != {"connected": True}:
             raise ValueError("native sign-in not confirmed")
         if operation == "check" and result != {"sdk": "ready", "oauth_method": True, "inference_requests": 0}:

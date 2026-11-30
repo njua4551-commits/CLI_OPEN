@@ -1,5 +1,9 @@
 # Next: independent model diagnosis
 
+## OAuth interview gate after transport stabilization
+
+Use the exact tested revision and wait for fresh operator approval before using the existing private OAuth profile with `gpt-5.6-luna-fast`. Send the original 15 questions together in one stateless `chatgpt-ask`, with no selected files. Preserve the private report and verify the dispatch count, stream completion and full replay. Stop after the single attempt. The find-skills task remains deferred.
+
 acac878 synchronized main and review, all CI green, b46b10e real Qwen optional list failed. Candidate adds local diagnostic-only mode, clearer profile context and a neutral nine-question OAuth interview protocol. See docs/DIAGNOSTICO_MODELOS_V1.md. Diagnostic is not qualification, and does not permit OAuth development. After exact-SHA deterministic validation, run one local diagnostic and, only with explicit consent and an authorized one-request budget decision, one standalone OAuth interview even if Qwen fails. Keep the raw answers and distinguish current tools, optional profiles, and unimplemented features. No repeated attempts to obtain a favourable sample.
 
 ---

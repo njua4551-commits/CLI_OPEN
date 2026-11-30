@@ -100,11 +100,16 @@ try {
     diagnostic = "Native generation failed before a verified response."
     const model = Model.Ref.make({ providerID: Provider.ID.make("openai"), id: Model.ID.make(settings.model) })
     const answer = yield* host.experimental.generate.text({ model, prompt: settings.prompt })
-    if (!gate.state.completed || gate.state.requests !== 1) throw new Error("unverified native inference result")
+    if (!gate.state.completed || gate.state.requests !== 1 || gate.state.metrics.replay !== "complete") {
+      gate.state.streamCheck ??= "sdk-replay-incomplete"
+      throw new Error("unverified native inference result")
+    }
+    gate.state.phase = "stream-finalization"
     if (answer.text !== gate.state.answer) {
       gate.state.streamCheck = "sdk-answer-mismatch"
       throw new Error("SDK answer differs from the verified stream")
     }
+    gate.state.phase = "completed"
     return { answer: answer.text, requests: 1, usage: gate.state.usage, transport: gate.state.metrics }
   }).pipe(Effect.timeout(settings.seconds * 1000))))
   gate?.close()
@@ -112,10 +117,24 @@ try {
 } catch {
   // Freeze admission before observing the dispatch count. A still-running
   // validation task cannot start a request after a zero-dispatch report.
+  if (gate?.state.metrics.replay === "active") {
+    gate.state.phase = "stream-replay"
+    gate.state.streamCheck ??= "sdk-replay-failed"
+  }
+  if (gate?.state.metrics.replay === "complete" && !gate.state.streamCheck) {
+    gate.state.phase = "stream-finalization"
+    gate.state.streamCheck = "sdk-finalization-failed"
+  }
+  const transportFailure = gate && {
+    phase: gate.state.phase, streamCheck: gate.state.streamCheck,
+    metrics: { ...gate.state.metrics, replay: gate.state.metrics.replay === "active"
+      ? "failed" : gate.state.metrics.replay },
+  }
   gate?.close()
   // Never dump SDK exceptions, response bodies or credential-bearing headers.
   if (phase === "native-generation" && gate) {
-    const { status, networkFailure, phase: transport } = gate.state
+    const { status, networkFailure } = gate.state
+    const transport = transportFailure?.phase ?? "not-called"
     if (status === 401) diagnostic = "ChatGPT authorization expired or was revoked. Sign in with a new private profile."
     else if (status === 403) diagnostic = "ChatGPT denied authorization, model access or plan eligibility."
     else if (status === 404) diagnostic = "ChatGPT model or Responses route unavailable."
@@ -133,11 +152,11 @@ try {
   console.log(JSON.stringify({ error: diagnostic, dispatches: gate?.state.requests ?? 0 }))
   console.error(diagnostic)
   console.error("ChatGPT operation failed at " + phase +
-    "; transport stage: " + (gate?.state.phase ?? "not-called") +
-    (gate?.state.streamCheck ? "; stream check: " + gate.state.streamCheck : "") +
+    "; transport stage: " + (transportFailure?.phase ?? "not-called") +
+    (transportFailure?.streamCheck ? "; stream check: " + transportFailure.streamCheck : "") +
     "; content type: " + (gate?.state.contentType ?? "not observed") +
     "; provider HTTP status: " + (gate?.state.status ?? "not observed") +
     "; inference dispatches: " + (gate?.state.requests ?? 0) + ". No automatic retry.")
-  if (gate) console.error(JSON.stringify({ transport: gate.state.metrics }))
+  if (transportFailure) console.error(JSON.stringify({ transport: transportFailure.metrics }))
   process.exitCode = 1
 }

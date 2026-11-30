@@ -136,6 +136,7 @@ test("caller cancellation closes a stalled response reader", async () => {
   assert.equal(cancelled, true)
   assert.equal(gate.state.requests, 1)
   assert.equal(gate.state.completed, false)
+  assert.equal(gate.state.streamCheck, "stream-cancelled")
 })
 
 
@@ -151,7 +152,7 @@ test("local discovery probes neither dispatch nor alter diagnostic state", async
     assert.equal(gate.state.phase, "not-called")
     assert.equal(gate.state.requests, 0)
   }
-  await gate.fetch(request())
+  assert.equal(await (await gate.fetch(request())).text(), stream)
   assert.equal(sends, 1)
   assert.equal(gate.state.requests, 1)
   assert.equal(gate.state.phase, "completed")
@@ -216,7 +217,7 @@ test("stream is judged by its body, and the media type is recorded for diagnosti
   await assert.rejects(bad.fetch(request()))
   assert.equal(bad.state.contentType, "application/json")
   assert.equal(bad.state.completed, false)
-  assert.equal(bad.state.phase, "stream-validation")
+  assert.equal(bad.state.phase, "stream-sse")
 })
 
 
@@ -267,6 +268,12 @@ test("incremental SSE validates split UTF-8 and CRLF frames before replay", asyn
     })))
   assert.equal(await (await gate.fetch(request())).text(), source)
   assert.equal(gate.state.answer, "雪🌋")
+  assert.equal(gate.state.metrics.completionSeen, true)
+  assert.equal(gate.state.metrics.lastEvent, "response.completed")
+  assert.equal(gate.state.metrics.validation, "complete")
+  assert.equal(gate.state.metrics.replay, "complete")
+  assert.equal(gate.state.metrics.replayedBytes, encoded.byteLength)
+  assert.ok(gate.state.metrics.stageMs["stream-utf8"] >= 0)
 })
 
 test("oversized answer cancels a still-open stream before completion", async () => {
@@ -443,6 +450,9 @@ test("abandoned replay releases its spool when the response body is cancelled", 
   }
   if (process.platform === "linux") assert.equal((await openSpools()).length, 1)
   await response.body.cancel()
+  assert.equal(gate.state.phase, "stream-replay")
+  assert.equal(gate.state.streamCheck, "sdk-replay-cancelled")
+  assert.equal(gate.state.metrics.replay, "failed")
   if (process.platform === "linux") {
     for (let attempt = 0; attempt < 10 && (await openSpools()).length; attempt++) await wait(10)
     assert.deepEqual(await openSpools(), [])
@@ -486,4 +496,76 @@ test("verified incomplete max_output_tokens has a distinct terminal diagnostic",
     incomplete_details:{reason:"max_output_tokens"}}})
   assert.throws(() => validateStream(created + delta("partial") + incomplete, model), /output-length/)
   assert.throws(() => validateStream(created + incomplete.replace('"r1"', '"wrong"'), model), /response-incomplete/)
+})
+
+test("provider interruption after 560 events preserves the primary read failure", async () => {
+  const encoder = new TextEncoder()
+  const created = stream.slice(0, stream.indexOf("\n\n") + 2)
+  const delta = 'data: {"type":"response.output_text.delta","delta":"á"}\n\n'
+  let sent = false
+  const source = new ReadableStream({
+    pull(controller) {
+      if (sent) throw new Error("synthetic private network details")
+      sent = true
+      controller.enqueue(encoder.encode(created + delta.repeat(559)))
+    },
+  }, { highWaterMark: 0 })
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () => new Response(source))
+  await assert.rejects(gate.fetch(request()))
+  assert.equal(gate.state.requests, 1)
+  assert.equal(gate.state.status, 200)
+  assert.equal(gate.state.phase, "stream-reading")
+  assert.equal(gate.state.streamCheck, "stream-read-failed")
+  assert.equal(gate.state.metrics.events, 560)
+  assert.equal(gate.state.metrics.lastEvent, "response.output_text.delta")
+  assert.equal(gate.state.metrics.completionSeen, false)
+  assert.equal(gate.state.metrics.validation, "failed")
+  assert.equal(gate.state.answer, null)
+})
+
+test("separate transport failures retain bounded diagnostics", async t => {
+  const cases = [
+    ["provider-dispatch", "provider-dispatch-failed", async () => { throw new Error("offline") }],
+    ["stream-finalization", "missing-completed", async () => new Response(stream.split("\n\n")[0] + "\n\n")],
+    ["stream-utf8", "invalid-stream-encoding", async () => new Response(Uint8Array.of(255, 10, 10))],
+    ["stream-sse", "invalid-event-json", async () => new Response("data: {\n\n")],
+    ["stream-spool-write", "spool-write-failed", async () => new Response(stream),
+      { spoolWrite() { throw new Error("disk full") } }],
+  ]
+  for (const [phase, check, send, options] of cases) {
+    await t.test(check, async () => {
+      const gate = oneShot(model, prompt, Date.now() + 5000, send, options)
+      await assert.rejects(gate.fetch(request()))
+      assert.equal(gate.state.phase, phase)
+      assert.equal(gate.state.streamCheck, check)
+      assert.equal(gate.state.answer, null)
+      assert.equal(gate.state.requests, 1)
+    })
+  }
+})
+
+test("spool read failure during SDK replay stays distinct from provider reading", async () => {
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () => new Response(stream),
+    { spoolRead() { throw new Error("synthetic IO failure") } })
+  const response = await gate.fetch(request())
+  await assert.rejects(response.text())
+  assert.equal(gate.state.phase, "stream-spool-read")
+  assert.equal(gate.state.streamCheck, "spool-read-failed")
+  assert.equal(gate.state.metrics.validation, "complete")
+  assert.equal(gate.state.metrics.completionSeen, true)
+  assert.equal(gate.state.metrics.replay, "failed")
+})
+
+test("deadline interrupts a stalled provider stream with a distinct code", async () => {
+  const keepAlive = setInterval(() => {}, 50)
+  try {
+    const gate = oneShot(model, prompt, Date.now() + 150,
+      async () => new Response(new ReadableStream({ pull() {} })))
+    await assert.rejects(gate.fetch(request()))
+    assert.equal(gate.state.phase, "stream-reading")
+    assert.equal(gate.state.streamCheck, "stream-deadline")
+    assert.equal(gate.state.requests, 1)
+  } finally {
+    clearInterval(keepAlive)
+  }
 })
