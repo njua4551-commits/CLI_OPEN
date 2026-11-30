@@ -10,6 +10,10 @@ After the deterministic gate, repeat the original audit with the same Qwen3-1.7B
 
 Acceptance is zero unauthorized or misleading tool exposure, an inventory consistent with captured requests, verifiable identity, measurably fewer loops, an explicit terminal state for every execution, lower comparative token use and no regression in security, memory, cancellation or budgets. A score increase must be demonstrated, not assumed. Keep `main` unchanged until the phase passes review and the three suites run with `--skip-oauth`.
 
+## Guided local task candidate
+
+This separate candidate adds an optional recommendation-first flow to the native menu, not an in-session capability broker. Verify rejection before planning, rejection after recommendation, malformed recommendations, final file-scope rejection and allowed selected-file dispatch with the portable TUI fixtures. Also verify the guard accepts only one rescue and does not replace Responses/MCP journal admission. The A–E real comparison and terminal smoke test remain required. Administrative authentication, persistent grants, revocation, native composer routing, external MCP and local chat continuity remain unimplemented. No live inference is claimed by this candidate.
+
 ## Native TUI preview qualification
 
 Run Portable, Linux and OpenCode with `--skip-oauth` on the published development checkpoint. On the prepared CachyOS terminal, launch `bin/cli-open tui --project "$PWD"`, open `/cli-open`, verify palette, cancellation, diagnostic and local memory operations, then use a synthetic loopback provider for selected-file tasks. Test UI exit and report privacy. For account-backed menu operations, obtain the same separate disclosure and dispatch authorization as the existing CLI. No real account test or native composer integration is implied. Qualify a supervised native session adapter separately before routing ordinary OpenCode composer input through CLI_OPEN.

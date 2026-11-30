@@ -24,7 +24,7 @@ const settings = await Bun.stdin.json() as {
   responses?: boolean
   informational?: boolean
   capabilities?: { profile: string; allowedTools: string[]; identity: string; singleFile: boolean
-    informational?: boolean; loopGuard?: { limit: number; rescue: boolean } }
+    informational?: boolean; loopGuard?: { limit: number; rescue: boolean } | null }
   budget: { context_tokens: number; generation_tokens: number; request_bytes: number; stream_bytes: number;
     event_bytes: number; max_events: number; history_items: number; answer_bytes: number }
   toolJournal?: { path: string; maxCalls: number }
@@ -238,10 +238,15 @@ try {
             console.error("Native request policy rejected: invalid-json")
             return Response.json({ error: { message: "Native provider request rejected" } }, { status: 400 })
           }
-          if (!loopState.rescued) {
-            const observed = observeLoop(loopState, parsed, settings.capabilities.loopGuard?.limit ?? 3)
+          const guard = settings.capabilities.loopGuard
+          if (guard) {
+            if (loopState.rescued) {
+              console.error("Native execution guard: post-rescue request rejected")
+              return Response.json({ error: { message: "Native final-answer attempt already used" } }, { status: 400 })
+            }
+            const observed = observeLoop(loopState, parsed, guard.limit)
             if (observed.loop) {
-              if (!settings.capabilities.loopGuard?.rescue) {
+              if (!guard.rescue) {
                 console.error("Native execution guard: tool-loop")
                 return Response.json({ error: { message: "Native tool loop rejected" } }, { status: 400 })
               }

@@ -68,6 +68,10 @@ The menu invokes existing supervisor commands for diagnostics, model catalog, bo
 
 **Boundary:** the native composer, native provider login, native session sidebar and native tools outside the CLI_OPEN menu are not supervised CLI_OPEN operations. The native TUI host uses separate configuration and defaults to deny permissions, but is not a security sandbox or a qualified native OAuth session. Do not use the native composer to run supervised tasks. The menu calls the existing supervisor, which retains its real isolation, scope, budget and validation controls. No real inference, native session projection, arbitrary MCP or graphical desktop/web pairing is qualified by this adapter. Interactive rendering on CachyOS remains a separate acceptance gate. See [the decision](docs/DECISIONES.md#native-tui-control-center-preview).
 
+### Guided local task (experimental)
+
+The control center offers **Inspect capabilities** (deterministic profile template, no inference) and **Guided local task (preview)**. The latter requests approval for one local informational planning dispatch, validates a fixed profile recommendation, asks before continuing and requires the existing explicit selected-file and budget approval for read tasks. Model text never supplies command arguments or permissions. Each dispatch has a fresh state; there is no in-session activation or persistent grant. A malformed recommendation fails closed; use the manual menu. Only existing read-only local profiles are eligible. No shell, arbitrary MCP, installation, privilege elevation, or native composer integration is enabled. Planning adds a separate bounded inference request and is optional.
+
 ## Develop and test
 
 Use Git and Python 3.11 or later. The portable profile also uses Node.js 18 or later and ripgrep for its JavaScript and path-discovery fixtures. The full Linux and OpenCode profiles require an unprivileged Linux x86-64 user, working Bubblewrap namespaces, loopback sockets, and the tools reported by the supervisor. The suspended-restart fixture uses Linux PID file descriptors to signal only the synthetic native process it owns.

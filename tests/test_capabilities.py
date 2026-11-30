@@ -42,6 +42,11 @@ class CapabilityInventoryTest(unittest.TestCase):
                       if row["status"] == "available"}
         self.assertEqual(authorized, {"read"})
 
+    def test_inventory_names_are_unique(self):
+        rows = CAPABILITIES["inventory"]()
+        names = [row["name"] for row in rows]
+        self.assertEqual(len(names), len(set(names)))
+
     def test_project_profile_does_not_imply_more_authority(self):
         rows = {row["name"]: row for row in CAPABILITIES["inventory"](project=True)}
         self.assertEqual(rows["glob"]["status"], "available")

@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { registerPanel } from "../implementacion/tui/panel.mjs"
 
-function fixture(action, prompts = [], selections = [], approvals = []) {
+function fixture(action, prompts = [], selections = [], approvals = [], recommendation = "ok") {
   const calls = [], alerts = [], toasts = []
   let commands
   const context = {
@@ -19,7 +19,8 @@ function fixture(action, prompts = [], selections = [], approvals = []) {
   const execute = (config, argv, input, memory) => {
     calls.push({ config, argv, input, memory })
     return { cancel() {}, done: Promise.resolve({ path: "/reports/test.json",
-      data: argv[0] === "chatgpt-models" ? { models: [{ id: "fixture", upstream: "fixture" }] } : { answer: "ok" } }) }
+      data: argv[0] === "chatgpt-models" ? { models: [{ id: "fixture", upstream: "fixture" }] } :
+        { answer: argv.includes("--informational") && calls.length === 1 ? recommendation : "ok" } }) }
   }
   const dispose = registerPanel(context, execute)
   return { calls, alerts, toasts, commands, dispose, open: () => commands[0].run() }
@@ -86,4 +87,54 @@ test("relative path traversal is rejected before local dispatch", async () => {
   await x.open()
   assert.equal(x.calls.length, 0)
   assert.equal(x.toasts.at(-1).variant, "error")
+})
+
+test("guided planning requires approval even without tools", async () => {
+  const x = fixture(["guided"], ["inspect"], [], [false])
+  await x.open()
+  assert.equal(x.calls.length, 0)
+})
+
+test("guided rejection starts no second task", async () => {
+  const x = fixture(["guided"], ["inspect"], [], [true, false],
+    JSON.stringify({ mode: "batch", reason: "read several files" }))
+  await x.open()
+  assert.equal(x.calls.length, 1)
+  assert(x.calls[0].argv.includes("--informational"))
+  assert(x.calls[0].argv.includes("--max-requests=1"))
+})
+
+test("guided model cannot add paths or commands", async () => {
+  const x = fixture(["guided"], ["inspect"], [], [true],
+    JSON.stringify({ mode: "batch", reason: "read", path: "/etc/passwd" }))
+  await x.open()
+  assert.equal(x.calls.length, 1)
+  assert.equal(x.toasts.at(-1).variant, "error")
+})
+
+test("guided batch dispatch uses user-selected files only after final approval", async () => {
+  const x = fixture(["guided"], ["inspect", "a.py", ""], ["small"], [true, true, true],
+    JSON.stringify({ mode: "batch", reason: "read several files" }))
+  await x.open()
+  assert.equal(x.calls.length, 2)
+  assert(x.calls[1].argv.includes("--responses"))
+  assert(x.calls[1].argv.includes("--code-mode"))
+  assert(x.calls[1].argv.includes("--include=a.py"))
+  assert.equal(x.calls[1].input, "inspect")
+})
+
+test("guided final rejection starts no file task", async () => {
+  const x = fixture(["guided"], ["inspect", "a.py", ""], ["small"], [true, true, false],
+    JSON.stringify({ mode: "batch", reason: "read several files" }))
+  await x.open()
+  assert.equal(x.calls.length, 1)
+})
+
+test("guided informational answer makes a second tool-free request only after approval", async () => {
+  const x = fixture(["guided"], ["what are you"], [], [true, true],
+    JSON.stringify({ mode: "informational", reason: "identity only" }))
+  await x.open()
+  assert.equal(x.calls.length, 2)
+  assert(x.calls.every(call => call.argv.includes("--informational")))
+  assert.equal(x.calls[1].input, "what are you")
 })

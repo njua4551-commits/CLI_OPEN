@@ -11,6 +11,8 @@ const toolName = (tool) => (typeof tool?.function?.name === "string"
 function withoutTools(body) {
   const copy = { ...body }
   delete copy.tools
+  delete copy.tool_choice
+  delete copy.parallel_tool_calls
   return copy
 }
 
@@ -64,7 +66,7 @@ export function prepareRequest(body, policy) {
   const kept = original.filter((tool) => allowed.has(toolName(tool)))
   const removed = original.map(toolName).filter((name) => name && !allowed.has(name))
   let prepared = scopeRead({ ...body, ...(original.length ? { tools: kept } : {}) }, policy.singleFile === true)
-  if (original.length && kept.length === 0) prepared = withoutTools(prepared)
+  if (kept.length === 0 && (Array.isArray(body.tools) || policy.informational)) prepared = withoutTools(prepared)
   prepared = withIdentity(prepared, String(policy.identity ?? ""), kept.map(toolName).filter(Boolean))
   return { body: prepared, removed }
 }

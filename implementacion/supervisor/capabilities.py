@@ -10,7 +10,7 @@ MAX_FIELD = 96
 # Implemented in the pinned engine but outside every supervised profile.
 DISABLED_TOOLS = (
     "shell", "edit", "write", "patch", "todowrite", "question",
-    "webfetch", "websearch", "subagent", "experimental_image_generate",
+    "webfetch", "websearch", "experimental_image_generate",
 )
 
 OPERATOR_ONLY = (
@@ -114,7 +114,7 @@ def identity(*, model, provider, engine, system, machine, profile, scope,
         f"Memory: {_field(memory)}.",
         "Authority: the supervisor owns permissions, budgets and capability activation.",
         "You cannot grant, widen, activate or bypass a capability. If a capability is missing,",
-        "explain what you need and stop; do not claim an unavailable tool.",
+        "explain what you need; a new authorized task may be required. Never claim an unavailable tool.",
     ))
     if len(block.encode("utf-8")) > MAX_IDENTITY_BYTES:
         raise ValueError("supervisor/identity: exceeds the compact identity budget")

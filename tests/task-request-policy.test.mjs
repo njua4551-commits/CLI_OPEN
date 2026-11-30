@@ -127,3 +127,11 @@ test("rescue keeps Responses instructions", () => {
   const rescued = rescueRequest({ instructions: "base", input: [] }, "answer now")
   assert.match(rescued.instructions, /^base\n\nanswer now$/)
 })
+
+test("tool-free profile strips tool selection metadata", () => {
+  const result = prepareRequest(body([], { tool_choice: "required", parallel_tool_calls: true }),
+    { allowedTools: [], informational: true, identity })
+  assert.equal(result.body.tools, undefined)
+  assert.equal(result.body.tool_choice, undefined)
+  assert.equal(result.body.parallel_tool_calls, undefined)
+})

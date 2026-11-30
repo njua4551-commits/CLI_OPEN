@@ -13,6 +13,30 @@ const clipped = (value, count = 2400) => {
 }
 const cancelled = Symbol("cancelled")
 
+// An untrusted model may recommend a fixed profile, never supply commands,
+// resource paths, permissions, or executable arguments.
+const guidedProfiles = Object.freeze({
+  informational: "Information only; no files or tools",
+  chat: "Selected-file read and search",
+  responses: "Selected-file Responses read; optional user-selected skill",
+  batch: "Bounded Responses read-only Code Mode",
+  delegate: "Serial read-only workers",
+})
+
+function parseRecommendation(answer) {
+  if (typeof answer !== "string" || bytes(answer) > 1024) throw new Error("Invalid recommendation; use the manual menu.")
+  let result
+  try { result = JSON.parse(answer) }
+  catch { throw new Error("Invalid recommendation; use the manual menu.") }
+  if (!result || typeof result !== "object" || Array.isArray(result) ||
+      Object.keys(result).sort().join(",") !== "mode,reason" ||
+      !Object.hasOwn(guidedProfiles, result.mode) || typeof result.reason !== "string" ||
+      !result.reason.trim() || bytes(result.reason) > 512) {
+    throw new Error("Unsupported recommendation; no task started. Use the manual menu.")
+  }
+  return { mode: result.mode, reason: clipped(result.reason, 512) }
+}
+
 function absolute(value) {
   if (typeof value !== "string" || !isAbsolute(value) || value.includes("\0")) throw new Error("Use an absolute path.")
   return value
@@ -148,7 +172,40 @@ export function registerPanel(context, execute = startSupervisor) {
   const profileArgs = selected => ["--profile=" + absolute(config.profile), "--model=" + selected]
   const filesArgs = files => files.map(path => "--include=" + path)
   const accountFlags = ["--approve-chatgpt", "--accept-plan-output"]
+  const infoArgs = localProfile => [
+    "run", "--informational", "--local-profile=" + localProfile, "--prompt-stdin",
+    "--state=" + join(config.reports, "task-" + randomUUID()), "--budget-profile=small",
+    "--max-requests=1",
+  ]
   const actions = {
+    async capabilities() {
+      const profile = await select("Inspect profile (no inference)", [
+        "file-read", "project-read", "responses", "informational",
+      ].map(value => ({ title: value, value })))
+      if (!["file-read", "project-read", "responses", "informational"].includes(profile)) throw cancelled
+      await show("Capability inventory (profile template)", await run(["capabilities", "--profile=" + profile]))
+    },
+    async guided() {
+      const localProfile = absolute(config.localProfile || await ask("Local provider JSON profile",
+        "Existing loopback profile path."))
+      const prompt = await ask("Local task", "Describe the task. No secrets; the first request has no file access.")
+      const planning = "Recommend one profile for the request below. Do not answer the task. " +
+        "Return only JSON with keys mode and reason (one short sentence). " +
+        "Supported modes: " + JSON.stringify(guidedProfiles) +
+        ". For tasks outside these read-only profiles, use informational to explain limitations. " +
+        "The recommendation cannot grant access. User request follows as JSON: " + JSON.stringify(prompt)
+      field(planning)
+      await confirm("Authorize one local planning request, without files or tools. No capability is enabled by this request.")
+      const result = await run(infoArgs(localProfile), planning)
+      const proposal = parseRecommendation(result.data.answer)
+      await confirm("Model recommendation (not permission): " + guidedProfiles[proposal.mode] +
+        "\nModel reason: " + proposal.reason + "\nContinue to configure this profile for one fresh task?")
+      if (proposal.mode === "informational") {
+        await show("Local informational result", await run(infoArgs(localProfile), prompt))
+        return
+      }
+      await actions.local({ localProfile, prompt, mode: proposal.mode })
+    },
     async doctor() { await show("Supervisor diagnostics", await run(["doctor", "--check"])) },
     async plan() { await show("Active supervisor profile", await run(["plan"])) },
     async catalog() {
@@ -196,12 +253,12 @@ export function registerPanel(context, execute = startSupervisor) {
         ...(mode === "new" ? ["--new-session", "--max-requests=" + count] : ["--approve-history"])]
       await show("ChatGPT conversation", await run(argv, prompt))
     },
-    async local() {
+    async local(guided) {
       const project = absolute(config.project)
-      const localProfile = absolute(config.localProfile || await ask("Local provider JSON profile",
+      const localProfile = guided?.localProfile ?? absolute(config.localProfile || await ask("Local provider JSON profile",
         "Absolute path to the existing loopback port/model profile."))
       const files = relativeFiles(await ask("Authorized project files", "Comma-separated project-relative paths."))
-      const mode = await select("Local supervised tool profile", [
+      const mode = guided?.mode ?? await select("Local supervised tool profile", [
         { title: "Chat Completions — read only", value: "chat" },
         { title: "Responses — read only", value: "responses" },
         { title: "Responses — bounded Code Mode", value: "batch" },
@@ -229,7 +286,7 @@ export function registerPanel(context, execute = startSupervisor) {
         argv.push("--model-context-tokens=" + positive(await ask("Declared model context", "Verify against your local model."), 2097152))
         argv.push("--model-output-tokens=" + positive(await ask("Declared model output", "Verify against your local model."), 256000))
       }
-      const prompt = await ask("Supervised local instruction", "Only authorized files are readable. No host writes.")
+      const prompt = guided?.prompt ?? await ask("Supervised local instruction", "Only authorized files are readable. No host writes.")
       await confirm("Use the loopback provider in " + localProfile + ".\nProject: " + project +
         "\nFiles: " + files.join(", ") + "\nMode: " + mode + "; budget: " + budget + "\n" + scope.join("\n"))
       await show("Local supervised result", await run(argv, prompt))
@@ -269,6 +326,8 @@ export function registerPanel(context, execute = startSupervisor) {
     ["ask", "ChatGPT text question", "Explicit approval; optional selected files"],
     ["chat", "ChatGPT conversation", "Bounded local continuity"],
     ["local", "Local supervised tools", "Read, search, Code Mode, selected skills or workers"],
+    ["guided", "Guided local task (preview)", "Model recommends a read-only profile; user approves exact scope"],
+    ["capabilities", "Inspect capabilities", "Read-only profile inventory without inference"],
     ["develop", "Develop and test candidate", "Reviewed edits; isolated Python test; no push"],
     ["memory", "Project memory", "Local selective context and path lookup"],
     ["skills", "Find skills", "Public catalog search only"],
