@@ -4,6 +4,8 @@
 
 Development base `b5415334495ec1fb1e0cefbaf32060842e2bb153`. The pinned SDK now runs opt-in read batches, selected local skills and serial delegated read sessions under the existing supervisor. The gateway retains budget authority and the Responses journal reserves the outer batch call and both possible nested reads before dispatch. The synthetic MCP probe accepts a lifetime cap and carries it through recovery. The plain memory envelope deduplicates repeated text.
 
+Runtime checkpoint `a9f24fbfe50e7c78bf2227761a07cd1f453cfb2f` is published on `chatgpt/dev`. Local Portable and Linux passed. The follow-up explicitly rejects authenticated reopening of fresh user-instruction tasks at owner admission and verifies the rejected recovery against the original ledger. [Checkpoint CI](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46337532432)
+
 Live account tools remain gated by the official preview contract and the unqualified credential-preserving supervised transport. The text route remains available. Promotion to main awaits independent review and explicitly authorized real qualification. [Evidence](docs/PRUEBAS.md#supervised-optional-native-capabilities)
 
 ## Native Responses journal consistency

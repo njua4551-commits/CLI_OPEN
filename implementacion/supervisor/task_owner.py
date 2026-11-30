@@ -82,6 +82,8 @@ def reopen_binding(ledger, identity, recovery_key):
     if (not isinstance(saved, dict) or not isinstance(saved.get("recovery_key"), str)
             or not hmac.compare_digest(saved["recovery_key"], recovery_key)):
         raise ValueError("supervised recovery authentication failed")
+    if "prompt_sha256" in saved:
+        raise EnvironmentUnavailable("Supervised user-instruction tasks require fresh state.")
     return session, workspace, saved
 
 

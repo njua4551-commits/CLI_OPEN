@@ -2,8 +2,10 @@
 import argparse
 from http.server import ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import runpy
+import secrets
 import signal
 import sqlite3
 import subprocess
@@ -87,10 +89,22 @@ class StallingProvider(Provider):
         return None
 
 
-def verify_cancellation(run, root, server):
+def reject_recovery(state, source, server, env):
+    with sqlite3.connect(state / "task.sqlite") as db:
+        (identity,) = db.execute("SELECT identity FROM task").fetchone()
+    rejected = subprocess.run(
+        [str(ROOT / "bin/cli-open"), "run-read-task", str(source), "--recover",
+         "--state", str(state), "--identity", identity, "--port", str(server.server_port), "--model", "fixture"],
+        env=env, capture_output=True, timeout=10,
+    )
+    assert rejected.returncode == 1 and not rejected.stdout
+    assert b"user-instruction tasks require fresh state" in rejected.stderr
+
+
+def verify_cancellation(run, root, source, server, env):
     state = root / "cancelled"
     command = [*run, "--state", str(state), "--delegation", "manual", "--delegate", CHILD_ONE]
-    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as supervisor:
+    with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as supervisor:
         try:
             assert server.dispatched.wait(45), "delegated worker did not reach the provider"
             with sqlite3.connect(state / "task.sqlite") as db:
@@ -107,9 +121,8 @@ def verify_cancellation(run, root, server):
         stopped = db.execute("SELECT id, input_bytes, output_limit, status FROM operation").fetchall()
     assert len(stopped) == 1 and stopped[0][:3] == pending[0][:3], stopped
     assert stopped[0][3] in {"reserved", "cancelled", "failed"}, stopped
-    rejected = subprocess.run([*run, "--state", str(state), "--recover"],
-                              capture_output=True, timeout=10)
-    assert rejected.returncode != 0 and not rejected.stdout and len(server.requests) == 1
+    reject_recovery(state, source, server, env)
+    assert len(server.requests) == 1
     with sqlite3.connect(state / "task.sqlite") as db:
         assert db.execute("SELECT id, input_bytes, output_limit, status FROM operation").fetchall() == stopped
 
@@ -129,9 +142,10 @@ def main(cancel=False):
         thread.start()
         run = [str(ROOT / "bin/cli-open"), "run", str(project), "--include", "first.txt", "--include", "second.txt",
                "--port", str(server.server_port), "--model", "fixture", "--prompt", PARENT]
+        env = {**os.environ, "CLI_OPEN_TASK_RECOVERY_TOKEN": secrets.token_urlsafe(32)}
         try:
             if cancel:
-                verify_cancellation(run, root, server)
+                verify_cancellation(run, root, project / "first.txt", server, env)
                 assert {path.name: path.read_text() for path in project.iterdir()} == files
                 print("PASS native delegation cancellation: provider disconnected, reservation retained, no primary dispatch or replay")
                 return
@@ -139,7 +153,7 @@ def main(cancel=False):
             completed = subprocess.run(
                 [*run, "--state", str(state), "--delegation", "auto", "--delegate", CHILD_ONE,
                  "--delegate", CHILD_TWO, "--max-requests", "7"],
-                capture_output=True, text=True, timeout=95,
+                env=env, capture_output=True, text=True, timeout=95,
             )
             assert completed.returncode == 0, (completed.stderr, server.failures, len(server.requests))
             report = json.loads(completed.stdout)
@@ -163,15 +177,14 @@ def main(cancel=False):
             denied = subprocess.run(
                 [*run, "--state", str(limited_state), "--delegation", "manual", "--delegate", CHILD_ONE,
                  "--max-requests", "1"],
-                capture_output=True, text=True, timeout=95,
+                env=env, capture_output=True, text=True, timeout=95,
             )
             assert denied.returncode != 0 and "budget exhausted" in denied.stderr.lower(), denied.stderr
             assert len(server.requests) == 1 and not server.failures
             with sqlite3.connect(limited_state / "task.sqlite") as db:
                 assert db.execute("SELECT status FROM operation").fetchall() == [("complete",)]
-            recovered = subprocess.run([*run, "--state", str(limited_state), "--recover"],
-                                       capture_output=True, text=True, timeout=10)
-            assert recovered.returncode != 0 and len(server.requests) == 1
+            reject_recovery(limited_state, project / "first.txt", server, env)
+            assert len(server.requests) == 1
             assert {path.name: path.read_text() for path in project.iterdir()} == files
         finally:
             server.shutdown()
