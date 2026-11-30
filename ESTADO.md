@@ -1,5 +1,9 @@
 # Project state
 
+## Extended text transport
+
+Stabilization base `2f7a1e8c9d25706627312549028594fe750352fd`. Runtime checkpoint `13e7411a390444981a639b6b4f43933edc55dd29` replaces buffered text SSE with frame validation and anonymous spool replay. Per-invocation defaults are 16 MiB wire, 256 KiB generated answer, 256 KiB request and 128 KiB selected source. Native tool read reports retain their complete admitted page. Portable, Linux and the focused native multi-file fixture passed locally during qualification. The published evidence checkpoint is subject to the three hosted profiles. Account inference remains pending fresh approval. Keep the self-development candidate isolated and reserve find-skills for CLI_OPEN. [Decisions](docs/DECISIONES.md#bounded-extended-text-transport) · [Evidence](docs/PRUEBAS.md#extended-text-transport-qualification) · [Retry gate](CONTINUAR.md#extended-text-transport-and-self-development-retry)
+
 ## Supervised optional native capabilities
 
 Development base `b5415334495ec1fb1e0cefbaf32060842e2bb153`. The pinned SDK now runs opt-in read batches, selected local skills and serial delegated read sessions under the existing supervisor. The gateway retains budget authority and the Responses journal reserves the outer batch call and both possible nested reads before dispatch. The synthetic MCP probe accepts a lifetime cap and carries it through recovery. The plain memory envelope deduplicates repeated text.
