@@ -236,3 +236,9 @@ Chat-only credential heuristics also screen common credential-shaped text; they 
 
 
 For the experimental local Responses read-only profile, `bin/cli-open run PROJECT --include FILE --port PORT --model MODEL --responses --prompt 'Explain the selected file.'` uses the existing native SDK and isolated snapshot. It is fresh-only, loopback-only and not a ChatGPT sign-in tool session. No automatic publication. Qualification pending; the existing default Chat Completions path is unchanged.
+
+### Audit follow-up: local recovery and SDK source preflight
+
+`run` checks the pinned SDK revision, lockfile and tracked source before gateway admission, using the same read-only check as doctor. This does not attest installed dependencies or prevent concurrent local changes; full dependency integrity remains pending.
+
+`local-chat-status` reports counters only; `local-chat-resolve --confirm-consumed` acknowledges an uncertain turn without refund or inference. Both require the same `--local-profile` and `--state`. `local-chat --without-history` explicitly omits prior text for that turn (no deletion); do not combine with `--approve-history`. TUI commands: /cli-open-status, /cli-open-resolve, /cli-open-chat-no-history. Local coordinated inference uses one captured port/model pair; a changed profile requires a new conversation. No automatic retries. Qualification has an explicit `--upstream-timeout` (default 120, max 300, within task deadline); record any different timeout when comparing results.

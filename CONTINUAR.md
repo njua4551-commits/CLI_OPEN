@@ -1,3 +1,9 @@
+# Próxima validación: seguimiento de auditorías (2026-11-30)
+
+Ejecutar Portable, Linux y OpenCode secuencialmente sin OAuth. Probar SDK fuente intacta y alterada (sin abrir gateway), contrato de capacidades opcionales, lectura real, recuperación local sin reenvío/refund, pregunta sin historial y captura única puerto/modelo. `qualify-v1` conserva cuatro gates estrictos: no saltar fallos ni reescribir respuestas; si se autoriza un plazo distinto, registrar `--upstream-timeout` y usar comparación homogénea. Autocorrección exclusivamente OAuth, solo tras todos los gates y aprobación. El nuevo preflight verifica fuente rastreada y lockfile, **no** un manifiesto completo de dependencias. No modificar find-skills ni fusionar automáticamente.
+
+---
+
 # Continue CLI_OPEN
 
 ## Capability awareness phase gate

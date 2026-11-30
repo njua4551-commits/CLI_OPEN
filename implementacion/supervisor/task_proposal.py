@@ -10,7 +10,7 @@ from pathlib import Path
 import runpy
 
 HERE = Path(__file__).resolve().parent
-MAX_PROMPT_BYTES = 4096
+MAX_PROMPT_BYTES = runpy.run_path(str(HERE / "text_budgets.py"))["USER_PROMPT_BYTES"]
 MAX_ANSWER_BYTES = 8192
 PATCH_INSTRUCTION = (
     'Prefer small edits and return only JSON: {"edits":[{"operation":"patch","path":"selected/file",'

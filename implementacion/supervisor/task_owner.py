@@ -112,7 +112,7 @@ def policy_files(mcp=False):
              HERE / "responses_tool_guard.mjs", HERE / "chatgpt_text_transport.mjs", HERE / "sse_frames.mjs",
              HERE / "task_tool_journal.ts",
              HERE / "resource_limits.py", HERE / "task_limits.py", HERE / "text_budgets.py",
-             HERE / "capabilities.py", HERE / "task_request_policy.mjs",
+             HERE / "capabilities.py", HERE / "task_request_policy.mjs", HERE / "runtime_integrity.py",
              HERE.parent / "context_policy.py", HERE.parent / "pins.json", HERE.parent / "gateway" / "__main__.py",
              HERE.parent / "gateway" / "task_ledger.py", HERE.parent / "gateway" / "remote_transport.py",
              HERE.parent / "gateway" / "responses.py", HERE.parent / "gateway" / "strict_json.py",
@@ -269,6 +269,12 @@ def run_owned(options, sandbox, stack):
         remote_env[name] = transport["credential"](os.environ.pop(name, None))
     elif options.approve_remote or not 1 <= options.port <= 65535:
         raise ValueError("invalid local destination or remote approval")
+    # Verify the actual pinned checkout, not an unrelated doctor invocation.
+    pins = json.loads((HERE.parent / "pins.json").read_text(encoding="utf-8"))
+    reason = runpy.run_path(str(HERE / "runtime_integrity.py"))["sdk_source_reason"](
+        ROOT / ".fase1/opencode", pins)
+    if reason is not None:
+        raise EnvironmentUnavailable(reason)
     # One admission point, before any gateway or native process inherits limits.
     governor = RESOURCE_LIMITS["admit"](
         options.seconds, mode=options.resource_limits,

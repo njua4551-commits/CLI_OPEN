@@ -20,8 +20,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 CHAT = runpy.run_path(str(HERE / "chatgpt_text.py")) if os.name == "posix" else None
 POLICY = runpy.run_path(str(HERE.parent / "context_policy.py"))
-MAX_PROMPT = 4096
 BUDGETS = runpy.run_path(str(HERE / "text_budgets.py"))
+MAX_PROMPT = BUDGETS["USER_PROMPT_BYTES"]
 MAX_PAIR_BYTES = 256 * 1024
 MAX_STATE_BYTES = 8 * 1024 * 1024
 MAX_PAIRS = 64

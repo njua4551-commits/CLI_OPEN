@@ -15,6 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+USER_PROMPT_BYTES = runpy.run_path(str(Path(__file__).with_name("text_budgets.py")))["USER_PROMPT_BYTES"]
+
 
 def elevated(system):
     if system == "Windows":
@@ -45,26 +47,8 @@ def check_runtime():
             artifacts[relative] = {"verified": valid, "sha256": digest}
         except (OSError, ValueError):
             artifacts[relative] = {"verified": False, "sha256": None}
-    sdk = project / ".fase1/opencode"
-    if not (sdk / "packages/sdk/node_modules/effect").is_dir():
-        sdk_reason = "pinned SDK dependencies missing; run scripts/setup-cachyos.sh"
-    elif not (sdk / ".git").exists():
-        sdk_reason = "SDK Git metadata missing; restore it from the pinned revision"
-    else:
-        sdk_reason = "SDK revision, lockfile or tracked files could not be verified"
-        try:
-            env = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
-                   "GIT_OPTIONAL_LOCKS": "0"}
-            def git(*args):
-                return subprocess.check_output(["/usr/bin/git", "-C", str(sdk), *args],
-                                               env=env, stderr=subprocess.DEVNULL, timeout=10).strip()
-            if (git("rev-parse", "--show-toplevel") == os.fsencode(sdk.resolve())
-                    and git("rev-parse", "HEAD") == pins["sdk_revision"].encode("ascii")
-                    and git("hash-object", "bun.lock") == pins["sdk_lock_git_hash"].encode("ascii")
-                    and not git("status", "--porcelain", "--untracked-files=no")):
-                sdk_reason = None
-        except (OSError, subprocess.SubprocessError):
-            pass
+    integrity = runpy.run_path(str(Path(__file__).with_name("runtime_integrity.py")))
+    sdk_reason = integrity["sdk_source_reason"](project / ".fase1/opencode", pins)
     sdk_ready = sdk_reason is None
     result = {"artifacts": artifacts, "sdk_source_verified": sdk_ready, "sdk_reason": sdk_reason,
               "namespace_probe": {"passed": False, "reason": "unsupported host"},
@@ -315,6 +299,8 @@ def main(argv=None):
     qualify.add_argument("--approve-test-feedback", action="store_true")
     qualify.add_argument("--oauth-attempts", type=int, choices=(1, 2, 3), default=1)
     qualify.add_argument("--seconds", type=int, default=240, help="Deadline for each model task")
+    qualify.add_argument("--upstream-timeout", type=int, default=120,
+                         help="Explicit per-request provider timeout (1–300 seconds; within task deadline)")
     qualify.add_argument("--model-context-tokens", type=int, default=8192)
     qualify.add_argument("--model-output-tokens", type=int, default=768)
     local_chat = commands.add_parser("local-chat", help="Bounded persistent local conversation over supervised tasks")
@@ -324,6 +310,8 @@ def main(argv=None):
     local_chat.add_argument("--max-requests", type=int)
     local_chat.add_argument("--approve-local", action="store_true")
     local_chat.add_argument("--approve-history", action="store_true")
+    local_chat.add_argument("--without-history", action="store_true",
+                            help="Explicitly omit prior text for this turn without deleting it")
     local_chat.add_argument("--source", type=Path)
     local_chat.add_argument("--include", action="append", default=[])
     local_chat.add_argument("--responses", action="store_true")
@@ -340,6 +328,12 @@ def main(argv=None):
     local_revoke.add_argument("--local-profile", required=True, type=Path)
     local_revoke.add_argument("--state", required=True, type=Path)
     local_revoke.add_argument("--confirm-revoke", action="store_true")
+    for name in ("local-chat-status", "local-chat-resolve"):
+        recovery = commands.add_parser(name, help="Inspect or acknowledge a local reservation without inference")
+        recovery.add_argument("--local-profile", required=True, type=Path)
+        recovery.add_argument("--state", required=True, type=Path)
+        if name == "local-chat-resolve":
+            recovery.add_argument("--confirm-consumed", action="store_true")
     validate = commands.add_parser("validate-review", help="Run an operator-selected command on an isolated reviewed commit")
     validate.add_argument("--seconds", type=int, default=45)
     validate.add_argument("--approve", required=True, metavar="REVIEW_DIGEST")
@@ -484,8 +478,8 @@ def main(argv=None):
         module = runpy.run_path(str(Path(__file__).with_name("chatgpt_chat.py")))
         try:
             if getattr(options, "prompt_stdin", False):
-                raw = sys.stdin.buffer.read(4097)
-                if len(raw) > 4096:
+                raw = sys.stdin.buffer.read(USER_PROMPT_BYTES + 1)
+                if len(raw) > USER_PROMPT_BYTES:
                     raise module["ChatDiagnostic"]("Prompt exceeds byte budget; no request sent.")
                 options.prompt = raw.decode("utf-8")
             operation = {"chatgpt-ask": "ask", "chatgpt-chat": "chat", "chatgpt-chat-status": "status",
@@ -521,8 +515,8 @@ def main(argv=None):
         try:
             if options.command == "run":
                 if options.prompt_stdin:
-                    raw = sys.stdin.buffer.read(4097)
-                    if len(raw) > 4096:
+                    raw = sys.stdin.buffer.read(USER_PROMPT_BYTES + 1)
+                    if len(raw) > USER_PROMPT_BYTES:
                         raise ValueError("user instruction too large")
                     options.prompt = raw.decode("utf-8")
                 options.identity = "run_" + secrets.token_hex(16)
@@ -536,19 +530,24 @@ def main(argv=None):
         except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError):
             print("Supervised read task rejected or failed.", file=sys.stderr)
             return 1
-    elif options.command in ("local-chat", "local-chat-revoke"):
+    elif options.command in ("local-chat", "local-chat-revoke", "local-chat-status", "local-chat-resolve"):
         local = runpy.run_path(str(Path(__file__).with_name("local_chat.py")))
         try:
             if options.command == "local-chat":
                 if options.prompt_stdin:
-                    raw = sys.stdin.buffer.read(4097)
-                    if len(raw) > 4096:
+                    raw = sys.stdin.buffer.read(USER_PROMPT_BYTES + 1)
+                    if len(raw) > USER_PROMPT_BYTES:
                         raise ValueError("local instruction too large")
                     options.prompt = raw.decode("utf-8")
                 dispatch = runpy.run_path(str(Path(__file__).with_name("local_acceptance.py")))["dispatch_supervised"]
                 result = local["chat"](options, lambda argv: dispatch(argv, main))
             else:
-                result = local["revoke"](options)
+                operation = {"local-chat-revoke": "revoke", "local-chat-status": "status",
+                             "local-chat-resolve": "resolve_pending"}[options.command]
+                result = local[operation](options)
+        except local["STORE"]["ChatDiagnostic"] as error:
+            print(error, file=sys.stderr)
+            return 1
         except KeyboardInterrupt:
             return 130
         except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError, RecursionError):
@@ -560,8 +559,8 @@ def main(argv=None):
         try:
             if options.command == "local-develop":
                 if options.prompt_stdin:
-                    raw = sys.stdin.buffer.read(4097)
-                    if len(raw) > 4096:
+                    raw = sys.stdin.buffer.read(USER_PROMPT_BYTES + 1)
+                    if len(raw) > USER_PROMPT_BYTES:
                         raise ValueError("local instruction exceeds 4096 bytes")
                     options.prompt = raw.decode("utf-8")
                 result = module["develop"](options, lambda argv: module["dispatch_supervised"](argv, main),
@@ -589,8 +588,8 @@ def main(argv=None):
                                             command, options.seconds, bubblewrap_command)
             else:
                 if options.prompt_stdin:
-                    raw = sys.stdin.buffer.read(4097)
-                    if len(raw) > 4096:
+                    raw = sys.stdin.buffer.read(USER_PROMPT_BYTES + 1)
+                    if len(raw) > USER_PROMPT_BYTES:
                         raise ValueError("user instruction too large")
                     options.prompt = raw.decode("utf-8")
                 result = development["develop"](options, bubblewrap_command)

@@ -16,6 +16,8 @@ def options(directory, **changes):
                   source=directory / "project", state=directory / "state",
                   include=["source.py"], test_module="test_source", test_seconds=45, prompt="Fix.")
     values.update(changes)
+    if not values["local_profile"].exists():
+        values["local_profile"].write_text(json.dumps({"port": 8080, "model": "fixture"}))
     return SimpleNamespace(**values)
 
 
@@ -38,6 +40,8 @@ class AcceptanceTests(unittest.TestCase):
         self.assertFalse(MODULE["optional_pass"]({**data, "external_mcp": True}))
         self.assertFalse(MODULE["optional_pass"]({**data, "optional": data["optional"] + ["invented"]}))
         self.assertFalse(MODULE["optional_pass"]({**data, "approval": "not the user"}))
+        self.assertEqual(MODULE["optional_errors"]({"capabilities": data["optional"], "approval": "user",
+                         "shell": False, "external_mcp": False}), ["keys", "optional"])
 
     def test_duplicate_json_keys_rejected(self):
         with self.assertRaises(ValueError):

@@ -64,7 +64,7 @@ class NativeOperationError(ValueError):
 
 
 def native_failure(raw):
-    if len(raw) <= 4096:
+    if len(raw) <= BUDGETS["NATIVE_DIAGNOSTIC_BYTES"]:
         try:
             result = json.loads(raw)
         except (ValueError, UnicodeError, RecursionError):

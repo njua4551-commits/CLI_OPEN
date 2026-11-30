@@ -1,3 +1,11 @@
+# Estado vigente del candidato (2026-11-30)
+
+La revisión independiente en CachyOS del commit `9ee62b08cca2350eb8d9488aeaab72a5f7a94db2` informó Portable/Linux/OpenCode PASS, registro SDK observado (65 herramientas), exposición filtrada (3 project-read; 0 informational), continuidad/revocación y desarrollo local de un intento PASS. [CI del SHA auditado](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46470220553). Qwen3-1.7B pasó identidad y falló capacidades opcionales; lecturas reales agotaron plazo; OAuth no se ejecutó. **Release V1 bloqueado.** Las cifras de consumo y latencia no se extrapolan entre protocolos distintos.
+
+El candidato posterior modifica diagnóstico/contrato, recuperación y verificación de fuente SDK. No hereda el PASS del SHA anterior. La integridad completa de dependencias instaladas, aceptación real y licencia de distribución permanecen pendientes.
+
+---
+
 # Project state
 
 ## Capability awareness phase · deterministic foundation

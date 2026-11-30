@@ -186,7 +186,7 @@ export function registerPanel(context, execute = startSupervisor) {
     "--max-requests=1",
   ]
   let localConversation
-  const supervisedTurn = async input => {
+  const supervisedTurn = async (input, withoutHistory = false) => {
     if (disposed || busy) return
     busy = true
     try {
@@ -222,7 +222,7 @@ export function registerPanel(context, execute = startSupervisor) {
           delegate: "delegate"}[recommendation.mode]
       }
       const argv = ["local-chat", "--local-profile=" + localProfile, "--state=" + localConversation.state,
-        "--approve-local", "--approve-history", "--prompt-stdin"]
+        "--approve-local", withoutHistory ? "--without-history" : "--approve-history", "--prompt-stdin"]
       if (localConversation.fresh) argv.push("--new-session", "--max-requests=12")
       let description = "Text only; no files."
       if (scope !== "text") {
@@ -247,9 +247,19 @@ export function registerPanel(context, execute = startSupervisor) {
           description += "\nWorker instructions: " + first + (second ? "\n" + second : "")
         }
       }
-      await confirm("Authorize local turn and bounded previous text history.\n" + description +
+      await confirm((withoutHistory ? "Authorize local turn WITHOUT previous text history (history retained).\n" :
+        "Authorize local turn and bounded previous text history.\n") + description +
         "\nScope expires at the end of this turn. File-derived answers are not carried forward.")
-      const result = await run(argv, prompt)
+      let result
+      try { result = await run(argv, prompt) }
+      finally {
+        // On an uncertain first dispatch, never try to create the state again.
+        // The supervisor checks the existing directory and lock on resume.
+        if (localConversation.fresh) {
+          try { if (lstatSync(localConversation.state).isDirectory()) localConversation.fresh = false }
+          catch { /* no state was created */ }
+        }
+      }
       localConversation.fresh = false
       await show("Supervised conversation — " + localConversation.state, result)
     } catch (error) {
@@ -265,6 +275,21 @@ export function registerPanel(context, execute = startSupervisor) {
         "--state=" + localConversation.state, "--confirm-revoke"]))
     } catch (error) {
       if (error !== cancelled && !disposed) notify(clipped(error instanceof Error ? error.message : "Revocation failed.", 1000), "error")
+    } finally { busy = false }
+  }
+  const inspectConversation = async resolve => {
+    if (disposed || busy || !localConversation || localConversation.fresh) return
+    busy = true
+    try {
+      const args = ["--local-profile=" + localConversation.localProfile, "--state=" + localConversation.state]
+      const status = await run(["local-chat-status", ...args])
+      await show("Local conversation status", status)
+      if (resolve && status.data.pending === true) {
+        await confirm("Acknowledge the uncertain turn as consumed? No refund, resend or automatic inference.")
+        await show("Reservation acknowledged", await run(["local-chat-resolve", ...args, "--confirm-consumed"]))
+      }
+    } catch (error) {
+      if (error !== cancelled && !disposed) notify(clipped(error instanceof Error ? error.message : "Status failed.", 1000), "error")
     } finally { busy = false }
   }
   const actions = {
@@ -463,6 +488,12 @@ export function registerPanel(context, execute = startSupervisor) {
         slash: { name: "cli-open-revoke" }, enabled: () => Boolean(localConversation && !localConversation.fresh), run: revokeConversation },
       { id: "cli-open.local-new", title: "CLI_OPEN switch conversation", group: "CLI_OPEN", palette: true,
         slash: { name: "cli-open-new" }, enabled: () => !busy, run: () => { localConversation = undefined } },
+      { id: "cli-open.local-status", title: "CLI_OPEN conversation status", group: "CLI_OPEN", palette: true,
+        slash: { name: "cli-open-status" }, enabled: () => Boolean(localConversation && !localConversation.fresh), run: () => inspectConversation(false) },
+      { id: "cli-open.local-resolve", title: "CLI_OPEN acknowledge uncertain turn", group: "CLI_OPEN", palette: true,
+        slash: { name: "cli-open-resolve" }, enabled: () => Boolean(localConversation && !localConversation.fresh), run: () => inspectConversation(true) },
+      { id: "cli-open.local-no-history", title: "CLI_OPEN turn without history", group: "CLI_OPEN", palette: true,
+        slash: { name: "cli-open-chat-no-history", arguments: true }, run: input => supervisedTurn(input, true) },
     ],
   }))
   notify("Open /cli-open or Ctrl+P. Only CLI_OPEN menu actions are supervised.")

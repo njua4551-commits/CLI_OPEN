@@ -79,3 +79,37 @@ class LocalChatTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             LOCAL["chat"](self.options(new_session=False, max_requests=None), self.dispatch)
         self.assertEqual(len(self.calls), 1)
+
+    def test_uncertain_turn_resolution_never_refunds_or_dispatches(self):
+        with self.assertRaises(ValueError):
+            LOCAL["chat"](self.options(), lambda argv: 1)
+        opts = self.options(new_session=False, max_requests=None, confirm_consumed=False)
+        self.assertTrue(LOCAL["status"](opts)["pending"])
+        with self.assertRaises(ValueError):
+            LOCAL["resolve_pending"](opts)
+        opts.confirm_consumed = True
+        result = LOCAL["resolve_pending"](opts)
+        self.assertEqual(result["reserved_turns"], 1)
+        self.assertEqual(result["inference_requests"], 0)
+        self.assertTrue(result["can_continue"])
+        self.assertEqual(self.calls, [])
+        self.assertEqual(LOCAL["chat"](opts, self.dispatch)["reserved_turns"], 2)
+
+    def test_explicit_history_free_turn_keeps_previous_context(self):
+        LOCAL["chat"](self.options(), self.dispatch)
+        opts = self.options(new_session=False, max_requests=None, approve_history=False,
+                            without_history=True, prompt="x" * 4096)
+        result = LOCAL["chat"](opts, self.dispatch)
+        self.assertEqual(result["history_pairs_sent"], 0)
+        self.assertEqual(result["history_pairs_omitted"], 1)
+        self.assertGreaterEqual(result["history_pairs_saved"], 1)
+        self.assertEqual(self.calls[1][self.calls[1].index("--prompt") + 1], opts.prompt)
+
+    def test_dispatch_uses_captured_port_and_model_not_profile_path(self):
+        def changed(argv):
+            self.profile.write_text(json.dumps({"port": 8081, "model": "changed"}))
+            self.assertEqual(argv[argv.index("--port") + 1], "8080")
+            self.assertEqual(argv[argv.index("--model") + 1], "fixture")
+            self.assertNotIn("--local-profile", argv)
+            return self.dispatch(argv)
+        LOCAL["chat"](self.options(), changed)

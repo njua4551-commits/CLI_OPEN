@@ -1,0 +1,35 @@
+"""Pinned SDK source checks; no SDK installation or provider required."""
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+CHECK = runpy.run_path(str(ROOT / "implementacion/supervisor/runtime_integrity.py"))["sdk_source_reason"]
+
+@unittest.skipUnless(Path("/usr/bin/git").is_file(), "requires system git")
+class RuntimeIntegrityTest(unittest.TestCase):
+    def test_checkout_drift_detected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = Path(directory).resolve()
+            def git(*args):
+                return subprocess.check_output(["/usr/bin/git", "-C", str(sdk), *args],
+                                               stderr=subprocess.DEVNULL).decode().strip()
+            git("init", "-q")
+            (sdk / "bun.lock").write_text("fixture")
+            (sdk / "source.ts").write_text("export const value=1")
+            git("add", ".")
+            git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "-qm", "fixture")
+            (sdk / "packages/sdk/node_modules/effect").mkdir(parents=True)
+            pins = {"sdk_revision": git("rev-parse", "HEAD"), "sdk_lock_git_hash": git("hash-object", "bun.lock")}
+            self.assertIsNone(CHECK(sdk, pins))
+            (sdk / "source.ts").write_text("export const value=2")
+            self.assertIsNotNone(CHECK(sdk, pins))
+            git("checkout", "--", "source.ts")
+            (sdk / "bun.lock").write_text("changed")
+            self.assertIsNotNone(CHECK(sdk, pins))
+            git("checkout", "--", "bun.lock")
+            self.assertIsNotNone(CHECK(sdk, {**pins, "sdk_revision": "0" * 40}))
