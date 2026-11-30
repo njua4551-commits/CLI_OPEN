@@ -1,5 +1,9 @@
 # Technical decisions
 
+## Native TUI control center preview
+
+**EXTENSIBLE / PARCIAL.** Pinned OpenCode `packages/plugin/src/tui/context.ts` exposes native palette/slash commands, select, prompt, confirm and alert dialogs. `packages/plugin/src/host.ts` resolves a local TUI-only entry and `packages/cli/src/config/config.ts` accepts `OPENCODE_CLI_CONFIG_CONTENT`. Reuse these interfaces instead of implementing a second renderer or forking the engine. The adapter uses fixed argv, no shell, selected files, explicit confirmation and existing supervisor commands. It preserves private successful reports and requests cancellation through the child supervisor. Native composer and native session controls are not wired to supervised execution; an isolated native UI configuration is not itself a security boundary. The native host runs without imported account credentials. Do not expose an unrestricted native composer as a supervised session. Native interactive behavior, real account usage and complete lifecycle qualification remain pending.
+
 ## Scalable supervised task contracts
 
 | Capability | Classification | Owning contract |

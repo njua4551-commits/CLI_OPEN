@@ -1,5 +1,9 @@
 # Continue CLI_OPEN
 
+## Native TUI preview qualification
+
+Run Portable, Linux and OpenCode with `--skip-oauth` on the published development checkpoint. On the prepared CachyOS terminal, launch `bin/cli-open tui --project "$PWD"`, open `/cli-open`, verify palette, cancellation, diagnostic and local memory operations, then use a synthetic loopback provider for selected-file tasks. Test UI exit and report privacy. For account-backed menu operations, obtain the same separate disclosure and dispatch authorization as the existing CLI. No real account test or native composer integration is implied. Qualify a supervised native session adapter separately before routing ordinary OpenCode composer input through CLI_OPEN.
+
 ## Scalability stabilization and self-development gate
 
 Check the published `chatgpt/dev` SHA and its deterministic CI jobs. Checkpoint `e1b23e0` plus corrections `2190ca0` and `271c076` passed Portable, Linux, OpenCode and the focused correction fixture locally on CachyOS x86_64, and all three hosted jobs passed on `271c076`, which is published on both `chatgpt/dev` and `main`. Reproduce the offline correction with `python3 -I -B tests/cachyos-text-development.py --correct`. Use fresh supervised state on this revision, since recovery binds the executable policy and effective inference budgets. Select local test settings independently of the provider model's context and output limits.

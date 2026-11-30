@@ -91,6 +91,7 @@ def preflight(skip_oauth=False):
     python("tests/fase6-d07-restart.py")
     if (ROOT / ".fase1/opencode/packages/sdk/node_modules/effect").is_dir():
         run(bun, "--no-install", "tests/task-tool-journal.ts")
+        run(bun, "--no-install", "tests/tui-native-loader.ts")
         python("tests/d079-sdk-admission.py")
         python("tests/d0710-task.py")
         python("tests/cachyos-run.py")
@@ -134,7 +135,8 @@ def main():
         for fixture in ("fase7-memoria", "fase7-contexto", "fase7-lineabase"):
             python(f"tests/{fixture}.py")
         run("node", "tests/lectura-web-unit.mjs")
-        run("node", "--test", "tests/chatgpt-text-transport.test.mjs", "tests/responses-tool-guard.test.mjs")
+        run("node", "--test", "tests/chatgpt-text-transport.test.mjs", "tests/responses-tool-guard.test.mjs",
+            "tests/tui-panel.test.mjs")
     else:
         if platform.system() != "Linux" or platform.machine() != "x86_64":
             raise SystemExit("BLOCKED: this profile requires Linux x86_64")

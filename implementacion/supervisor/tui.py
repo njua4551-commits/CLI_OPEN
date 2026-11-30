@@ -1,0 +1,90 @@
+"""Launch the pinned native OpenCode TUI with a project-owned operator plugin.
+
+The UI host is separate from the supervised execution path. Its native
+composer is not qualified as a CLI_OPEN session. Do not import credentials
+or project configuration into the UI host.
+"""
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def launch_config(root, project, home, reports, profile, local_profile, environ):
+    """Use explicit paths and a private native UI configuration."""
+    options = {
+        "runtime": str(root), "project": str(project),
+        "reports": str(reports), "home": str(Path(environ["HOME"]).resolve()),
+        "memoryState": str(Path(environ.get("XDG_STATE_HOME") or
+                                Path(environ["HOME"]) / ".local/state").resolve()),
+        "profile": str(profile) if profile else None,
+        "localProfile": str(local_profile) if local_profile else None,
+    }
+    env = {
+        "PATH": "/usr/bin:/bin", "HOME": str(home),
+        **{key: str(home / leaf) for key, leaf in (
+            ("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"),
+            ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache"))},
+        "OPENCODE_CLIENT": "CLI_OPEN",
+        "OPENCODE_CONFIG_PROJECT_DISABLE": "true",
+        "OPENCODE_DISABLE_CLAUDE_CODE": "true",
+        "OPENCODE_DISABLE_MODELS_FETCH": "true",
+        "OPENCODE_DISABLE_FILEWATCHER": "true",
+        "OPENCODE_CONFIG_CONTENT": json.dumps({
+            "permissions": [{"action": "*", "resource": "*", "effect": "deny"}],
+            "snapshots": False,
+        }),
+        "OPENCODE_CLI_CONFIG_CONTENT": json.dumps({
+            "plugins": [{"package": str(root / "implementacion/tui"), "options": options}],
+        }),
+    }
+    for key in ("TERM", "COLORTERM", "LANG", "LC_ALL", "LC_CTYPE"):
+        if key in environ:
+            env[key] = environ[key]
+    return env
+
+
+def launch(options, check_runtime):
+    if platform.system() != "Linux" or platform.machine() != "x86_64" or os.geteuid() == 0:
+        raise ValueError("TUI preview requires unprivileged Linux x86_64.")
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise ValueError("TUI preview requires an interactive terminal.")
+    project = options.project.resolve(strict=True)
+    if not project.is_dir():
+        raise ValueError("Select an existing project directory.")
+    profile = options.profile.expanduser().resolve() if options.profile else None
+    local_profile = options.local_profile.expanduser().resolve(strict=True) if options.local_profile else None
+    if local_profile is not None and not local_profile.is_file():
+        raise ValueError("Select a local provider profile JSON file.")
+    checks = check_runtime()
+    if not checks["ready_for_integration_tests"]:
+        raise ValueError("Pinned runtime is not ready; run doctor --require-ready.")
+    pins = json.loads((ROOT / "implementacion/pins.json").read_text())
+    binary = ROOT / ".fase1" / pins["opencode"]["relative"]
+    if not os.environ.get("HOME"):
+        raise ValueError("HOME is required.")
+    reports = Path(tempfile.mkdtemp(prefix="cli-open-tui-reports-", dir="/tmp"))
+    if reports.is_relative_to(project) or (profile and reports.is_relative_to(profile)):
+        reports.rmdir()
+        raise ValueError("Private report directory must be outside the project and OAuth profile.")
+    print("CLI_OPEN native TUI preview. Open /cli-open or Ctrl+P > CLI_OPEN control center.",
+          file=sys.stderr)
+    print("Use the CLI_OPEN menu for supervised actions. The native composer is NOT a "
+          "supervised CLI_OPEN session. No account credentials are imported into the UI host.",
+          file=sys.stderr)
+    print("Private reports remain at " + str(reports), file=sys.stderr)
+    try:
+        with tempfile.TemporaryDirectory(prefix="cli-open-tui-host-", dir="/tmp") as temp:
+            home = Path(temp)
+            workspace = home / "workspace"
+            workspace.mkdir(mode=0o700)
+            env = launch_config(ROOT, project, home, reports, profile, local_profile, os.environ)
+            return subprocess.run([str(binary), "--standalone"], cwd=workspace, env=env,
+                                  check=False).returncode
+    finally:
+        print("CLI_OPEN reports: " + str(reports), file=sys.stderr)

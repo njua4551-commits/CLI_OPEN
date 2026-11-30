@@ -1,5 +1,9 @@
 # Project state
 
+## Native TUI control center preview
+
+Base `c4b2b8a6e8465bd35916efd2819257e391d0b377`. A project-owned TUI-only plugin uses the pinned OpenCode command palette and native dialogs to invoke existing CLI_OPEN supervisor operations with explicit operator input. The launcher uses a separate temporary native UI home, verifies the pinned runtime and creates private reports. Native composer and native account sessions remain outside the supervised path. The implementation adds portable adapter tests and a pinned native plugin loader fixture; hosted and interactive qualification are pending at publication. No account inference is requested. Keep `main` at the validated base and reserve the first find-skills modification for self-development.
+
 ## Scalability stabilization on chatgpt/dev
 
 The stabilization phase started from `8295aa4a8fc823db0f863f6d6702c90d7d547cb1` with OpenCode v2.3.2 at `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`. The native gateway, SDK, guard and ledger share operator-selected inference budgets. Proposal and correction flows support literal partial changes and keep the last verified candidate after a later failure. Exact Git snapshots use batch object reads, validators report bounded logs and real exit codes, and native reads verify coverage against the provider-visible transcript.

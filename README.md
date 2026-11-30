@@ -53,6 +53,21 @@ Run `bin/cli-open find-skills` for the catalog address or `bin/cli-open find-ski
 
 The checkout launcher follows the Git revision in its checkout. To update a clean checkout on the release branch, use a fast-forward Git update, then rerun setup and `bin/cli-open doctor --require-ready`. To stop using the launcher, remove its bin directory from your PATH if you added it. Keep any state directories, local model files and Git reviews you want to retain.
 
+## Native OpenCode TUI control center (preview)
+
+Start from a clean, prepared CachyOS checkout:
+
+```sh
+bin/cli-open tui --project "$PWD" --profile "$HOME/.cli-open-chatgpt" \
+  --local-profile "$HOME/.config/cli-open/provider.json"
+```
+
+Both provider profiles are optional. Use the existing terminal login command if the private OAuth profile is not connected. The launcher verifies the pinned runtime, starts OpenCode's original standalone TUI with a separate temporary home and working directory, and loads the local TUI-only plugin. Press Ctrl+P and select **CLI_OPEN control center**, or type `/cli-open`. Use `/cli-open-cancel` to request cancellation of the current supervisor operation.
+
+The menu invokes existing supervisor commands for diagnostics, model catalog, bounded text questions and conversations, local selected-file tasks (including Responses, bounded Code Mode, one selected skill and serial delegated reads), isolated reviewed Python development candidates, memory context and public skill search. Every account-backed inference requires a confirmation; correction feedback and previous history are separately described. It never installs skills or automatically applies/pushes a candidate. Prompts for inference use stdin. The full successful JSON report is saved with owner-only permissions in the private report directory printed by the launcher. This directory persists until the operator removes it; do not share it. The preview is bounded and labels shortened content.
+
+**Boundary:** the native composer, native provider login, native session sidebar and native tools outside the CLI_OPEN menu are not supervised CLI_OPEN operations. The native TUI host uses separate configuration and defaults to deny permissions, but is not a security sandbox or a qualified native OAuth session. Do not use the native composer to run supervised tasks. The menu calls the existing supervisor, which retains its real isolation, scope, budget and validation controls. No real inference, native session projection, arbitrary MCP or graphical desktop/web pairing is qualified by this adapter. Interactive rendering on CachyOS remains a separate acceptance gate. See [the decision](docs/DECISIONES.md#native-tui-control-center-preview).
+
 ## Develop and test
 
 Use Git and Python 3.11 or later. The portable profile also uses Node.js 18 or later and ripgrep for its JavaScript and path-discovery fixtures. The full Linux and OpenCode profiles require an unprivileged Linux x86-64 user, working Bubblewrap namespaces, loopback sockets, and the tools reported by the supervisor. The suspended-restart fixture uses Linux PID file descriptors to signal only the synthetic native process it owns.

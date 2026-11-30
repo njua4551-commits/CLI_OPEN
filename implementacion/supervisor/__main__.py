@@ -203,6 +203,10 @@ def main(argv=None):
     diagnosis.add_argument("--check", action="store_true", help="Verify pinned artifacts and run a fixed namespace probe")
     diagnosis.add_argument("--require-ready", action="store_true", help="Perform checks and exit nonzero if integration prerequisites are missing")
     commands.add_parser("plan", help="Mostrar capacidades del perfil activo")
+    tui = commands.add_parser("tui", help="Experimental native OpenCode TUI control center")
+    tui.add_argument("--project", type=Path, default=Path.cwd())
+    tui.add_argument("--profile", type=Path, help="Existing private ChatGPT OAuth profile")
+    tui.add_argument("--local-profile", type=Path, help="Existing loopback provider JSON profile")
     chat_login = commands.add_parser("chatgpt-login", help="Connect a dedicated native ChatGPT OAuth profile")
     chat_login.add_argument("--profile", type=Path, required=True)
     chat_login.add_argument("--seconds", type=int, default=300)
@@ -269,7 +273,9 @@ def main(argv=None):
     develop.add_argument("--create", action="append", default=[],
                          help="Authorize a specific absent file in an existing project directory")
     develop.add_argument("--model", required=True)
-    develop.add_argument("--prompt", required=True)
+    development_prompt = develop.add_mutually_exclusive_group(required=True)
+    development_prompt.add_argument("--prompt")
+    development_prompt.add_argument("--prompt-stdin", action="store_true", help="Read the bounded instruction from stdin")
     develop.add_argument("--approve-chatgpt", action="store_true")
     develop.add_argument("--accept-plan-output", action="store_true")
     develop.add_argument("--approve-test-feedback", action="store_true",
@@ -367,6 +373,12 @@ def main(argv=None):
         print(json.dumps(report, ensure_ascii=True, indent=2))
         if options.require_ready and not report["checks"]["ready_for_integration_tests"]:
             return 1
+    elif options.command == "tui":
+        try:
+            return runpy.run_path(str(Path(__file__).with_name("tui.py")))["launch"](options, check_runtime)
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            print(str(error), file=sys.stderr)
+            return 1
     elif options.command == "qualify-linux":
         return qualify_linux()
     elif options.command == "find-skills":
@@ -457,6 +469,11 @@ def main(argv=None):
                 result = module["validate"](options.source, {"edits": edits}, options.approve,
                                             command, options.seconds, bubblewrap_command)
             else:
+                if options.prompt_stdin:
+                    raw = sys.stdin.buffer.read(4097)
+                    if len(raw) > 4096:
+                        raise ValueError("user instruction too large")
+                    options.prompt = raw.decode("utf-8")
                 result = development["develop"](options, bubblewrap_command)
         except development["DevelopmentDiagnostic"] as error:
             print(error, file=sys.stderr)
