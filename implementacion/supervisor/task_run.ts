@@ -141,6 +141,7 @@ async function sandboxSpawner(expected?: string[]) {
 
 const cancellation = new AbortController()
 const loopState: { signature?: string; repeats: number; rescued: boolean } = { repeats: 0, rescued: false }
+let exposureLogged = false
 const stop = () => cancellation.abort()
 process.once("SIGTERM", stop)
 try {
@@ -252,7 +253,8 @@ try {
             }
           }
           const prepared = prepareRequest(parsed, settings.capabilities)
-          if (prepared.removed.length) {
+          if (prepared.removed.length && !exposureLogged) {
+            exposureLogged = true
             console.error("Native tool exposure filtered: " + prepared.removed.join(","))
           }
           const headers = new Headers(request.headers)

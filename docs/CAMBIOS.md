@@ -1,10 +1,12 @@
 # Cambios
 
-## Capability awareness phase plan (documentation only)
+## Capability awareness phase
 
-- Record the independent audit baseline and the unified objective for identity, capability inventory, tool exposure, anti-loop execution, informational queries, token efficiency and comparative validation.
-- Fix the contracts that prevent drift: one registry source, supervisor-authoritative identity, presentation filtering separate from execution permission, one reserved final textual answer, and explicit failure instead of automatic budget or permission changes.
-- Defer the capability broker, model-initiated activation, TUI authorization and privileged elevation to later gates with their own review. No runtime behavior is changed by this checkpoint.
+- Add a deterministic capability registry and a compact identity block generated from effective supervisor settings; expose the inventory through the read-only `capabilities` command.
+- Filter provider-visible tools to the authorized profile, remove the unauthorized `skill` schema, and scope `read` to `input.txt` without changing execution permissions.
+- Add a configurable anti-loop guard that counts consecutive identical tool calls, reserves one textual final answer, and binds its limit into recovery state.
+- Add `run --informational` for identity and capability questions with no source, zero tools and no read-completion requirement.
+- Add deterministic registry, request-policy, looping-provider and informational-query fixtures. Dynamic activation, the broker, TUI authorization and privileged elevation remain deferred.
 
 ## Native TUI control center preview
 

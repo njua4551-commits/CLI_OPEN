@@ -203,6 +203,9 @@ def main(argv=None):
     diagnosis.add_argument("--check", action="store_true", help="Verify pinned artifacts and run a fixed namespace probe")
     diagnosis.add_argument("--require-ready", action="store_true", help="Perform checks and exit nonzero if integration prerequisites are missing")
     commands.add_parser("plan", help="Mostrar capacidades del perfil activo")
+    capabilities = commands.add_parser("capabilities", help="List the supervised capability boundary without inference")
+    capabilities.add_argument("--profile", choices=("file-read", "project-read", "responses", "informational"),
+                              default="file-read")
     tui = commands.add_parser("tui", help="Experimental native OpenCode TUI control center")
     tui.add_argument("--project", type=Path, default=Path.cwd())
     tui.add_argument("--profile", type=Path, help="Existing private ChatGPT OAuth profile")
@@ -387,6 +390,18 @@ def main(argv=None):
             return 1
     elif options.command == "qualify-linux":
         return qualify_linux()
+    elif options.command == "capabilities":
+        module = runpy.run_path(str(Path(__file__).with_name("capabilities.py")))
+        project = options.profile == "project-read"
+        responses = options.profile == "responses"
+        informational = options.profile == "informational"
+        rows = module["inventory"](informational=informational, project=project, responses=responses)
+        print(json.dumps({"profile": options.profile,
+                          "authorized": module["authorized_tools"](informational=informational,
+                                                                    project=project, responses=responses),
+                          "inventory": rows,
+                          "note": "Presentation only; execution permissions remain with the supervisor and OpenCode."},
+                         indent=2))
     elif options.command == "find-skills":
         catalog = runpy.run_path(str(Path(__file__).with_name("skill_catalog.py")))
         try:

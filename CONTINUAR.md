@@ -2,7 +2,7 @@
 
 ## Capability awareness phase gate
 
-Start from `c4b2b8a6e8465bd35916efd2819257e391d0b377`. Phase 0 is complete; this checkpoint is documentation only. Implement in this order, validating each step before the next: capability registry and compact identity; provider-visible tool filtering with scoped `read` text; anti-loop guard with one textual rescue; informational queries without a file read; task-aware output ceilings; token and latency measurement. Do not start the broker, model-initiated activation, TUI authorization or privileged elevation until the registry and exposure fixtures pass.
+Start from `c4b2b8a6e8465bd35916efd2819257e391d0b377`. The deterministic foundation is implemented: capability registry and identity, provider-visible filtering with scoped `read` text, anti-loop guard with one textual rescue, `run --informational`, and the read-only `capabilities` command. Portable, Linux and OpenCode with `--skip-oauth` pass locally. Do not start the broker, model-initiated activation, TUI authorization or privileged elevation until the comparative audit passes.
 
 Each step needs deterministic evidence before real inference: registry and identity unit tests, captured provider-request fixtures for tool exposure, synthetic loop and truncation fixtures, and an informational fixture that proves zero tools and zero reads. Execution permissions, Bubblewrap, cancellation, deadlines, journals and ledgers must keep their existing tests.
 

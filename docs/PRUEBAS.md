@@ -1,5 +1,16 @@
 # Pruebas y evidencia
 
+## Capability awareness deterministic foundation
+
+Baseline `c4b2b8a`. These checks use synthetic providers on loopback and do not establish a model-level score change.
+
+- `test_capabilities.py`: profile-specific authorized tools, `skill` denied by default, source-injection resistance, identity size bound and stable inventory.
+- `task-request-policy.test.mjs`: unauthorized tool removal, single-file `read` scope, identity insertion before the user message, Responses instructions, idempotence and caller immutability.
+- `cachyos-run.py`: captured provider requests contain the supervisor identity, exactly `read` after filtering, and a `path` enum of `input.txt`; the existing proposal, budget and stale-source checks still pass.
+- `cachyos-loop.py`: a provider repeating the same read receives one tools-free request and returns a terminal textual answer; the task records four completed operations, not budget exhaustion.
+- `cachyos-consult.py`: `run --informational` sends no tools, includes identity, performs zero reads and returns a terminal answer through the existing ledger.
+- Portable, Linux and OpenCode with `--skip-oauth` passed on the working tree. OpenCode included `d0710-task.py`, `cachyos-run.py`, `cachyos-loop.py`, `cachyos-consult.py`, `cachyos-project.py`, `cachyos-responses-project.py`, both delegation fixtures and `d0714-task.py`. The profile still prints the pre-existing native edit overwrite limitation; this phase did not change native editing. The comparative real-model audit remains pending.
+
 ## Native TUI control center preview
 
 Added focused portable tests for command registration, cancelled approval, selected files, stdin prompt framing, local Code Mode, candidate correction scope, relative path rejection and private native launcher configuration. The OpenCode profile includes a pinned native plugin resolution/registration fixture. Reproduce with `node --test tests/tui-panel.test.mjs`, `python3 -I -B -m unittest discover -s tests -p test_tui.py`, and `python3 -I -B tests/run-suite.py opencode --skip-oauth`. These tests are pending execution at publication. The resolver fixture does not render a terminal; a real CachyOS terminal smoke test remains required. No OAuth traffic is authorized by this checkpoint.

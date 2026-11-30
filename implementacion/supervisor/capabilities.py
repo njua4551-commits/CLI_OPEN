@@ -53,8 +53,10 @@ def authorized_tools(*, informational=False, project=False, responses=False, ski
         names.append("skill")
     if responses and code_mode:
         names.append("run_read_batch")
-    # Synthetic MCP tools are dynamically named and remain journal-bound. They
-    # are not announced until the native registry exposes them.
+    # The only MCP tool in scope is the fixed synthetic append probe. External
+    # MCP tools stay unverified and are never announced by this registry.
+    if mcp == "allow":
+        names.append("probe_append")
     return names
 
 
@@ -73,8 +75,8 @@ def inventory(*, informational=False, project=False, responses=False, skills=(),
          "detail": "local Responses tasks with an explicitly selected skill document"},
         {"name": "run_read_batch", "status": "available" if "run_read_batch" in tools else "conditional",
          "detail": "local Responses Code Mode only"},
-        {"name": "mcp", "status": "unverified" if mcp else "conditional",
-         "detail": "synthetic receipt probe only; external MCP is unqualified"},
+        {"name": "mcp", "status": "available" if mcp == "allow" else "denied" if mcp == "deny" else "unverified",
+         "detail": "only the fixed synthetic append probe; external MCP is unqualified"},
         {"name": "subagent", "status": "indirect",
          "detail": "supervisor-run child read sessions; not a model tool"},
     ]

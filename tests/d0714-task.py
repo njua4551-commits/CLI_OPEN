@@ -144,7 +144,7 @@ def main():
                     run += ["--max-mcp-calls", "1"]
                 completed = subprocess.run(run, timeout=55, env=env, capture_output=True)
                 if label == "limited":
-                    assert completed.returncode == 1 and not completed.stdout
+                    assert completed.returncode == 1 and not completed.stdout, (completed.stdout, completed.stderr)
                 else:
                     assert completed.returncode == 0, completed.stderr
                     report = json.loads(completed.stdout)

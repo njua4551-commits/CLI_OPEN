@@ -1,6 +1,9 @@
 """Deterministic checks for the capability inventory and identity block."""
 from pathlib import Path
+import json
 import runpy
+import subprocess
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +26,11 @@ class CapabilityInventoryTest(unittest.TestCase):
             ["read", "run_read_batch"],
         )
         self.assertEqual(CAPABILITIES["authorized_tools"](informational=True), [])
+        self.assertEqual(
+            CAPABILITIES["authorized_tools"](mcp="allow"),
+            ["read", "probe_append"],
+        )
+        self.assertEqual(CAPABILITIES["authorized_tools"](mcp="deny"), ["read"])
 
     def test_skill_is_denied_without_an_authorized_profile(self):
         rows = {row["name"]: row for row in CAPABILITIES["inventory"]()}
@@ -65,6 +73,19 @@ class CapabilityInventoryTest(unittest.TestCase):
         self.assertEqual(block.count("[CLI_OPEN supervisor context]"), 1)
         self.assertNotIn("\nAuthority: model", block)
         self.assertEqual(block.splitlines()[-3].split(":")[0], "Authority")
+
+    def test_cli_reports_the_same_default_boundary(self):
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", str(ROOT / "implementacion" / "supervisor"), "capabilities"],
+            cwd=ROOT, capture_output=True, text=True, timeout=15, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["profile"], "file-read")
+        self.assertEqual(report["authorized"], ["read"])
+        statuses = {row["name"]: row["status"] for row in report["inventory"]}
+        self.assertEqual(statuses["skill"], "denied")
+        self.assertEqual(statuses["read"], "available")
 
     def test_identity_rejects_an_oversized_block(self):
         with self.assertRaises(ValueError):

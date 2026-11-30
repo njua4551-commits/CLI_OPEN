@@ -499,7 +499,8 @@ def run_owned(options, sandbox, stack):
                     capabilities={"profile": capability_profile, "allowedTools": allowed_tools,
                                   "identity": identity_block, "singleFile": not project,
                                   "informational": informational,
-                                  "loopGuard": {"limit": loop_limit, "rescue": loop_rescue}})
+                                  "loopGuard": (None if responses or options.synthetic_mcp
+                                                else {"limit": loop_limit, "rescue": loop_rescue})})
     if responses:
         settings["toolJournal"] = {"path": str(ledger), "maxCalls": max_tool_calls}
     if delegation != "off":

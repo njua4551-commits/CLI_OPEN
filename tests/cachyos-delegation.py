@@ -41,7 +41,7 @@ class Provider(BaseProvider):
         messages = body["messages"]
         prompt = next(item["content"] for item in messages if item["role"] == "user")
         tools = {item["function"]["name"] for item in body["tools"]}
-        assert tools == {"read", "glob", "grep", "skill"}, tools
+        assert tools == {"read", "glob", "grep"}, tools
         results = [item["content"] for item in messages if item["role"] == "tool"]
         if prompt == CHILD_ONE:
             path, marker, answer = "first.txt", FIRST, LONG_ANSWER
