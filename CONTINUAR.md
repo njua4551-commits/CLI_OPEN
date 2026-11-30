@@ -1,5 +1,9 @@
 # Continue CLI_OPEN
 
+## Supervised optional native capabilities
+
+Use the read-only local profiles in the README with synthetic providers. The next promotion gate is independent review and explicitly authorized real qualification. Require an official account-session transport and durable budget contract before trying OAuth tools. Qualify external MCP servers and native background workers separately. The independent find-skills mission remains reserved.
+
 ## Native Responses journal consistency
 
 Audit the reservation predicate in `task_ledger.py` and the matching completion check in `task_tool_journal.ts`. Use fresh state for this revision because the recovery policy hashes the changed supervisor and gateway files. Check that cancellation retains its uncertain reservation and that the first recorded tool result comes from the trusted SDK history. Reproduce the native tool comparison with `tests/d079-sdk-admission.py` and the startup trace with `tests/f8-measure.py matched-read --startup-trace --runs 2`. Before enabling a production Code Mode profile, qualify accounting for every nested operation and cancellation of the whole task. Keep account validation separately authorized and keep find-skills reserved.

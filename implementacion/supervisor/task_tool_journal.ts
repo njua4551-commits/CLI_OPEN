@@ -31,12 +31,14 @@ const argsDigest = (v: unknown) => {
 type Binding = { session: string; workspace: string; model: string; maxCalls: number; names: string[] }
 type Task = { request_limit: number; expires: number; closed: number; model: string }
 type Round = { id: number; status: string; terminal: number }
-type Call = { call_hash: string; name: string; args_hash: string; result_hash: string | null }
+type Call = { call_hash: string; name: string; args_hash: string; result_hash: string | null; slots: number }
 type VerifiedCall = { name: string; args: unknown }
 type Verified = { calls: Map<string, VerifiedCall> }
 type Item = { type: string; role?: string; content?: unknown; call_id?: string; name?: string;
   namespace?: string; arguments?: string; output?: unknown }
 type RequestBody = { input: Item[] }
+const callSlots = (name: string) => name === "run_read_batch" ? 3 : 1
+const reservedSlots = (calls: Call[]) => calls.reduce((total, call) => total + call.slots, 0)
 
 export function openToolJournal(path: string, binding: Binding) {
   if (!Number.isSafeInteger(binding.maxCalls) || binding.maxCalls < 1 || binding.maxCalls > 32 ||
@@ -66,19 +68,19 @@ export function openToolJournal(path: string, binding: Binding) {
       // No IF NOT EXISTS: reopening an existing journal is deliberately denied.
       db.exec("CREATE TABLE native_tool_policy (max_calls INTEGER NOT NULL CHECK(max_calls BETWEEN 1 AND 32), prompt_hash TEXT);")
       db.exec("CREATE TABLE native_tool_round (id INTEGER PRIMARY KEY, status TEXT NOT NULL CHECK(status IN ('pending','complete')), terminal INTEGER NOT NULL CHECK(terminal IN (0,1)), request_hash TEXT NOT NULL);")
-      db.exec("CREATE TABLE native_tool_call (call_hash TEXT PRIMARY KEY, round_id INTEGER NOT NULL REFERENCES native_tool_round(id), name TEXT NOT NULL, args_hash TEXT NOT NULL, result_hash TEXT);")
+      db.exec("CREATE TABLE native_tool_call (call_hash TEXT PRIMARY KEY, round_id INTEGER NOT NULL REFERENCES native_tool_round(id), name TEXT NOT NULL, args_hash TEXT NOT NULL, result_hash TEXT, slots INTEGER NOT NULL CHECK(slots IN (1,3)));")
       db.run("INSERT INTO native_tool_policy VALUES (?, NULL)", [binding.maxCalls])
     }).immediate()
 
     const rounds = () => db.query<Round, []>("SELECT id, status, terminal FROM native_tool_round ORDER BY id LIMIT 9").all()
     const calls = () => db.query<Call, []>(
-      "SELECT call_hash, name, args_hash, result_hash FROM native_tool_call LIMIT 33").all()
+      "SELECT call_hash, name, args_hash, result_hash, slots FROM native_tool_call LIMIT 33").all()
 
     const begin = db.transaction((body: RequestBody, payload: string) => {
       const owner = assertOwner()
       const prior = rounds(), previous = calls()
       if (prior.length >= owner.request_limit || prior.some(r => r.status !== "complete" || r.terminal) ||
-          previous.length > binding.maxCalls || !Array.isArray(body.input) || body.input.length > 128) return rejected()
+          reservedSlots(previous) > binding.maxCalls || !Array.isArray(body.input) || body.input.length > 128) return rejected()
       const users = body.input.filter(item => item.type === "message" && item.role === "user")
       if (users.length !== 1) return rejected()
       const prompt = digest(users[0]!.content)
@@ -126,16 +128,19 @@ export function openToolJournal(path: string, binding: Binding) {
         "SELECT status FROM operation WHERE id = ?").get(id)
       if (!last || last.id !== id || last.status !== "pending" || prior.some(r => r.terminal) ||
           operation?.status !== "complete" ||
-          previous.some(c => c.result_hash === null) || !(verified.calls instanceof Map) ||
-          previous.length + verified.calls.size > binding.maxCalls) return rejected()
+          previous.some(c => c.result_hash === null) || !(verified.calls instanceof Map)) return rejected()
+      let reserved = reservedSlots(previous)
       const keys = new Set(previous.map(c => c.call_hash))
       for (const [callID, call] of verified.calls) {
         if (!identity(callID) || !allowed.has(call.name)) return rejected()
         const key = hash(callID)
         if (keys.has(key)) return rejected()
         keys.add(key)
-        db.run("INSERT INTO native_tool_call VALUES (?, ?, ?, ?, NULL)",
-          [key, id, call.name, argsDigest(call.args)])
+        const slots = callSlots(call.name)
+        reserved += slots
+        if (reserved > binding.maxCalls) return rejected()
+        db.run("INSERT INTO native_tool_call VALUES (?, ?, ?, ?, NULL, ?)",
+          [key, id, call.name, argsDigest(call.args), slots])
       }
       db.run("UPDATE native_tool_round SET status = 'complete', terminal = ? WHERE id = ?",
         [verified.calls.size === 0 ? 1 : 0, id])

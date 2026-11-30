@@ -377,18 +377,20 @@ def context(args):
         result["entries"] = [entry for _, _, entry in ranked]
         return adapter["validate_envelope"](result, args.max_bytes)
     used = len(encode_context(result)) + 1  # The emitted newline is part of the budget.
+    seen_text = set()
     for _, _, entry in ranked:
         try:
             text = check_text(entry["text"])
         except Rejected:
             continue
         identifier = entry.get("id")
-        if not isinstance(identifier, str) or not re.fullmatch(r"[a-f0-9]{16}", identifier):
+        if text in seen_text or not isinstance(identifier, str) or not re.fullmatch(r"[a-f0-9]{16}", identifier):
             continue
         candidate = {"id": identifier, "text": text}
         cost = len(encode_context(candidate)) + bool(result["entries"])
         if used + cost <= args.max_bytes:
             result["entries"].append(candidate)
+            seen_text.add(text)
             used += cost
     return result
 

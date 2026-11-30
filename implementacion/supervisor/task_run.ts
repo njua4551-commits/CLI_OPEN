@@ -6,6 +6,8 @@ import { DateTime, Effect, Layer } from "effect"
 import { createTaskHost } from "./task_sdk"
 import { projectScope } from "./task_project"
 import type { localToolGuard } from "./responses_tool_guard.mjs"
+import type { Delegation } from "./task_delegation"
+import type { Permission } from "@opencode/core/permission"
 // Optional MCP implementation and its process adapter are loaded only for MCP tasks.
 const entryAt = performance.now()
 
@@ -21,7 +23,10 @@ const settings = await Bun.stdin.json() as {
   responses?: boolean
   toolJournal?: { path: string; maxCalls: number }
   projectFiles?: Record<string, number>
-  mcp?: { permission: "allow" | "deny"; identity: string; ledger: string; receipts: string; command: string[] }
+  delegation?: Delegation
+  skills?: { id: string; markdown: string }[]
+  codeMode?: boolean
+  mcp?: { permission: "allow" | "deny"; identity: string; ledger: string; receipts: string; command: string[]; maxCalls: number }
 }
 const mark = (event: string, at = performance.now()) => emitTrace(settings.startupTrace === true, event, at)
 mark("import_start", importStart)
@@ -35,6 +40,8 @@ const endpoint = baseURL + (settings.responses ? "/responses" : "/chat/completio
 const provider = "supervised"
 const model = Model.Ref.make({ providerID: Provider.ID.make(provider), id: Model.ID.make(settings.model) })
 const toolNames = settings.projectFiles ? ["read", "glob", "grep"] : ["read"]
+if (settings.skills?.length) toolNames.push("skill")
+if (settings.codeMode) toolNames.push("run_read_batch")
 let guardedFetch: ReturnType<typeof localToolGuard> | undefined
 const info = { type: "file" as const, size: settings.size, mtimeMs: 0 }
 const project = settings.projectFiles ? projectScope(settings.directory, settings.projectFiles) : undefined
@@ -125,12 +132,30 @@ async function sandboxSpawner(expected?: string[]) {
   })
 }
 
+const cancellation = new AbortController()
+const stop = () => cancellation.abort()
+process.once("SIGTERM", stop)
 try {
   if (settings.responses && (!settings.userInstruction || settings.remoteRead || settings.recover ||
       settings.resume || settings.mcp || settings.structuredProposal || !settings.toolJournal)) {
     throw new Error("invalid fresh local Responses profile")
   }
   const mcpModule = settings.mcp ? await import("./task_mcp") : undefined
+  const delegationModule = settings.delegation ? await import("./task_delegation") : undefined
+  const skill = settings.skills?.length ? (await import("./task_skills")).skillPlugin(settings.skills) : undefined
+  if ((skill || settings.codeMode) && !settings.responses) throw new Error("invalid optional tool profile")
+  const permissions: Permission.Ruleset = [
+    { action: "*", resource: "*", effect: "deny" },
+    { action: "read", resource: project ? "*" : "input.txt", effect: "allow" },
+    ...(skill ? [{ action: "read", resource: "skill://*", effect: "deny" as const }] : []),
+    ...(project ? ["glob", "grep"].map((action) => ({ action, resource: "*", effect: "allow" as const })) : []),
+    ...(settings.skills ?? []).map(({ id }) => ({ action: "skill", resource: id, effect: "allow" as const })),
+    ...(settings.codeMode ? [{ action: "run_read_batch", resource: "*", effect: "allow" as const }] : []),
+    ...(settings.mcp && mcpModule ? [{ action: mcpModule.action, resource: "*", effect: settings.mcp.permission }] : []),
+  ]
+  const batch = settings.codeMode
+    ? (await import("./task_code_mode")).readBatch({ session: settings.session, permissions })
+    : undefined
   const spawner = settings.mcp || project ? await sandboxSpawner(settings.mcp?.command) : memorySpawner
   mark("optional_modules_ready")
   let firstProvider = true
@@ -157,17 +182,13 @@ try {
     ))
     mark("host_create_begin")
     const host = yield* createTaskHost({
+      ...(skill ? { plugins: [skill] } : {}),
       database: { path: settings.database },
       config: {
         directory: settings.directory, project: false, claude: false,
         content: JSON.stringify({
           model: `${provider}/${settings.model}`,
-          permissions: [
-            { action: "*", resource: "*", effect: "deny" },
-            { action: "read", resource: project ? "*" : "input.txt", effect: "allow" },
-            ...(project ? ["glob", "grep"].map((action) => ({ action, resource: "*", effect: "allow" })) : []),
-            ...(settings.mcp && mcpModule ? [{ action: mcpModule.action, resource: "*", effect: settings.mcp.permission }] : []),
-          ],
+          permissions,
           ...(settings.mcp ? { mcp: { servers: { probe: {
             type: "local", protocol: "legacy", codemode: false, command: settings.mcp.command,
             disabled: settings.mcp.permission !== "allow",
@@ -185,6 +206,9 @@ try {
       fetch: async (input, init) => {
         let request = new Request(input, init)
         if (request.url !== endpoint || request.method !== "POST") throw new Error("destination denied")
+        const signal = AbortSignal.any([request.signal, cancellation.signal])
+        signal.throwIfAborted()
+        request = new Request(request, { signal })
         if (firstProvider) {
           firstProvider = false
           mark("first_provider")
@@ -255,7 +279,7 @@ try {
         },
         catch: () => new Error("gateway admission failed"),
       })
-    }), settings.resume, mcp?.overrides, settings.recover && mcp && mcpModule ? {
+    }), settings.resume, [...(mcp?.overrides ?? []), ...(batch ? [batch] : [])], settings.recover && mcp && mcpModule ? {
       sessionID, action: mcpModule.action, agent: mcpModule.agent,
       allowed: settings.mcp?.permission === "allow", reconcile: mcp.reconcile,
     } : undefined, mark)
@@ -270,11 +294,23 @@ try {
       })
       if (session.id !== sessionID) throw new Error("unexpected session")
     }
+    let instruction = settings.userInstruction
+    let delegated = 0
     mark("dispatch_begin")
+    if (settings.delegation && delegationModule) {
+      if (!instruction || settings.responses || settings.remoteRead || settings.recover ||
+          settings.resume || settings.mcp || settings.structuredProposal) {
+        throw new Error("invalid delegation profile")
+      }
+      const parent = yield* host.sessions.get({ sessionID })
+      const observations = yield* delegationModule.delegateTask(host, parent, model, settings.delegation)
+      delegated = observations.length
+      instruction = delegationModule.withDelegatedObservations(instruction, observations)
+    }
     if (settings.resume) {
       yield* host.awaitRecovery
     } else {
-      yield* host.sessions.prompt({ sessionID, model, text: settings.userInstruction ?? (settings.mcp
+      yield* host.sessions.prompt({ sessionID, model, text: instruction ?? (settings.mcp
         ? "Read input.txt and request the synthetic append if available."
         : "Read input.txt and report the contents.") })
     }
@@ -304,11 +340,13 @@ try {
         .flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").trim()
       if (!answer || new TextEncoder().encode(answer).length > 8192) throw new Error("missing or oversized final model answer")
       mark("result_ready")
-      return { reads, result, answer, ...(project ? { _read_paths: [...completeFiles] } : {}) }
+      return { reads, result, answer, ...(project ? { _read_paths: [...completeFiles] } : {}),
+        ...(settings.delegation ? { delegation: { mode: settings.delegation.mode, completed: delegated } } : {}) }
     }
     mark("result_ready")
     return { reads, result }
-  })))
+  })), { signal: cancellation.signal })
+  cancellation.signal.throwIfAborted()
   console.log(JSON.stringify(report))
 } catch (error) {
   if (error instanceof Error && [
@@ -316,4 +354,6 @@ try {
   ].includes(error.message)) console.error(error.message)
   console.error("Supervised native task failed.")
   process.exitCode = 1
+} finally {
+  process.removeListener("SIGTERM", stop)
 }

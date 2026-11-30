@@ -93,6 +93,8 @@ def preflight(skip_oauth=False):
         python("tests/cachyos-run.py")
         python("tests/cachyos-project.py")
         python("tests/cachyos-responses-project.py")
+        python("tests/cachyos-delegation.py")
+        python("tests/cachyos-delegation.py", "--cancel")
         python("tests/d0714-task.py")
         if not skip_oauth:
             chatgpt_preflight()

@@ -1,5 +1,17 @@
 # Technical decisions
 
+## Supervised optional native capabilities
+
+| Capability | Classification | Integration and boundary |
+|---|---|---|
+| OAuth tools | PARCIAL | The official preview accepts client functions but lacks a strict output cap. A supported native session binding with provider-owned credentials and durable admission remains unqualified. The text route remains available. |
+| Code Mode | EXTENSIBLE | Expose a scoped Responses function backed by native `Tool.check`. Admit its outer call and both possible nested reads atomically. Keep native full execute and background jobs denied. |
+| Skills | CONFIGURABLE | Explicitly snapshot selected skill documents and register virtual entries with a native plugin. Exact skill permissions gate content retrieval and virtual file reads are denied. |
+| MCP | PARCIAL | Reuse the opt-in fixed native receipt probe and validate its operator-selected lifetime cap on invocation and recovery. Arbitrary MCP servers need their own reviewed process and effect boundary. |
+| Delegation | PARCIAL | Use SDK sessions in the same read-only workspace with supervisor metadata and a bounded explicit handoff. The native `parentID` automatically delivered full results and awakened the primary session before supervisor dispatch. Share one authenticated gateway and terminate the scope as a unit. |
+
+The new local Responses and delegation profiles start with fresh state. Workspace, policy and budget commitments gate compatible native read and synthetic MCP recovery. The operator may stop any active run, and the supervisor first requests host cancellation before applying its existing forced cleanup.
+
 ## Native Responses journal consistency
 
 The native tool journal and gateway ledger share a private SQLite database. The journal stores a SHA-256 of the exact outgoing UTF-8 request. The gateway matches the pending round identifier and digest inside its existing immediate budget transaction. The guard requires a matching completed reservation before releasing tool-call SSE. No raw prompt, tool arguments or results enter these journal tables. A first result is observed from the trusted SDK; later replay must match its digest. Pending rounds and exhausted budgets stop the task.

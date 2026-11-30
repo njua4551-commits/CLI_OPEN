@@ -55,12 +55,39 @@ class Ledger:
                       "workspace_directory", "native_database", "policy", "scope", "recovery_key", "resource_mode"}
             if scope in ("synthetic-mcp:allow", "synthetic-mcp:deny"):
                 fields.add("receipts")
+                if "max_mcp_calls" in binding:
+                    limit = binding["max_mcp_calls"]
+                    if type(limit) is not int or not 1 <= limit <= 8:
+                        raise ValueError("invalid synthetic MCP call limit")
+                    fields.add("max_mcp_calls")
             if isinstance(binding, dict) and "prompt_sha256" in binding:
                 if (not create or scope not in ("read:input.txt", "project:read") or binding.get("resource_mode") != "enforce"
                         or not isinstance(binding["prompt_sha256"], str)
                         or not re.fullmatch(r"[0-9a-f]{64}", binding["prompt_sha256"])):
                     raise ValueError("invalid fresh user-instruction binding")
                 fields.add("prompt_sha256")
+            if isinstance(binding, dict) and any(key in binding for key in ("skills_sha256", "delegation", "read_batch")):
+                if "prompt_sha256" not in fields or "remote_url" in binding:
+                    raise ValueError("invalid optional local task binding")
+                if "read_batch" in binding:
+                    if not settings[3].endswith("|responses") or binding["read_batch"] is not True:
+                        raise ValueError("invalid local read batch binding")
+                    fields.add("read_batch")
+                if "skills_sha256" in binding:
+                    digest = binding["skills_sha256"]
+                    if (not settings[3].endswith("|responses") or not isinstance(digest, str)
+                            or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+                        raise ValueError("invalid local skill binding")
+                    fields.add("skills_sha256")
+                if "delegation" in binding:
+                    delegation = binding["delegation"]
+                    if (settings[3].endswith("|responses") or not isinstance(delegation, dict)
+                            or set(delegation) != {"mode", "instructions_sha256"}
+                            or delegation["mode"] not in ("auto", "manual")
+                            or not isinstance(delegation["instructions_sha256"], str)
+                            or not re.fullmatch(r"[0-9a-f]{64}", delegation["instructions_sha256"])):
+                        raise ValueError("invalid local delegation binding")
+                    fields.add("delegation")
             if isinstance(binding, dict) and "remote_url" in binding:
                 if (not create or scope != "read:input.txt" or binding.get("resource_mode") != "enforce"
                         or not isinstance(binding["remote_url"], str)

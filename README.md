@@ -81,6 +81,16 @@ The provisioner verifies archive sizes and SHA-256 checksums before extraction. 
 
 The test profiles use synthetic inputs and providers. The Linux profile exercises the private namespace and real HTTP clients on loopback. The OpenCode profile also exercises the CLI and the native SDK when its dependencies are present. Hosted runner capabilities and real model inference have separate acceptance criteria.
 
+### Optional supervised tools
+
+Use `run --responses --code-mode` with a compatible local Responses endpoint to enable the native read batch tool. Each batch reserves three slots from `--max-tool-calls` before execution and may attempt up to two native reads of the selected snapshot. The final answer still requires a direct read.
+
+Use `run --responses --skill path/to/skill-id/SKILL.md` to authorize a local document for native skill lookup. Up to four documents of 4,096 bytes each may be selected. The provider sees the selected skill catalog and receives the document when the model invokes the skill tool.
+
+Use `run --delegation manual --delegate 'Read task'` with local Chat Completions to run one or two operator-supplied tasks. AUTO starts workers when two distinct instructions were supplied. OFF is the default. Workers run serially under the same gateway budget and read-only workspace as the primary session.
+
+The fixed synthetic MCP receipt probe can be enabled with `run-read-task --synthetic-mcp allow`. Set `--max-mcp-calls` to cap its lifetime effects. Use the same explicit limit when reopening an eligible interrupted probe.
+
 ## Gateway deadlines
 
 The HTTP listener defaults to five seconds of client inactivity and ten seconds for the entire request to be parsed. Set `CLI_OPEN_GATEWAY_CLIENT_IDLE_SECONDS` and `CLI_OPEN_GATEWAY_PARSE_SECONDS` independently. The upstream inactivity timeout is configured with `CLI_OPEN_GATEWAY_TIMEOUT_SECONDS`. An authenticated task still has its own absolute deadline and cumulative budget. Its streaming request is cancelled when the downstream disconnects.

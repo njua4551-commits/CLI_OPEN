@@ -1,5 +1,13 @@
 # Pruebas y evidencia
 
+## Supervised optional native capabilities
+
+On CachyOS Linux x86_64, with the pinned SDK `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`, the synthetic Responses fixture verifies selected skill catalog and on-demand content, denies unselected skill and virtual file reads, and excludes sidecars. It also verifies native batch confinement, rejection of a third nested call and of a read outside the selected snapshot, and zero journaled calls when the batch cannot reserve all slots. The successful workload admitted three outer calls and reserved seven slots. Reproduce with `python3 -I -B tests/cachyos-responses-project.py` and `python3 -I -B tests/test_task_skills.py`.
+
+The delegation fixture verifies serial AUTO workers and the primary session under one gateway. Seven provider operations complete in the synthetic workload. A MANUAL run capped at one request halts before a second upstream dispatch and denies recovery. The fixture checks denial of the unavailable skill and verifies the original snapshot is unchanged. Reproduce with `python3 -I -B tests/cachyos-delegation.py`.
+
+The context comparison used the same memory store on the audited base and this revision. Add four entries containing `loopback validation record` and one containing `loopback second unique record`. Run `memoria context --query loopback --max-bytes 512` against both revisions with the same `--store` and `--project`. The newline-inclusive envelope shrank from 372 to 186 bytes and preserved both unique entries. This workload establishes a 50% envelope-byte reduction. Model tokens and runtime speedup were not measured by this comparison.
+
 ## Native Responses journal consistency
 
 Base `37cc144` and runtime `5c84fbe` passed all hosted profiles. Focused regressions cover mismatched and repeated wire payloads, missing provider completion, journal transaction rollback, immutable result replay, cancellation before tool release, and the real SDK synthetic read with a one-call budget. The correction test checks that an invalid second answer retains the first validation and consumes no third dispatch. Portable discovered 117 Python tests with two skips. Linux passed. [Base CI](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46334331044) · [Runtime CI](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46335277398)

@@ -136,19 +136,26 @@ def main():
                         "--port", str(server.server_port), "--model", "fixture", "--seconds", "75",
                         "--synthetic-mcp", permission]
 
-            for label in ("allow", "deny", "forged"):
+            for label in ("allow", "deny", "forged", "limited"):
                 server.denied = label == "deny"
                 server.args = {"operationId": "0" * 64, "nonce": "0" * 64} if label == "forged" else {}
-                report = json.loads(subprocess.check_output(
-                    command(label, "deny" if server.denied else "allow"), timeout=55, env=env))
-                assert report["reads"] == 1 and MARKER in report["result"]
+                run = command(label, "deny" if server.denied else "allow")
+                if label == "limited":
+                    run += ["--max-mcp-calls", "1"]
+                completed = subprocess.run(run, timeout=55, env=env, capture_output=True)
+                if label == "limited":
+                    assert completed.returncode == 1 and not completed.stdout
+                else:
+                    assert completed.returncode == 0, completed.stderr
+                    report = json.loads(completed.stdout)
+                    assert report["reads"] == 1 and MARKER in report["result"]
                 operations = rows(root / label / "task.sqlite",
                                   "SELECT id, nonce, status FROM mcp_operation ORDER BY id")
                 effects = rows(root / label / "effects/effects.sqlite", "SELECT id, nonce FROM effect ORDER BY id")
                 if server.denied:
                     assert operations == effects == []
                 else:
-                    assert len(operations) == 2, rows(root / label / "native.sqlite", """
+                    assert len(operations) == (1 if label == "limited" else 2), rows(root / label / "native.sqlite", """
                         SELECT json_extract(part.value, '$.name'), json_extract(part.value, '$.state')
                         FROM session_message, json_each(data, '$.content') AS part
                         WHERE json_extract(part.value, '$.type') = 'tool'

@@ -1,5 +1,12 @@
 # Cambios
 
+## Supervised optional native capabilities
+
+- Add opt-in local Responses read batches and native skill selection, with lifetime batch reservations and exact skill permissions.
+- Add serial read-only SDK workers with OFF, MANUAL and AUTO selection and a shared task ledger.
+- Apply cooperative task cancellation before forced child cleanup and bind explicit synthetic MCP effect limits to recovery.
+- Omit repeated text from the plain memory context envelope while keeping the highest-ranked valid entry.
+
 ## Native Responses journal consistency
 
 - Bind each supervised local Responses reservation to its pending round and exact outbound payload. Require completed gateway accounting before releasing model tool calls.

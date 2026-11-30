@@ -21,7 +21,11 @@ type Operation = { id: string; nonce: string; status: "pending" | "complete" }
 export function taskMcp(settings: {
   identity: string; session: string; workspace: string; ledger: string; receipts: string
   recover: boolean; resume: boolean; permission: "allow" | "deny"
+  maxCalls: number
 }) {
+  if (!Number.isSafeInteger(settings.maxCalls) || settings.maxCalls < 1 || settings.maxCalls > 8) {
+    throw new Error("Invalid MCP call limit")
+  }
   const db = new Database(settings.ledger, { create: false })
   db.exec("PRAGMA busy_timeout = 3000; PRAGMA synchronous = FULL")
   let admitted = !settings.recover
@@ -53,7 +57,7 @@ export function taskMcp(settings: {
       "SELECT * FROM mcp_operation LIMIT 9",
     ).all()
     const receipts = readReceipts()
-    if (operations.length > 8 || receipts.size !== operations.length
+    if (operations.length > settings.maxCalls || receipts.size !== operations.length
       || (operations.length && settings.permission !== "allow")) throw new Error("MCP reconciliation denied")
     for (const row of operations) {
       if (row.id !== operationID(row.message, row.call) || receipts.get(row.id) !== row.nonce) {
@@ -72,7 +76,7 @@ export function taskMcp(settings: {
     `).get(Date.now() / 1000)
     if (!task?.available) throw new Error("MCP task budget exhausted")
     if (previous) return { row: previous, dispatch: false }
-    if (db.query<{ count: number }, []>("SELECT count(*) AS count FROM mcp_operation").get()!.count >= 8) {
+    if (db.query<{ count: number }, []>("SELECT count(*) AS count FROM mcp_operation").get()!.count >= settings.maxCalls) {
       throw new Error("MCP operation limit exhausted")
     }
     if (settings.resume) throw new Error("New MCP effects are outside recovery scope")

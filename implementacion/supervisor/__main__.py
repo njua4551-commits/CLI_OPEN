@@ -303,6 +303,8 @@ def main(argv=None):
                       help="Reopen an eligible task using CLI_OPEN_TASK_RECOVERY_TOKEN")
     task.add_argument("--synthetic-mcp", choices=("allow", "deny"),
                       help="Enable the fixed local MCP receipt probe with the selected native permission")
+    task.add_argument("--max-mcp-calls", type=int, metavar="COUNT",
+                      help="Lifetime synthetic MCP effects (1–8, default 8)")
     task.add_argument("--resource-limits", choices=("off", "advisory", "enforce"), default="enforce",
                       help="Bounded resource admission for the supervised task")
     run = commands.add_parser("run", help="Read authorized files or prepare a reviewed single-file replacement")
@@ -319,6 +321,14 @@ def main(argv=None):
                      help="Use a JSON schema for the final proposal with a compatible local provider")
     run.add_argument("--responses", action="store_true",
                      help="Experimental fresh local Responses function-tool task (no OAuth or remote endpoint)")
+    run.add_argument("--delegation", choices=("off", "manual", "auto"), default="off",
+                     help="Use bounded native child sessions for operator-supplied read tasks")
+    run.add_argument("--delegate", action="append", default=[], metavar="INSTRUCTION",
+                     help="Authorize a read-only child instruction (up to two)")
+    run.add_argument("--skill", type=Path, action="append", default=[], metavar="SKILL.md",
+                     help="Authorize a local skill for a fresh local Responses task (repeatable)")
+    run.add_argument("--code-mode", action="store_true",
+                     help="Authorize bounded native read batches in a fresh local Responses task")
     target = run.add_mutually_exclusive_group(required=True)
     target.add_argument("--port", type=int)
     target.add_argument("--remote-url")

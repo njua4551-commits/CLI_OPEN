@@ -13,6 +13,9 @@ from threading import Thread
 ROOT = Path(__file__).resolve().parents[1]
 MARKER = "native-responses-selected-marker"
 DECOY = "unselected-private-fixture"
+SKILL_MARKER = "approved-local-skill-content"
+SKILL_ID = "approved-fixture"
+SKILL_DESCRIPTION = "A selected fixture workflow"
 
 
 def frame(event):
@@ -41,12 +44,23 @@ class Provider(BaseHTTPRequestHandler):
         leaves = [leaf for tool in declarations for leaf in
                   (tool["tools"] if tool["type"] == "namespace" else [tool])]
         names = {tool["name"] for tool in leaves}
-        assert "read" in names and names <= {"read", "glob", "grep"}
+        permitted = {"read", "glob", "grep"}
+        if self.server.skills:
+            permitted.add("skill")
+            assert "skill" in names
+        if self.server.code_mode:
+            permitted.add("run_read_batch")
+            assert "run_read_batch" in names
+        assert "read" in names and names <= permitted
         assert all(tool["type"] == "function" for tool in leaves)
         results = [item for item in body["input"] if item["type"] == "function_call_output"]
         identity = {"id": "resp_" + str(len(self.server.requests)), "model": "fixture", "output": []}
         events = [{"type": "response.created", "response": identity}]
-        if not results:
+        if self.server.skills:
+            item = self.skill_turn(body, results)
+        elif self.server.code_mode:
+            item = self.batch_turn(results)
+        elif not results:
             assert MARKER not in json.dumps(body)
             item = {"type": "function_call", "id": "fc_denied", "call_id": "call_denied",
                     "name": "read", "arguments": json.dumps({"path": "outside.txt"})}
@@ -88,6 +102,57 @@ class Provider(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def skill_turn(self, body, results):
+        if not results:
+            assert SKILL_DESCRIPTION in json.dumps(body)
+            assert SKILL_MARKER not in json.dumps(body)
+            return {"type": "function_call", "id": "fc_virtual_skill_read", "call_id": "call_virtual_skill_read",
+                    "name": "read", "arguments": json.dumps({"path": f"skill://{SKILL_ID}/SKILL.md"})}
+        if len(results) < 3:
+            assert SKILL_DESCRIPTION in json.dumps(body)
+            assert SKILL_MARKER not in json.dumps(body)
+            assert results[0]["call_id"] == "call_virtual_skill_read"
+            if len(results) == 2:
+                assert results[1]["call_id"] == "call_unselected_skill"
+            skill = "unselected-fixture" if len(results) == 1 else SKILL_ID
+            return {"type": "function_call", "id": f"fc_skill_{len(results)}",
+                    "call_id": "call_unselected_skill" if len(results) == 1 else "call_selected_skill",
+                    "name": "skill", "arguments": json.dumps({"id": skill})}
+        assert results[2]["call_id"] == "call_selected_skill" and SKILL_MARKER in json.dumps(results[2])
+        if len(results) == 3:
+            return {"type": "function_call", "id": "fc_source", "call_id": "call_source",
+                    "name": "read", "arguments": json.dumps({"path": "selected.txt"})}
+        assert len(results) == 4 and results[3]["call_id"] == "call_source" and MARKER in json.dumps(results[3])
+        return {"type": "message", "id": "msg_final", "role": "assistant",
+                "content": [{"type": "output_text", "text": MARKER, "annotations": []}]}
+
+    def batch_turn(self, results):
+        if not results:
+            code = """for (let i = 0; i < 3; i++) await tools.read({path: "selected.txt"});
+                return "unexpected-third-read";"""
+        elif len(results) == 1:
+            assert results[0]["call_id"] == "call_batch_0"
+            assert "exceeded its limits" in json.dumps(results[0])
+            assert "unexpected-third-read" not in json.dumps(results[0])
+            code = """let denied = false;
+                try { await tools.read({path: "outside.txt"}); } catch { denied = true; }
+                return { selected: await tools.read({path: "selected.txt"}), denied, fetch: typeof fetch };"""
+        elif len(results) == 2:
+            assert results[1]["call_id"] == "call_batch_1"
+            output = json.dumps(results[1])
+            assert MARKER in output and "undefined" in output
+            assert "true" in output and "denied" in output
+            return {"type": "function_call", "id": "fc_source", "call_id": "call_source",
+                    "name": "read", "arguments": json.dumps({"path": "selected.txt"})}
+        else:
+            assert len(results) == 3 and results[2]["call_id"] == "call_source"
+            assert MARKER in json.dumps(results[2])
+            return {"type": "message", "id": "msg_final", "role": "assistant",
+                    "content": [{"type": "output_text", "text": MARKER, "annotations": []}]}
+        return {"type": "function_call", "id": f"fc_batch_{len(results)}",
+                "call_id": f"call_batch_{len(results)}", "name": "run_read_batch",
+                "arguments": json.dumps({"code": code})}
+
     def log_message(self, *_):
         pass
 
@@ -100,6 +165,8 @@ def main():
         (project / "selected.txt").write_text(MARKER + "\n")
         (project / "outside.txt").write_text(DECOY + "\n")
         server.requests, server.failures = [], []
+        server.skills = False
+        server.code_mode = False
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         command = [str(ROOT / "bin/cli-open"), "run", str(project), "--include", "selected.txt",
@@ -154,6 +221,56 @@ def main():
                 assert db.execute("SELECT count(*), count(result_hash) FROM native_tool_call").fetchone() == (1, 1)
             assert (project / "selected.txt").read_text() == MARKER + "\n"
             assert (project / "outside.txt").read_text() == DECOY + "\n"
+            server.skills = True
+            server.requests.clear()
+            skill = root / SKILL_ID / "SKILL.md"
+            skill.parent.mkdir()
+            skill.write_text(f"---\nname: Fixture\ndescription: {SKILL_DESCRIPTION}\n---\n{SKILL_MARKER}\n")
+            (skill.parent / "sidecar.txt").write_text(DECOY)
+            unselected = root / "unselected-fixture" / "SKILL.md"
+            unselected.parent.mkdir()
+            unselected.write_text(f"---\ndescription: {DECOY}\n---\n{DECOY}")
+            skill_command = list(command)
+            skill_command[command.index("--state") + 1] = str(root / "skills-task")
+            skill_command[command.index("--max-requests") + 1] = "5"
+            skill_run = subprocess.run([*skill_command, "--skill", str(skill)],
+                                       capture_output=True, text=True, timeout=100)
+            assert skill_run.returncode == 0 and not server.failures, (
+                skill_run.stderr, server.failures, len(server.requests))
+            assert len(server.requests) == 5
+            skill_report = json.loads(skill_run.stdout)
+            assert skill_report["answer"] == MARKER
+            assert skill_report["local_responses"]["admitted_tool_calls"] == 4
+            assert skill_report["local_responses"]["observed_tool_results"] == 4
+            print("PASS local Responses native skill: selected metadata, on-demand content, denied ID and sidecar isolation")
+            server.skills = False
+            server.code_mode = True
+            server.requests.clear()
+            batch_command = list(command)
+            batch_command[command.index("--state") + 1] = str(root / "batch-task")
+            batch_command[command.index("--max-requests") + 1] = "4"
+            batch_result = subprocess.run([*batch_command, "--code-mode", "--max-tool-calls", "7"],
+                                          capture_output=True, text=True, timeout=100)
+            assert batch_result.returncode == 0 and not server.failures, (
+                batch_result.stderr, server.failures, len(server.requests))
+            batch_report = json.loads(batch_result.stdout)
+            assert len(server.requests) == 4 and batch_report["reads"] == 4
+            assert batch_report["answer"] == MARKER
+            assert batch_report["local_responses"]["admitted_tool_calls"] == 3
+            assert batch_report["local_responses"]["observed_tool_results"] == 3
+            assert batch_report["local_responses"]["reserved_tool_slots"] == 7
+            server.requests.clear()
+            batch_limit = root / "batch-limit"
+            batch_command[command.index("--state") + 1] = str(batch_limit)
+            denied_batch = subprocess.run([*batch_command, "--code-mode", "--max-tool-calls", "2"],
+                                          capture_output=True, text=True, timeout=100)
+            assert denied_batch.returncode != 0 and len(server.requests) == 1, (
+                denied_batch.stderr, server.failures, len(server.requests))
+            assert "journal-completion" in denied_batch.stderr
+            with sqlite3.connect(batch_limit / "task.sqlite") as db:
+                assert db.execute("SELECT status FROM native_tool_round").fetchall() == [("pending",)]
+                assert db.execute("SELECT count(*) FROM native_tool_call").fetchone() == (0,)
+            print("PASS supervised native Code Mode: child scope, limits, absent fetch and shared reservation")
         finally:
             server.shutdown()
             thread.join()

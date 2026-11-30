@@ -33,7 +33,7 @@ class EnvironmentUnavailable(ValueError):
 
 
 @contextmanager
-def managed(command, **options):
+def managed(command, *, graceful=False, **options):
     parent = os.getpid()
     libc = ctypes.CDLL(None, use_errno=True)
 
@@ -45,6 +45,12 @@ def managed(command, **options):
         try:
             yield child
         finally:
+            if graceful and child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    pass
             if child.poll() is None:
                 child.kill()
             child.wait(timeout=5)
@@ -104,7 +110,8 @@ def policy_files(mcp=False):
              HERE.parent / "gateway" / "task_ledger.py", HERE.parent / "gateway" / "remote_transport.py",
              HERE.parent / "gateway" / "responses.py", HERE.parent / "gateway" / "strict_json.py",
              HERE / "task_proposal.py", HERE / "workspace_git.py"]
-    files.extend(HERE / name for name in ("task_project.py", "task_project.ts", "task_project_worker.py"))
+    files.extend(HERE / name for name in ("task_project.py", "task_project.ts", "task_project_worker.py",
+                                          "task_delegation.ts", "task_skills.py", "task_skills.ts", "task_code_mode.ts"))
     if mcp:
         files.extend((HERE / "task_mcp.ts", HERE / "task_mcp_service.py"))
     return files
@@ -161,6 +168,27 @@ def run_owned(options, sandbox, stack):
         raise ValueError("invalid provider inactivity timeout")
     instruction = getattr(options, "user_instruction", None)
     responses = getattr(options, "responses", False)
+    code_mode = getattr(options, "code_mode", False)
+    if code_mode and not responses:
+        raise EnvironmentUnavailable("Code Mode requires a fresh local Responses task.")
+    mcp_limit = getattr(options, "max_mcp_calls", None)
+    if mcp_limit is not None and (not options.synthetic_mcp or not 1 <= mcp_limit <= 8):
+        raise EnvironmentUnavailable("The MCP call limit requires a synthetic MCP profile and a value of 1–8.")
+    skill_paths = getattr(options, "skill", [])
+    if skill_paths and not responses:
+        raise EnvironmentUnavailable("Local skills require a fresh local Responses task.")
+    delegation = getattr(options, "delegation", "off")
+    delegated = getattr(options, "delegate", [])
+    if (len(delegated) > 2 or any(not task.strip() or len(task.encode("utf-8")) > 2048 for task in delegated)
+            or len({task.strip() for task in delegated}) != len(delegated)
+            or delegation == "off" and delegated or delegation == "manual" and not delegated):
+        raise EnvironmentUnavailable("Invalid delegation mode or child instructions.")
+    if delegation != "off" and (
+        instruction is None or options.remote_url is not None or options.approve_remote
+        or options.recover or options.synthetic_mcp or options.resource_limits != "enforce"
+        or responses or options.propose_edit is not None or options.structured_proposal
+    ):
+        raise EnvironmentUnavailable("Delegation requires a fresh enforced local Chat Completions read task.")
     max_tool_calls = getattr(options, "max_tool_calls", None)
     if max_tool_calls is not None and (not responses or not 1 <= max_tool_calls <= 32):
         raise ValueError("max-tool-calls requires a fresh local Responses task and a limit of 1-32")
@@ -254,6 +282,7 @@ def run_owned(options, sandbox, stack):
         data = content.encode()
         digest = hashlib.sha256(data).hexdigest()
     source_bytes = sum(map(len, files.values())) if project else len(data)
+    skills = runpy.run_path(str(HERE / "task_skills.py"))["capture"](skill_paths) if skill_paths else []
     if getattr(options, "propose_edit", None) is not None and source_bytes > 4096:
         raise ValueError("replacement proposals are limited to 4096 selected input bytes")
     if not options.recover:
@@ -281,7 +310,18 @@ def run_owned(options, sandbox, stack):
         binding["remote_url"] = options.remote_url
     if instruction is not None:
         binding["prompt_sha256"] = hashlib.sha256(instruction.encode("utf-8")).hexdigest()
+    if skills:
+        binding["skills_sha256"] = hashlib.sha256(json.dumps(skills, sort_keys=True).encode()).hexdigest()
+    if code_mode:
+        binding["read_batch"] = True
+    if delegation != "off":
+        binding["delegation"] = {
+            "mode": delegation,
+            "instructions_sha256": hashlib.sha256(json.dumps(delegated).encode()).hexdigest(),
+        }
     if mcp:
+        if mcp_limit is not None:
+            binding["max_mcp_calls"] = mcp_limit
         if options.recover and saved.get("scope") != f"synthetic-mcp:{mcp}":
             raise ValueError("synthetic MCP permission changed")
         effects = state / "effects"
@@ -330,6 +370,12 @@ def run_owned(options, sandbox, stack):
     modules = ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_project.ts")
     if responses:
         modules += ("responses_tool_guard.mjs", "task_tool_journal.ts")
+    if delegation != "off":
+        modules += ("task_delegation.ts",)
+    if skills:
+        modules += ("task_skills.ts",)
+    if code_mode:
+        modules += ("task_code_mode.ts",)
     for module in modules:
         shutil.copyfile(HERE / module, stage / module)
     if mcp:
@@ -371,6 +417,12 @@ def run_owned(options, sandbox, stack):
                     responses=responses)
     if responses:
         settings["toolJournal"] = {"path": str(ledger), "maxCalls": max_tool_calls}
+    if delegation != "off":
+        settings["delegation"] = {"mode": delegation, "tasks": delegated}
+    if skills:
+        settings["skills"] = skills
+    if code_mode:
+        settings["codeMode"] = True
     if instruction is not None:
         settings["userInstruction"] = instruction
         settings["structuredProposal"] = options.structured_proposal
@@ -382,11 +434,11 @@ def run_owned(options, sandbox, stack):
                            os.readlink("/proc/self/ns/net"), os.readlink("/proc/self/ns/pid")],
                           writable_workspace=effects)
         settings["mcp"] = dict(permission=mcp, identity=options.identity, ledger=str(ledger),
-                               receipts=str(receipts), command=command)
+                               receipts=str(receipts), command=command, maxCalls=mcp_limit or 8)
     output = stack.enter_context(tempfile.TemporaryFile())
     host = stack.enter_context(managed(
         [str(bun), "--no-install", str(stage / "task_run.ts")], env=profile,
-        stdin=subprocess.PIPE, stdout=output, cwd=workspace_dir,
+        stdin=subprocess.PIPE, stdout=output, cwd=workspace_dir, graceful=True,
     ))
     remaining = min(begun + options.seconds - time.monotonic(), expires - time.time())
     if remaining <= 0:
@@ -421,16 +473,17 @@ def run_owned(options, sandbox, stack):
             # Neither journal by itself proves a successful tool effect.
             with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
                 rounds = db.execute("SELECT id, status, terminal FROM native_tool_round ORDER BY id").fetchall()
-                calls = db.execute("SELECT count(*), count(result_hash) FROM native_tool_call").fetchone()
+                calls = db.execute("SELECT count(*), count(result_hash), coalesce(sum(slots), 0) FROM native_tool_call").fetchone()
                 policy = db.execute("SELECT max_calls FROM native_tool_policy").fetchall()
             if (policy != [(max_tool_calls,)] or len(rounds) != len(operations)
                     or rounds != [(index, "complete", int(index == len(operations)))
                                   for index in range(1, len(operations) + 1)]
-                    or not 0 <= calls[0] == calls[1] <= max_tool_calls):
+                    or not 0 <= calls[0] == calls[1] <= calls[2] <= max_tool_calls):
                 raise ValueError("native tool journal and provider ledger disagree")
             report["local_responses"] = {
                 "tool_call_limit": max_tool_calls,
                 "admitted_tool_calls": calls[0],
+                "reserved_tool_slots": calls[2],
                 "observed_tool_results": calls[1],
                 "model": options.model, "requests": len(operations),
                 "reserved_input_bytes": sum(row[1] for row in operations),
