@@ -55,6 +55,12 @@ class Ledger:
                       "workspace_directory", "native_database", "policy", "scope", "recovery_key", "resource_mode"}
             if isinstance(binding, dict) and "inference_budget" in binding:
                 fields.add("inference_budget")
+            if isinstance(binding, dict) and "loop_guard" in binding:
+                fields.add("loop_guard")
+                guard = binding["loop_guard"]
+                if (not isinstance(guard, list) or len(guard) != 2 or type(guard[0]) is not int
+                        or not 2 <= guard[0] <= 8 or type(guard[1]) is not bool):
+                    raise ValueError("invalid loop guard binding")
             if scope in ("synthetic-mcp:allow", "synthetic-mcp:deny"):
                 fields.add("receipts")
                 if "max_mcp_calls" in binding:

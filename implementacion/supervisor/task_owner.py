@@ -284,6 +284,10 @@ def run_owned(options, sandbox, stack):
         raise ValueError("invalid supervised recovery credential")
     recovery_key = hashlib.sha256(token.encode("ascii")).hexdigest() if token else None
     native_db, workspace_dir, ledger = (state / name for name in ("native.sqlite", "workspace", "task.sqlite"))
+    loop_limit = getattr(options, "loop_limit", 3)
+    loop_rescue = not getattr(options, "no_loop_rescue", False)
+    if type(loop_limit) is not int or not 2 <= loop_limit <= 8:
+        raise ValueError("invalid loop limit")
     if options.recover:
         private_info(state, directory=True)
         session, workspace, saved = reopen_binding(ledger, options.identity, recovery_key)
@@ -355,7 +359,8 @@ def run_owned(options, sandbox, stack):
                    workspace_directory=[str(workspace_dir), info.st_dev, info.st_ino],
                    native_database=[str(native_db), native_info.st_dev, native_info.st_ino],
                    policy=policy, scope="project:read" if project else "read:input.txt", recovery_key=recovery_key,
-                   resource_mode=options.resource_limits, inference_budget=budget)
+                   resource_mode=options.resource_limits, inference_budget=budget,
+                   loop_guard=[loop_limit, loop_rescue])
     if options.remote_url is not None:
         binding["remote_url"] = options.remote_url
     if instruction is not None:
@@ -471,7 +476,8 @@ def run_owned(options, sandbox, stack):
                     startupTrace=options.startup_trace, remoteRead=options.remote_url is not None,
                     responses=responses, budget=budget,
                     capabilities={"profile": capability_profile, "allowedTools": allowed_tools,
-                                  "identity": identity_block, "singleFile": not project})
+                                  "identity": identity_block, "singleFile": not project,
+                                  "loopGuard": {"limit": loop_limit, "rescue": loop_rescue}})
     if responses:
         settings["toolJournal"] = {"path": str(ledger), "maxCalls": max_tool_calls}
     if delegation != "off":

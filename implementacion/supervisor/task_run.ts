@@ -6,7 +6,7 @@ import { DateTime, Effect, Layer } from "effect"
 import { createTaskHost } from "./task_sdk"
 import { projectScope } from "./task_project"
 import type { localToolGuard } from "./responses_tool_guard.mjs"
-import { prepareRequest } from "./task_request_policy.mjs"
+import { observeLoop, prepareRequest, rescueRequest } from "./task_request_policy.mjs"
 import type { Delegation } from "./task_delegation"
 import type { Permission } from "@opencode/core/permission"
 // Optional MCP implementation and its process adapter are loaded only for MCP tasks.
@@ -22,7 +22,8 @@ const settings = await Bun.stdin.json() as {
   userInstruction?: string
   structuredProposal?: boolean
   responses?: boolean
-  capabilities?: { profile: string; allowedTools: string[]; identity: string; singleFile: boolean }
+  capabilities?: { profile: string; allowedTools: string[]; identity: string; singleFile: boolean
+    loopGuard?: { limit: number; rescue: boolean } }
   budget: { context_tokens: number; generation_tokens: number; request_bytes: number; stream_bytes: number;
     event_bytes: number; max_events: number; history_items: number; answer_bytes: number }
   toolJournal?: { path: string; maxCalls: number }
@@ -138,6 +139,7 @@ async function sandboxSpawner(expected?: string[]) {
 }
 
 const cancellation = new AbortController()
+const loopState: { signature?: string; repeats: number; rescued: boolean } = { repeats: 0, rescued: false }
 const stop = () => cancellation.abort()
 process.once("SIGTERM", stop)
 try {
@@ -231,6 +233,20 @@ try {
           } catch {
             console.error("Native request policy rejected: invalid-json")
             return Response.json({ error: { message: "Native provider request rejected" } }, { status: 400 })
+          }
+          if (!loopState.rescued) {
+            const observed = observeLoop(loopState, parsed, settings.capabilities.loopGuard?.limit ?? 3)
+            if (observed.loop) {
+              if (!settings.capabilities.loopGuard?.rescue) {
+                console.error("Native execution guard: tool-loop")
+                return Response.json({ error: { message: "Native tool loop rejected" } }, { status: 400 })
+              }
+              parsed = rescueRequest(parsed)
+              loopState.rescued = true
+              loopState.signature = undefined
+              loopState.repeats = 0
+              console.error("Native execution guard: reserving a final textual answer")
+            }
           }
           const prepared = prepareRequest(parsed, settings.capabilities)
           if (prepared.removed.length) {

@@ -69,4 +69,48 @@ export function prepareRequest(body, policy) {
   return { body: prepared, removed }
 }
 
+const callSignature = (message) => {
+  if (!Array.isArray(message?.tool_calls) || message.tool_calls.length === 0) return undefined
+  return JSON.stringify(message.tool_calls.map((call) => ({
+    name: call?.function?.name ?? call?.name ?? "",
+    arguments: call?.function?.arguments ?? call?.arguments ?? "",
+  })))
+}
+
+/**
+ * Track consecutive identical tool calls across provider requests. A changed
+ * argument (for example a paginated read offset) resets the counter.
+ */
+export function observeLoop(state, body, limit = 3) {
+  const messages = Array.isArray(body?.messages) ? body.messages : []
+  const assistant = messages.findLast((message) => message?.role === "assistant")
+  const signature = callSignature(assistant)
+  if (signature === undefined) {
+    state.signature = undefined
+    state.repeats = 0
+    return { loop: false, repeats: 0 }
+  }
+  state.repeats = signature === state.signature ? state.repeats + 1 : 1
+  state.signature = signature
+  return { loop: state.repeats >= limit, repeats: state.repeats }
+}
+
+/** Remove tools and reserve one final textual answer after a detected loop. */
+export function rescueRequest(body, text = "Execution guard: repeated tool calls were detected. Do not call tools. Answer the user with the information already available, or state that the task cannot be completed.") {
+  const copy = { ...body }
+  delete copy.tools
+  delete copy.tool_choice
+  delete copy.parallel_tool_calls
+  if (typeof copy.instructions === "string") {
+    if (!copy.instructions.includes(text)) copy.instructions = `${copy.instructions}\n\n${text}`.trim()
+    return copy
+  }
+  if (!Array.isArray(copy.messages)) return copy
+  if (copy.messages.some((message) => message?.role === "system" && message.content === text)) return copy
+  const messages = copy.messages.map((message) => ({ ...message }))
+  const index = messages.findIndex((message) => message.role !== "system")
+  messages.splice(index < 0 ? messages.length : index, 0, { role: "system", content: text })
+  return { ...copy, messages }
+}
+
 export { IDENTITY_MARKER, toolName }

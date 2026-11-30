@@ -95,6 +95,7 @@ def preflight(skip_oauth=False):
         python("tests/d079-sdk-admission.py")
         python("tests/d0710-task.py")
         python("tests/cachyos-run.py")
+        python("tests/cachyos-loop.py")
         python("tests/cachyos-project.py")
         python("tests/cachyos-responses-project.py")
         python("tests/cachyos-delegation.py")

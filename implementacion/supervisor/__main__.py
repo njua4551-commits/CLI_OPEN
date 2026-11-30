@@ -361,8 +361,12 @@ def main(argv=None):
                          help="Maximum serialized correction feedback with explicit disclosure approval")
     develop.add_argument("--candidate-state", type=Path,
                          help="Create a private directory outside the project for the last verified candidate")
-    text_budgets["add_native_arguments"](run)
-    text_budgets["add_native_arguments"](task)
+    for command in (run, task):
+        text_budgets["add_native_arguments"](command)
+        command.add_argument("--loop-limit", type=int, default=3, metavar="COUNT",
+                             help="Consecutive identical tool calls before the final-answer guard (2-8)")
+        command.add_argument("--no-loop-rescue", action="store_true",
+                             help="Fail on a detected tool loop instead of reserving one textual answer")
     for command in (chat_propose, ask, chat, develop):
         text_budgets["add_arguments"](command, source=command is not chat)
     options = parser.parse_args(argv)

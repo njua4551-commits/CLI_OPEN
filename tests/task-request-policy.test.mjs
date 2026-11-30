@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { prepareRequest, IDENTITY_MARKER } from "../implementacion/supervisor/task_request_policy.mjs"
+import { prepareRequest, observeLoop, rescueRequest, IDENTITY_MARKER } from "../implementacion/supervisor/task_request_policy.mjs"
 
 const identity = [
   IDENTITY_MARKER,
@@ -89,4 +89,41 @@ test("does not mutate the caller body", () => {
   prepareRequest(original, { allowedTools: ["read"], singleFile: true, identity })
   assert.equal(original.tools.length, 2)
   assert.equal(original.tools[0].function.description, "Read the contents of a file or directory.")
+})
+
+const withCall = (path) => ({
+  messages: [
+    { role: "system", content: "base" },
+    { role: "user", content: "read" },
+    { role: "assistant", tool_calls: [{ function: { name: "read", arguments: `{"path":"${path}"}` } }] },
+    { role: "tool", content: "content" },
+  ],
+})
+
+test("detects repeated identical tool calls only after the limit", () => {
+  const state = { signature: undefined, repeats: 0 }
+  assert.equal(observeLoop(state, withCall("input.txt"), 3).loop, false)
+  assert.equal(observeLoop(state, withCall("input.txt"), 3).loop, false)
+  assert.equal(observeLoop(state, withCall("input.txt"), 3).loop, true)
+})
+
+test("different arguments are legitimate progress", () => {
+  const state = { signature: undefined, repeats: 0 }
+  observeLoop(state, withCall("input.txt"), 2)
+  const paginated = observeLoop(state, withCall("input.txt:offset=2"), 2)
+  assert.equal(paginated.loop, false)
+  assert.equal(paginated.repeats, 1)
+})
+
+test("rescue removes tools and adds one textual instruction", () => {
+  const rescued = rescueRequest(body([read]), "answer now")
+  assert.equal(rescued.tools, undefined)
+  assert.equal(rescued.messages.filter((message) => message.content === "answer now").length, 1)
+  const again = rescueRequest(rescued, "answer now")
+  assert.equal(again.messages.filter((message) => message.content === "answer now").length, 1)
+})
+
+test("rescue keeps Responses instructions", () => {
+  const rescued = rescueRequest({ instructions: "base", input: [] }, "answer now")
+  assert.match(rescued.instructions, /^base\n\nanswer now$/)
 })
