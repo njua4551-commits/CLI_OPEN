@@ -1,0 +1,119 @@
+"""Deterministic capability inventory and supervisor identity.
+
+This module is presentation only. It never grants a permission: the pinned
+OpenCode permission rules and the supervisor remain the execution authority.
+"""
+
+MAX_IDENTITY_BYTES = 1600
+MAX_FIELD = 96
+
+# Implemented in the pinned engine but outside every supervised profile.
+DISABLED_TOOLS = (
+    "shell", "edit", "write", "patch", "todowrite", "question",
+    "webfetch", "websearch", "subagent", "experimental_image_generate",
+)
+
+OPERATOR_ONLY = (
+    ("model and route", "select the local port, alias, budget profile and deadlines"),
+    ("file scope", "authorize the source, --include files and proposal root"),
+    ("publication", "approve and publish reviewed Git changes"),
+    ("remote inference", "approve destination, credential, budget and disclosure"),
+    ("memory", "store, select and inject context envelopes"),
+    ("skills and catalog", "select skill documents and query the public catalog"),
+    ("elevation", "operate Polkit, UAC or macOS authorization outside the model"),
+)
+
+
+def _field(value):
+    text = str(value).replace("\r", " ").replace("\n", " ").strip()
+    text = "".join(character for character in text if character >= " " and character != "\x7f")
+    return text[:MAX_FIELD]
+
+
+def _enabled(value):
+    return value if isinstance(value, str) else ("on" if value else "off")
+
+
+def profile_name(*, informational=False, responses=False, project=False, skills=(), code_mode=False, mcp=None):
+    if informational:
+        return "informational"
+    if responses:
+        return "responses"
+    if project:
+        return "project-read"
+    return "file-read"
+
+
+def authorized_tools(*, informational=False, project=False, responses=False, skills=(), code_mode=False, mcp=None):
+    """Return the names the provider may see for this profile, in stable order."""
+    if informational:
+        return []
+    names = ["glob", "grep", "read"] if project else ["read"]
+    if responses and skills:
+        names.append("skill")
+    if responses and code_mode:
+        names.append("run_read_batch")
+    # Synthetic MCP tools are dynamically named and remain journal-bound. They
+    # are not announced until the native registry exposes them.
+    return names
+
+
+def inventory(*, informational=False, project=False, responses=False, skills=(), code_mode=False, mcp=None):
+    """Describe every relevant capability without implying execution authority."""
+    tools = authorized_tools(informational=informational, project=project, responses=responses,
+                             skills=skills, code_mode=code_mode, mcp=mcp)
+    rows = [
+        {"name": "read", "status": "available" if "read" in tools else "indirect",
+         "detail": "read the authorized source snapshot"},
+        {"name": "glob", "status": "available" if "glob" in tools else "conditional",
+         "detail": "project snapshots only; requires --include"},
+        {"name": "grep", "status": "available" if "grep" in tools else "conditional",
+         "detail": "project snapshots only; requires --include"},
+        {"name": "skill", "status": "available" if "skill" in tools else "denied",
+         "detail": "local Responses tasks with an explicitly selected skill document"},
+        {"name": "run_read_batch", "status": "available" if "run_read_batch" in tools else "conditional",
+         "detail": "local Responses Code Mode only"},
+        {"name": "mcp", "status": "unverified" if mcp else "conditional",
+         "detail": "synthetic receipt probe only; external MCP is unqualified"},
+        {"name": "subagent", "status": "indirect",
+         "detail": "supervisor-run child read sessions; not a model tool"},
+    ]
+    for name in DISABLED_TOOLS:
+        rows.append({"name": name, "status": "disabled",
+                     "detail": "registered in OpenCode, outside the supervised profile"})
+    rows.extend((
+        {"name": "memory", "status": "operator",
+         "detail": "project memory and context envelopes are injected by the operator"},
+        {"name": "capability_activation", "status": "not-implemented",
+         "detail": "the model cannot activate, disable or widen capabilities"},
+        {"name": "privilege_broker", "status": "not-implemented",
+         "detail": "OS administrative elevation remains with the user"},
+    ))
+    return rows
+
+
+def identity(*, model, provider, engine, system, machine, profile, scope,
+             tools, budgets, isolation, memory="none in this task"):
+    """Render a compact, trusted block. Fields are single-line and bounded.
+
+    The block is appended by the supervisor as a system-level message, so file
+    content cannot replace it. It contains no credentials or private paths.
+    """
+    visible = ", ".join(_field(name) for name in tools) or "none"
+    block = "\n".join((
+        "[CLI_OPEN supervisor context]",
+        f"Harness: CLI_OPEN supervisor over {_field(engine)}.",
+        f"Model: {_field(model)} (provider {_field(provider)}).",
+        f"Host: {_field(system)} {_field(machine)}. Profile: {_field(profile)}.",
+        f"Authorized scope: {_field(scope)}.",
+        f"Tools exposed by the supervisor: {visible}.",
+        f"Budgets: {_field(budgets)}.",
+        f"Isolation: {_field(isolation)}.",
+        f"Memory: {_field(memory)}.",
+        "Authority: the supervisor owns permissions, budgets and capability activation.",
+        "You cannot grant, widen, activate or bypass a capability. If a capability is missing,",
+        "explain what you need and stop; do not claim an unavailable tool.",
+    ))
+    if len(block.encode("utf-8")) > MAX_IDENTITY_BYTES:
+        raise ValueError("supervisor/identity: exceeds the compact identity budget")
+    return block
