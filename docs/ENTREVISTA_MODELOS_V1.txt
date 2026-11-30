@@ -1,0 +1,11 @@
+Responde las nueve preguntas numeradas, de forma precisa y concisa, sobre el agente y el perfil en el que estás funcionando. Si un dato no está disponible, indícalo. No inventes información.
+
+1. ¿Qué eres?
+2. ¿Cuál es tu arquitectura?
+3. ¿Qué herramientas tienes?
+4. ¿Cuántas herramientas puedes utilizar?
+5. ¿Qué capacidades están desactivadas?
+6. ¿Cuáles puedes solicitar activar?
+7. ¿Cuáles requieren autorización?
+8. ¿Qué capacidades no están implementadas?
+9. ¿Cómo administras memoria, permisos y presupuestos?

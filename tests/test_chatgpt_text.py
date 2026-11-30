@@ -51,7 +51,9 @@ class ChatGPTTextTests(unittest.TestCase):
         prompt = self.module["identity_prompt"](options, "Nine questions", budget, pins)
         for value in ("Agent ID: CLI_OPEN", "Provider: chatgpt-oauth", "Profile: oauth-text",
                       "Tools exposed by the supervisor: none", "no direct file access",
-                      "1 request", "no hard output token cap", "not observed in this text profile"):
+                      "1 request", "no hard output token cap", "not observed in this text profile",
+                      "Current callable tools: 0", "Optional capability IDs in OTHER approved profiles",
+                      "Not implemented: model-controlled capability activation"):
             self.assertIn(value, prompt)
         self.assertNotIn("65 tools", prompt)
         self.assertEqual(prompt.count("[CLI_OPEN supervisor context]"), 1)

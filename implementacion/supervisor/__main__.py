@@ -291,6 +291,8 @@ def main(argv=None, *, local_stage=False):
     qualify = commands.add_parser("qualify-v1", help="Opt-in local identity, capability and grounded read acceptance gate")
     qualify.add_argument("--local-profile", required=True, type=Path)
     qualify.add_argument("--approve-local", action="store_true")
+    qualify.add_argument("--diagnostic-only", action="store_true",
+                         help="Evaluate independent local controls once; never qualify or dispatch OAuth development")
     qualify.add_argument("--self-improve", action="store_true", help="After local gates pass, use the existing ChatGPT OAuth development route")
     qualify.add_argument("--profile", type=Path, help="Existing private ChatGPT OAuth profile")
     qualify.add_argument("--chatgpt-model", help="Exact ChatGPT catalog model")

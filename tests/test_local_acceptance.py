@@ -215,3 +215,48 @@ class AcceptanceTests(unittest.TestCase):
             for flag,value in (("--local-temperature","0"),("--local-seed","42"),("--json-info-report","identity")):
                 self.assertEqual(argv[argv.index(flag)+1],value)
             self.assertEqual(rows[0]["sampling_requested"],{"temperature":0,"seed":42})
+
+    def test_diagnostic_collects_semantic_failures_without_qualifying(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            opts = options(root, diagnostic_only=True, self_improve=False)
+            calls = []
+            def dispatch(argv):
+                calls.append(argv)
+                print(json.dumps({"answer":"{}", "reads":0}))
+                return 0
+            result = MODULE["qualify"](opts, dispatch, None)
+            try:
+                self.assertEqual([row["name"] for row in result["checks"]],
+                                 ["identity","optional_capabilities","file_read","project_read"])
+                self.assertEqual(len(calls),4)
+                self.assertTrue(all(argv[0]=="run" for argv in calls))
+                self.assertFalse(result["passed"])
+                self.assertFalse(result["checks_passed"])
+                self.assertEqual(result["mode"],"diagnostic-only")
+                self.assertEqual(result["self_improvement"]["status"],"diagnostic_only")
+            finally:
+                shutil.rmtree(Path(result["evidence"]).parent)
+
+    def test_diagnostic_cannot_authorize_oauth(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            for flags in ({"self_improve":True}, {"approve_chatgpt":True},
+                          {"profile":root / "private-profile"}, {"accept_plan_output":True}):
+                opts = options(root, diagnostic_only=True, self_improve=False)
+                for key,value in flags.items():
+                    setattr(opts,key,value)
+                with self.assertRaisesRegex(ValueError,"Diagnostic-only"):
+                    MODULE["qualify"](opts, lambda argv: self.fail("unexpected dispatch"), None)
+
+    def test_diagnostic_stops_on_unavailable_supervisor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            calls = []
+            def dispatch(argv):
+                calls.append(argv)
+                return 1
+            rows = MODULE["qualification_steps"](options(root),root,dispatch,"fixture",diagnostic=True)
+            self.assertEqual(len(calls),1)
+            self.assertEqual(rows[0]["reason"],"supervisor_task_failed")

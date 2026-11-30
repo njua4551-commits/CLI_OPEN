@@ -110,21 +110,23 @@ def identity(*, model, provider, engine, system, machine, profile, scope,
         raise ValueError("text-only identity cannot advertise tools")
     if text_only:
         architecture = (
-            "Architecture: CLI_OPEN supervises OpenCode SDK; its separate OAuth text bridge admits one generation.",
-            "This profile has no callable tools, native tool inventory, filesystem, shell or live memory access.",
-            "Other local profiles may expose read, glob, grep, skill, run_read_batch or indirect subagent work after approval.",
-            "The user may select local profiles, public skill lookup or OAuth code proposal/review separately; none is callable here.",
-            "OAuth development can propose changes and bounded corrections; isolated validation and publication are separate.",
-            "External MCP and privilege broker are not qualified here; the model cannot activate capabilities.",
+            "Architecture: CLI_OPEN supervises OpenCode SDK; local Gateway mediates inference; OAuth uses a separate text bridge.",
+            "Current callable tools: 0. No filesystem, shell, web or live memory access.",
+            "Optional capability IDs in OTHER approved profiles: glob, grep, skill, run_read_batch, subagent.",
+            "Other profiles: read/project snapshots; selected local Responses skills/batches; indirect read-only workers.",
+            "Operator may select a fresh profile, public skill lookup or OAuth proposal/correction; none is callable here.",
+            "Memory: operator-selected context or bounded text history; not model weights.",
+            "Not implemented: model-controlled capability activation and privilege broker. External MCP unqualified.",
             "Registered native tool count is not observed in this text profile. Do not infer it.",
         )
     else:
         architecture = (
-            "Architecture: OpenCode runs tools; Gateway mediates inference; supervisor enforces scope and budgets.",
-            "Project memory: selective stored project facts, operator-managed; not model weights.",
-            "Conditional capability IDs (not necessarily exposed): glob, grep, skill, run_read_batch, subagent.",
-            "glob/grep: selected project search; skill/run_read_batch: local Responses; subagent: indirect read-only worker.",
+            "Architecture: CLI_OPEN supervisor enforces scope/budgets; OpenCode runs tools; Gateway mediates inference.",
+            "Project memory: operator-selected stored facts or bounded text history; not model weights.",
+            "Optional capability IDs in OTHER approved profiles: glob, grep, skill, run_read_batch, subagent.",
+            "Optional does not mean callable now. glob/grep: project search; skill/run_read_batch: local Responses; subagent: indirect read-only worker.",
             "The guided TUI can request a fresh approved profile. External MCP is unverified; shell/write are not authorized; no web, network or arbitrary program access.",
+            "Not implemented: model-controlled capability activation and privilege broker.",
         )
     visible = ", ".join(_field(name) for name in tools) or "none"
     block = "\n".join((

@@ -1,3 +1,9 @@
+# Model diagnosis candidate
+
+The synchronized acac878 baseline passed CI. The next candidate separates model diagnosis from the strict release gate and makes the shared identity more explicit. No real inference has yet validated the new protocol; V1 and automejora remain unqualified. See docs/DIAGNOSTICO_MODELOS_V1.md.
+
+---
+
 # Independent audit of b46b10e
 
 b46b10e: CI run 46518802456 green (portable, linux, opencode); focused acceptance, request-policy, read-coverage, runtime-integrity and CachyOS gate PASS; portable/linux/opencode with --skip-oauth PASS (175 tests OK, 90 Node tests, 665.9 s OpenCode). Real Qwen3-1.7B with structured-local-v2 (temperature 0, seed 42): identity PASS, optional_capabilities FAIL (correct approval, empty optional list), file/project read not executed, nine informational questions answered with 6100/2177 tokens. OAuth and self-improvement blocked. V1 remains unqualified. Full evidence in `docs/AUDITORIA_V1_b46b10e.md`. `main` and `chatgpt/capability-guided-review` are synchronised on this documentation checkpoint; the local model limitation is unchanged by the sync. The documentation commit `5809826` passed GitHub Actions runs `46527718820` (branch) and `46527724110` (main), all three jobs success. The audited candidate remains `b46b10e`; only documentation changed afterwards.

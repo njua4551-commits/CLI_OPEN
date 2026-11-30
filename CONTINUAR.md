@@ -1,3 +1,9 @@
+# Next: independent model diagnosis
+
+acac878 synchronized main and review, all CI green, b46b10e real Qwen optional list failed. Candidate adds local diagnostic-only mode, clearer profile context and a neutral nine-question OAuth interview protocol. See docs/DIAGNOSTICO_MODELOS_V1.md. Diagnostic is not qualification, and does not permit OAuth development. After exact-SHA deterministic validation, run one local diagnostic and, only with explicit consent and an authorized one-request budget decision, one standalone OAuth interview even if Qwen fails. Keep the raw answers and distinguish current tools, optional profiles, and unimplemented features. No repeated attempts to obtain a favourable sample.
+
+---
+
 # Follow-up: after the b46b10e audit
 
 b46b10e deterministic layer is green: CI, focused checks and the three CachyOS suites pass with --skip-oauth. The pinned sampling protocol works and the type-only schema carries no expected answers. Real Qwen3-1.7B still fails `optional_capabilities`: it returns `optional: []` instead of the five inventory IDs while `approval`, `shell` and `external_mcp` are correct, so the file and project read controls never run. Next work, in order: make the five IDs copyable by a 1.7B model without relaxing the check or adding enum/const; then run the two read controls once with the same sampling; then verify OAuth budget and send the nine questions in one request. Do not retry a failed gate for a better sample, do not enable local self-correction, and do not claim V1 qualification until all four local controls and OAuth pass. Use `--alias qwen3-1.7b-q4_k_m` when serving llama.cpp, otherwise the gateway rejects streams on the echoed model path. Reuse `docs/AUDITORIA_V1_b46b10e.md` for evidence and protocol comparison.

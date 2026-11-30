@@ -110,7 +110,9 @@ class CapabilityDiscoveryTest(unittest.TestCase):
             scope="no files", tools=(), budgets="bounded", isolation="bounded",
         )
         for value in ("Gateway", "run_read_batch", "subagent", "guided TUI",
-                      "External MCP is unverified", "shell/write are not authorized"):
+                      "External MCP is unverified", "shell/write are not authorized",
+                      "Optional capability IDs in OTHER approved profiles",
+                      "Optional does not mean callable now", "Not implemented: model-controlled capability activation"):
             self.assertIn(value, block)
         self.assertLessEqual(len(block.encode()), CAPABILITIES["MAX_IDENTITY_BYTES"])
 
