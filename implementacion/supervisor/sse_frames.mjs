@@ -62,4 +62,3 @@ export function frameReader(validator, maximum) {
     },
   }
 }
-
