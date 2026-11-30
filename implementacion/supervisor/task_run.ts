@@ -333,7 +333,8 @@ try {
         || !complete || complete.type !== "tool" || complete.state.status !== "completed") {
       throw new Error("native read did not complete")
     }
-    const result = complete.state.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").slice(0, 8000)
+    const result = complete.state.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n")
+    if (new TextEncoder().encode(result).length > 64 * 1024) throw new Error("oversized native read result")
     if (settings.remoteRead || settings.userInstruction) {
       const lastRead = parts.lastIndexOf(complete)
       const answer = parts.slice(lastRead + 1)

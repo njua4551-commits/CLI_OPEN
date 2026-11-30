@@ -84,6 +84,8 @@ def preflight(skip_oauth=False):
     mounts = [(bun, "/fixture/bun"), (cli, "/fixture/opencode"),
               (ROOT / "tests", "/tests"), (ROOT / "implementacion", "/implementacion")]
     python("tests/fase5-review.py")
+    python("tests/cachyos-text-development.py")
+    run(bun, "test", "tests/chatgpt-text-transport.test.mjs")
     python("tests/fase5-supervisor-stop.py")
     python("tests/fase6-d07-restart.py")
     if (ROOT / ".fase1/opencode/packages/sdk/node_modules/effect").is_dir():

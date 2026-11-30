@@ -458,7 +458,12 @@ def run_owned(options, sandbox, stack):
         raise ValueError("native task failed")
     governor.poll(force=True)
     output.seek(0)
-    report = json.loads(output.read(131073))
+    # A complete native text page can expand up to sixfold in JSON.
+    report_limit = 512 * 1024
+    raw = output.read(report_limit + 1)
+    if len(raw) > report_limit:
+        raise ValueError("native task report exceeds its JSON byte budget")
+    report = json.loads(raw)
     if options.remote_url is not None or instruction is not None:
         with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
             operations = db.execute("SELECT status, input_bytes, output_limit, prompt_tokens, completion_tokens FROM operation ORDER BY id").fetchall()

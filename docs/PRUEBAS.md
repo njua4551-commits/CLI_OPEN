@@ -1,5 +1,20 @@
 # Pruebas y evidencia
 
+## Extended text transport qualification
+
+On CachyOS x86_64, these synthetic Bun 1.4.4 cases generated bounded SSE frames incrementally and compared the replay hash and byte count with the original. Timing ends at upstream terminal validation and spool preparation. RSS is the cumulative native process high-water mark in the test process, where all cases run in one process. It includes the test runtime and allocator behavior. It does not measure the remote service or establish a memory ceiling.
+
+| SSE bytes | Data events | Validation time | Peak process RSS |
+| ---: | ---: | ---: | ---: |
+| 262,144 | 19 | 15 ms | 64,036,864 B |
+| 1,048,576 | 67 | 28 ms | 68,235,264 B |
+| 4,194,304 | 259 | 217 ms | 77,410,304 B |
+| 16,777,216 | 1,027 | 615 ms | 77,410,304 B |
+
+These frames contain six answer bytes and synthetic metadata. A separate case accepts exactly 262,144 UTF-8 answer bytes and rejects one byte over. Regressions cover UTF-8 and CRLF fragmentation, cross-event surrogate pairs, invalid/truncated streams, event and byte exhaustion, concurrent single dispatch, cancellation, anonymous descriptor cleanup and spool open failure. Node and Bun run the same test file. Reproduce with `node tests/chatgpt-text-transport.test.mjs` or the pinned Bun with `test tests/chatgpt-text-transport.test.mjs`.
+
+The native multi-file fixture used synthetic inference with the actual pinned OpenCode editor and Bubblewrap validation. Three Unicode file replacements/creations were checked by SHA-256. The proposal occupied 193,722 UTF-8 bytes and 304,381 bytes in the escaped process report. The observed local run took 37.098 seconds and passed with source and refs unchanged. Reproduce with `python3 -I -B tests/cachyos-text-development.py`. Recorded tokens for synthetic fixtures are synthetic metadata. No account inference was sent.
+
 ## Supervised optional native capabilities
 
 On CachyOS Linux x86_64, with the pinned SDK `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`, the synthetic Responses fixture verifies selected skill catalog and on-demand content, denies unselected skill and virtual file reads, and excludes sidecars. It also verifies native batch confinement, rejection of a third nested call and of a read outside the selected snapshot, and zero journaled calls when the batch cannot reserve all slots. The successful workload admitted three outer calls and reserved seven slots. Reproduce with `python3 -I -B tests/cachyos-responses-project.py` and `python3 -I -B tests/test_task_skills.py`.

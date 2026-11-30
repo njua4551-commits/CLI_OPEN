@@ -5,7 +5,9 @@ import { ENDPOINT, oneShot } from "./chatgpt_text_transport.mjs"
 
 const settings = await Bun.stdin.json() as {
   operation: "login" | "propose" | "models" | "check"; database: string; directory: string;
-  model?: string; prompt?: string; seconds: number
+  model?: string; prompt?: string; seconds: number; spoolDirectory?: string
+  budgets?: { request_bytes: number; stream_bytes: number; answer_bytes: number;
+    event_bytes: number; max_events: number }
 }
 const integrationID = "openai" as never
 const methodID = "chatgpt-token-sharing" as never
@@ -88,7 +90,12 @@ try {
     diagnostic = "Selected model unavailable. Run chatgpt-models."
     const selected = models.find(model => model.id === settings.model)
     if (!selected?.upstream) throw new Error("selected model unavailable")
-    gate = oneShot(selected.upstream, settings.prompt, deadline)
+    const budget = settings.budgets
+    gate = oneShot(selected.upstream, settings.prompt, deadline, undefined, {
+      requestBytes: budget?.request_bytes, streamBytes: budget?.stream_bytes,
+      answerBytes: budget?.answer_bytes, eventBytes: budget?.event_bytes,
+      maxEvents: budget?.max_events, spoolDirectory: settings.spoolDirectory,
+    })
     phase = "native-generation"
     diagnostic = "Native generation failed before a verified response."
     const model = Model.Ref.make({ providerID: Provider.ID.make("openai"), id: Model.ID.make(settings.model) })
@@ -98,8 +105,9 @@ try {
       gate.state.streamCheck = "sdk-answer-mismatch"
       throw new Error("SDK answer differs from the verified stream")
     }
-    return { answer: answer.text, requests: 1, usage: gate.state.usage }
+    return { answer: answer.text, requests: 1, usage: gate.state.usage, transport: gate.state.metrics }
   }).pipe(Effect.timeout(settings.seconds * 1000))))
+  gate?.close()
   console.log(JSON.stringify(report))
 } catch {
   // Freeze admission before observing the dispatch count. A still-running
@@ -128,5 +136,6 @@ try {
     "; content type: " + (gate?.state.contentType ?? "not observed") +
     "; provider HTTP status: " + (gate?.state.status ?? "not observed") +
     "; inference dispatches: " + (gate?.state.requests ?? 0) + ". No automatic retry.")
+  if (gate) console.error(JSON.stringify({ transport: gate.state.metrics }))
   process.exitCode = 1
 }

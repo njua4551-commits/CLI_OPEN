@@ -7,20 +7,22 @@ import sys
 from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
+INPUT_LIMIT = runpy.run_path(str(HERE / "text_budgets.py"))["STAGE_INPUT"]
 
 
 def main():
     if len(sys.argv) != 2 or sys.argv[1] not in ("infer", "validate"):
         return 2
     try:
-        raw = sys.stdin.buffer.read(131073)
-        if len(raw) > 131072:
+        raw = sys.stdin.buffer.read(INPUT_LIMIT + 1)
+        if len(raw) > INPUT_LIMIT:
             raise ValueError("stage input too large")
         settings = json.loads(raw)
         if sys.argv[1] == "infer":
             chat = runpy.run_path(str(HERE / "chatgpt_text.py"))
             options = SimpleNamespace(command="chatgpt-propose", profile=Path(settings["profile"]),
-                                      model=settings["model"], seconds=settings["seconds"])
+                                      model=settings["model"], seconds=settings["seconds"],
+                                      budgets=settings.get("budgets"))
             try:
                 result = chat["invoke"](options, settings["prompt"])
             except chat["NativeOperationError"] as error:

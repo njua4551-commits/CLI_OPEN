@@ -167,11 +167,21 @@ class ChatTests(unittest.TestCase):
     def test_source_secret_and_oversized_snapshot_rejected_before_dispatch(self):
         source = self.root / "project"
         source.mkdir()
-        for name, data in (("large.py", "x" * 4097), ("private.py", "-----BEGIN PRIVATE KEY-----")):
+        for name, data in (("large.py", "x" * (128 * 1024 + 1)), ("private.py", "-----BEGIN PRIVATE KEY-----")):
             (source / name).write_text(data)
             with self.assertRaises(ValueError):
                 self.module["ask"](self.opts(source=source, include=[name]), self.infer)
         self.assertEqual(self.calls, [])
+
+    def test_full_answer_returned_separately_from_bounded_history(self):
+        answer = "雪" * (256 * 1024 // 3)
+        def infer(*_):
+            return {"answer": answer, "requests": 1}
+        result = self.module["chat"](self.opts(), infer)
+        self.assertEqual(result["answer"], answer)
+        pair, disposition = self.module["history_pair"]("question", answer)
+        self.assertEqual(disposition, "truncated")
+        self.assertLessEqual(len(self.module["encode"]([pair]).encode()), 8192)
 
     def test_verified_zero_dispatch_releases_reservation(self):
         error = self.module["CHAT"]["NativeOperationError"]

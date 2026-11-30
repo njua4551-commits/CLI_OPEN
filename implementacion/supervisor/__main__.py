@@ -353,6 +353,9 @@ def main(argv=None):
     inject.add_argument("--prompt", required=True, help="Prompt del usuario")
     inject.add_argument("--envelope", required=True, help="Sobre JSON de contexto emitido por memoria context")
     inject.add_argument("--max-context-bytes", type=int, help="Presupuesto del sobre de memoria, 128–16384 bytes")
+    text_budgets = runpy.run_path(str(Path(__file__).with_name("text_budgets.py")))
+    for command in (chat_propose, ask, chat, develop):
+        text_budgets["add_arguments"](command, source=command is not chat)
     options = parser.parse_args(argv)
     if options.command == "doctor":
         report = doctor()

@@ -146,7 +146,7 @@ bin/cli-open chatgpt-chat --profile "$profile" --state "$state" \
 
 The conversation budget is immutable (1–12 requests). Each invocation persists its reservation before dispatch. An explicit zero-dispatch report releases the reservation; an uncertain outcome blocks continuation until the operator acknowledges the reservation as consumed using `chatgpt-chat-resolve` with the same profile, model and state and `--confirm-consumed`. This does not refund a reservation, retry a request or contact the provider. The status command returns only counters and readiness, without loading the provider. Prior turns are resent only with separate approval; the local transcript is not encrypted and is stored with owner-only permissions. Do not put private material in a conversation or share its state file. The stored history is bounded, not a complete archive. Potential credential-like answer text is returned locally but withheld from history. Long turns are truncated for history with a marker; the full verified answer is returned. If final persistence fails, the answer still returns with `history_persisted: false`; inspect status before continuing. For prompts that should not appear in process arguments, use `--prompt-stdin` instead of `--prompt`. If initialization fails before any state file is written, use a new directory or remove only the confirmed empty directory with `rmdir`. Status intentionally refuses while another owner holds the conversation lock. The provider profile and conversation directory must be disjoint. A model change requires a new conversation; the profile binding is to the canonical local path, not a verified account identity.
 
-For a stateless selected-source question, provide `--source /absolute/project --include example.py` with `chatgpt-ask`. Selected regular UTF-8 files together must fit 4096 bytes. Native tools, arbitrary commands, edits, and publication are unavailable in either text command. Offline tests and live qualification are tracked separately in the project evidence.
+For a stateless selected-source question, provide `--source /absolute/project --include example.py` with `chatgpt-ask`. Selected regular UTF-8 files share the explicit text source budget described below. Native tools, arbitrary commands, edits, and publication are unavailable in either text command. Offline tests and live qualification are tracked separately in the project evidence.
 
 ## Bounded reviewed development candidate
 
@@ -169,11 +169,24 @@ bin/cli-open chatgpt-develop --profile "$profile" --model MODEL_SLUG \
   /absolute/synthetic/project -- python3 -B -m unittest test_example
 ```
 
-Open the official local OAuth URL in Brave on the same CachyOS machine and confirm consent personally. Do not copy profile databases or credentials into the target repository. Start with a one-attempt synthetic test. Selected existing sources must be clean tracked UTF-8 files and total at most 4096 bytes; a new path must be explicitly authorized and absent in an existing directory. The combined selection is limited to eight paths. JSON proposal limits and the upstream absence of a hard token cap remain unchanged. The test command is chosen by the operator, never the model. Tests run with network and host mounts restricted by the existing sandbox; dependencies are not installed automatically. Test feedback may contain sensitive information, so do not authorize its transmission for private data; heuristic credential screening is not a guarantee. Git approval is still a separate human action.
+Open the official local OAuth URL in Brave on the same CachyOS machine and confirm consent personally. Do not copy profile databases or credentials into the target repository. Start with a one-attempt synthetic test. Selected existing sources must be clean tracked UTF-8 files and fit the text source and request budgets; a new path must be explicitly authorized and absent in an existing directory. The combined selection is limited to eight paths. The full-replacement proposal must fit the text answer budget. The upstream plan-usage route has no strict output-token control. The test command is chosen by the operator, never the model. Tests run with network and host mounts restricted by the existing sandbox; dependencies are not installed automatically. Test feedback may contain sensitive information, so do not authorize its transmission for private data; heuristic credential screening is not a guarantee. Git approval is still a separate human action.
 
 The self-development mission (native `find-skills` integration) is deliberately not implemented here. Native Code Mode, general MCP/skills invocation, persistent native chat and supervised OAuth tool sessions retain their separate qualification gates.
 
-The text stream is checked incrementally against the existing response and answer byte caps; local cancellation does not guarantee that provider generation or billing stops.
+### Local text budgets
+
+The text commands accept per-invocation byte and event budgets. The selected source budget applies to `chatgpt-ask`, `chatgpt-propose` and `chatgpt-develop`.
+
+| Option | Default | Maximum |
+| --- | ---: | ---: |
+| `--request-bytes` | 256 KiB | 1 MiB |
+| `--stream-bytes` | 16 MiB | 64 MiB |
+| `--answer-bytes` | 256 KiB | 256 KiB |
+| `--event-bytes` | 2 MiB | 2 MiB |
+| `--max-events` | 131,072 | 131,072 |
+| `--source-bytes` | 128 KiB | 128 KiB |
+
+The serialized request must also fit after JSON escaping and SDK framing. Proposal preflight reserves one quarter of the answer budget for growth. The stream budget is further bounded by the enforced per-file resource limit. The bridge checks complete SSE frames incrementally, keeps a private anonymous temporary copy of the wire stream, and streams it to the native SDK after valid completion. Successful reports include byte counts, event count, elapsed transport time, Bun process RSS and provider-reported token usage when present. Failures report fixed diagnostic codes and observed counters. Local cancellation may occur after the provider has charged plan usage. [Transport audit and separate limits](docs/DECISIONES.md#bounded-extended-text-transport)
 
 Chat-only credential heuristics also screen common credential-shaped text; they are incomplete and cannot replace explicit disclosure approval. Private abandoned staging files are cleaned on an authorized state mutation; read-only status does not modify them.
 

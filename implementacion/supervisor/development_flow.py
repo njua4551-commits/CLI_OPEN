@@ -8,16 +8,17 @@ to a new explicitly authorized inference request.
 import hashlib
 import json
 import os
+from functools import partial
 from pathlib import Path
 import re
 import runpy
-import subprocess
 import sys
 import tempfile
 import time
 from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
+BUDGETS = runpy.run_path(str(HERE / "text_budgets.py"))
 
 
 class DevelopmentDiagnostic(ValueError):
@@ -43,14 +44,14 @@ def feedback_for(report, validation):
         data = {"previous_proposal": previous, "exit_code": validation["exit_code"], "output": ""}
         if omitted:
             data["proposal_text_omitted"] = True
-        if len(encode(data).encode("ascii")) > 4096:
+        if len(encode(data).encode("ascii")) > BUDGETS["FEEDBACK_BYTES"]:
             return None, 0
         # ASCII JSON escaping can expand Unicode, quotes and backslashes.
         low, high = 0, len(tail)
         while low < high:
             size = (low + high + 1) // 2
             data["output"] = tail[-size:] if size else ""
-            if len(encode(data).encode("ascii")) <= 4096:
+            if len(encode(data).encode("ascii")) <= BUDGETS["FEEDBACK_BYTES"]:
                 low = size
             else:
                 high = size - 1
@@ -68,7 +69,7 @@ def feedback_for(report, validation):
 
 
 def stage_result(raw, returncode):
-    if len(raw) > 262144:
+    if len(raw) > BUDGETS["STAGE_REPORT"]:
         raise ValueError("development stage result exceeds limit")
     if returncode:
         try:
@@ -95,18 +96,31 @@ def stage(operation, settings, seconds):
     if not 1 <= seconds <= 300:
         raise ValueError("invalid stage deadline")
     owner = runpy.run_path(str(HERE / "task_owner.py"))
-    with tempfile.TemporaryFile() as output, owner["managed"](
-        [sys.executable, "-I", "-B", str(HERE / "development_stage.py"), operation],
-        env=os.environ.copy(), stdin=subprocess.PIPE, stdout=output,
-    ) as child:
-        child.communicate(json.dumps(settings, ensure_ascii=True).encode("ascii"), timeout=seconds + 2)
-        output.seek(0)
-        return stage_result(output.read(262145), child.returncode)
+    limit = BUDGETS["STAGE_REPORT"]
+    payload = json.dumps(settings, ensure_ascii=False).encode("utf-8")
+    if len(payload) > BUDGETS["STAGE_INPUT"]:
+        raise ValueError("development stage input exceeds its limit")
+    with tempfile.TemporaryFile() as settings_file, tempfile.TemporaryFile() as output:
+        settings_file.write(payload)
+        settings_file.seek(0)
+        with owner["managed"](
+            [sys.executable, "-I", "-B", str(HERE / "development_stage.py"), operation],
+            env=os.environ.copy(), stdin=settings_file, stdout=output,
+        ) as child:
+            deadline = time.monotonic() + seconds + 2
+            while child.poll() is None:
+                if os.fstat(output.fileno()).st_size > limit:
+                    raise ValueError("development stage result exceeds its limit")
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("development stage deadline exceeded")
+                time.sleep(0.025)
+            output.seek(0)
+            return stage_result(output.read(limit + 1), child.returncode)
 
 
 def infer_stage(options, prompt):
     return stage("infer", {"profile": str(options.profile), "model": options.model,
-                          "seconds": options.seconds, "prompt": prompt}, options.seconds)
+                          "seconds": options.seconds, "prompt": prompt, "budgets": options.budgets}, options.seconds)
 
 
 def validation_stage(root, proposal, digest, command, seconds, sandbox):
@@ -159,14 +173,16 @@ def develop(options, sandbox, *, infer=None, review=None, validate=None):
     git = runpy.run_path(str(HERE / "workspace_git.py"))
     workspace = runpy.run_path(str(HERE / "workspace.py"))
     infer = infer_stage if infer is None else infer
-    review = proposal["review_answer"] if review is None else review
+    budget = BUDGETS["selected"](options)
+    if review is None:
+        review = partial(proposal["review_answer"], answer_limit=budget["answer_bytes"])
     validate = validation_stage if validate is None else validate
     deadline = time.monotonic() + options.seconds
     target = proposal["prepare"](root, root, project_scope=True)
     create = getattr(options, "create", [])
     if len(options.include) + len(create) > 8 or set(create) & set(options.include):
         raise ValueError("select at most eight distinct existing and new paths")
-    _, _, files, _, binding = project["capture"](root, options.include)
+    _, _, files, _, binding = project["capture"](root, options.include, byte_limit=budget["source_bytes"])
     binding.update(capture_new(root, create, workspace))
     manifest = hashlib.sha256(json.dumps(binding, sort_keys=True).encode("ascii")).hexdigest()
     sources = [{"path": name, "before_version": version, "before_sha256": digest}
@@ -195,19 +211,21 @@ def develop(options, sandbox, *, infer=None, review=None, validate=None):
     stop_reason = "attempt_budget"
     for attempt in range(1, options.attempts + 1):
         verify()
-        prompt = chat["prompt_for"](options.prompt, files, feedback=feedback, create_paths=create)
+        prompt = chat["prompt_for"](options.prompt, files, feedback=feedback, create_paths=create, budget=budget)
         # Reserve time for isolated review and validation. All model requests
         # remain single-shot, using the existing native OAuth owner.
         remaining = int(deadline - time.monotonic())
         if remaining <= options.test_seconds + 40:
             raise TimeoutError("development budget expired before inference")
         operation = SimpleNamespace(command="chatgpt-propose", profile=options.profile,
-                                    model=options.model, seconds=min(300, remaining - options.test_seconds - 40))
+                                    model=options.model, budgets=budget, seconds=min(300, remaining - options.test_seconds - 40))
         result = infer(operation, prompt)
         if result.get("requests") != 1 or not isinstance(result.get("answer"), str):
             raise ValueError("inference did not complete; no automatic retry")
         verify()
         receipt = {"attempt": attempt, "requests": 1, "usage": result.get("usage")}
+        if result.get("transport") is not None:
+            receipt["transport"] = result["transport"]
         try:
             report = review(result["answer"], target, binding, sandbox, read_paths=list(files),
                             **({"create_paths": create} if create else {}))

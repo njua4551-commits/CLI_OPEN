@@ -1,5 +1,10 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
+import { mkdtemp, readdir, readlink, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { setTimeout as wait } from "node:timers/promises"
 import { ENDPOINT, normalizeBody, oneShot, validateStream } from "../implementacion/supervisor/chatgpt_text_transport.mjs"
 const model = "fixture"
 const prompt = "selected source"
@@ -8,10 +13,14 @@ const body = { model, input: [{ type: "message", role: "user", content: [{ type:
 const request = (payload = body, url = ENDPOINT) => new Request(url, { method: "POST",
   headers: { authorization: "Bearer synthetic-not-a-credential" }, body: JSON.stringify(payload) })
 const event = value => "data: " + JSON.stringify(value) + "\n\n"
-const stream = event({ type: "response.created", response: { id: "r1", model } }) +
-  event({ type: "response.output_text.delta", delta: "answer" }) +
-  event({ type: "response.completed", response: { id: "r1", model, status: "completed",
-    usage: { input_tokens: 10, output_tokens: 2 } } })
+const created = event({ type: "response.created", response: { id: "r1", model } })
+const completed = event({ type: "response.completed", response: { id: "r1", model, status: "completed",
+  usage: { input_tokens: 10, output_tokens: 2 } } })
+const delta = text => event({ type: "response.output_text.delta", delta: text })
+const stream = created + delta("answer") + completed
+const KiB = 1024
+const MiB = 1024 * KiB
+const answerBudget = 256 * KiB
 test("public payload removes native output cap and excludes tools", () => {
   assert.deepEqual(normalizeBody(body, model, prompt), { model, input: [{ role: "user", content: prompt }], store: false, stream: true })
   for (const extra of [{ model: "other" }, { store: true }, { tools: [{ type: "function" }] },
@@ -23,7 +32,7 @@ test("terminal event, exact identity, usage and bounded answer", () => {
   assert.deepEqual(validateStream(stream, model), { usage: { input: 10, output: 2 }, answer: "answer" })
   for (const bad of [stream.replace("response.completed", "response.incomplete"),
     stream.replace('"id":"r1","model":"fixture","status"', '"id":"other","model":"fixture","status"'),
-    stream.replace('"delta":"answer"', '"delta":"' + "x".repeat(8193) + '"')]) {
+    created + delta("x".repeat(answerBudget + 1)) + completed]) {
     assert.throws(() => validateStream(bad, model))
   }
 })
@@ -68,8 +77,11 @@ test("expiry and invalid streams fail closed", async () => {
 })
 
 test("oversized request rejected before dispatch with safe stage", async () => {
-  const gate = oneShot(model, prompt, Date.now() + 5000, async () => assert.fail("unexpected dispatch"))
-  await assert.rejects(gate.fetch(request({ ...body, padding: "x".repeat(32768) })))
+  const largePrompt = "x".repeat(512)
+  const payload = { ...body, input: [{ type: "message", role: "user", content: largePrompt }] }
+  const gate = oneShot(model, largePrompt, Date.now() + 5000, async () => assert.fail("unexpected dispatch"),
+    { requestBytes: 256 })
+  await assert.rejects(gate.fetch(request(payload)))
   assert.equal(gate.state.phase, "request-validation")
   assert.equal(gate.state.requests, 0)
 })
@@ -89,6 +101,23 @@ test("concurrent valid requests dispatch exactly once", async () => {
   const results = await Promise.allSettled([gate.fetch(request()), gate.fetch(request())])
   assert.equal(results.filter(result => result.status === "fulfilled").length, 1)
   assert.equal(calls, 1)
+})
+
+test("concurrent near-cap requests each account only their own bytes", async () => {
+  let calls = 0
+  const largePrompt = "x".repeat(400)
+  const payload = { ...body, input: [{ type: "message", role: "user", content: largePrompt }] }
+  const outboundBytes = Buffer.byteLength(JSON.stringify(normalizeBody(payload, model, largePrompt)))
+  const gate = oneShot(model, largePrompt, Date.now() + 5000, async () => {
+    calls++
+    return new Response(stream)
+  }, { requestBytes: Buffer.byteLength(JSON.stringify(payload)) })
+  const outcomes = await Promise.allSettled([gate.fetch(request(payload)), gate.fetch(request(payload))])
+  const passed = outcomes.filter(result => result.status === "fulfilled")
+  assert.equal(passed.length, 1)
+  assert.equal(await passed[0].value.text(), stream)
+  assert.equal(calls, 1)
+  assert.equal(gate.state.metrics.requestBytes, outboundBytes)
 })
 test("caller cancellation closes a stalled response reader", async () => {
   const controller = new AbortController()
@@ -248,8 +277,7 @@ test("oversized answer cancels a still-open stream before completion", async () 
       pull(controller) {
         if (sent) return
         sent = true
-        controller.enqueue(encoder.encode(event({ type: "response.created", response: { id: "r1", model } })
-          + event({ type: "response.output_text.delta", delta: "x".repeat(8193) })))
+        controller.enqueue(encoder.encode(created + delta("x".repeat(answerBudget + 1))))
       },
       cancel() { cancelled = true },
     })))
@@ -264,6 +292,7 @@ test("incremental SSE still rejects events after completion and malformed final 
   for (const [body, code] of [
     [encoder.encode(stream + event({ type: "response.output_text.delta", delta: "late" })), "event-after-completion"],
     [new Uint8Array([...encoder.encode(stream), 0xc3]), "invalid-stream-encoding"],
+    [encoder.encode(stream.slice(0, -1)), "unterminated-event"],
   ]) {
     const gate = oneShot(model, prompt, Date.now() + 5000, async () => new Response(body))
     await assert.rejects(gate.fetch(request()), { message: code })
@@ -279,4 +308,175 @@ test("closed admission cannot dispatch after a zero-dispatch diagnostic", async 
   gate.close()
   await assert.rejects(gate.fetch(request()))
   assert.equal(gate.state.requests, 0)
+})
+
+async function spoolFor(t) {
+  const directory = await mkdtemp(join(tmpdir(), "cli-open-text-test-"))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  return directory
+}
+
+function* measuredFrames(total) {
+  // Reasoning metadata can be much larger than the final answer. Use bounded
+  // frames and stream the fixture so the test itself avoids a full-size buffer.
+  const reasoning = text => event({ type: "response.reasoning_summary_text.delta", delta: text })
+  const prefix = created + delta("answer")
+  const frameBytes = 16 * KiB
+  const metadataBytes = total - prefix.length - completed.length
+  const emptySize = reasoning("").length
+  const frame = reasoning("r".repeat(frameBytes - emptySize))
+  const fullFrames = Math.floor((metadataBytes - emptySize) / frameBytes)
+  yield prefix
+  for (let index = 0; index < fullFrames; index++) yield frame
+  yield reasoning("r".repeat(metadataBytes - fullFrames * frameBytes - emptySize))
+  yield completed
+}
+
+test("validated SSE replays byte-identically at 256 KiB, 1 MiB, 4 MiB and 16 MiB", async t => {
+  for (const size of [256 * KiB, MiB, 4 * MiB, 16 * MiB]) {
+    await t.test(`${size} bytes`, async t => {
+      const spoolDirectory = await spoolFor(t)
+      const fixture = measuredFrames(size)
+      const expected = createHash("sha256")
+      const encoder = new TextEncoder()
+      let sent = 0
+      const gate = oneShot(model, prompt, Date.now() + 15000, async () => new Response(new ReadableStream({
+        pull(controller) {
+          const next = fixture.next()
+          if (next.done) return controller.close()
+          const chunk = encoder.encode(next.value)
+          expected.update(chunk)
+          sent += chunk.length
+          controller.enqueue(chunk)
+        },
+      })), { spoolDirectory })
+      const response = await gate.fetch(request())
+      assert.equal(gate.state.completed, true)
+      assert.equal(gate.state.answer, "answer")
+      assert.deepEqual(gate.state.usage, { input: 10, output: 2 })
+      const actual = createHash("sha256")
+      let received = 0
+      for await (const chunk of response.body) {
+        actual.update(chunk)
+        received += chunk.length
+      }
+      assert.equal(sent, size)
+      assert.equal(received, size)
+      assert.equal(actual.digest("hex"), expected.digest("hex"))
+      assert.equal(gate.state.metrics.receivedBytes, size)
+      assert.equal(gate.state.metrics.textBytes, 6)
+      assert.ok(gate.state.metrics.events > 3)
+      assert.ok(gate.state.metrics.elapsedMs >= 0)
+      assert.ok(gate.state.metrics.rssBytes > 0)
+      assert.ok(gate.state.metrics.peakRssBytes >= gate.state.metrics.rssBytes)
+      t.diagnostic(JSON.stringify(gate.state.metrics))
+      assert.deepEqual(await readdir(spoolDirectory), [])
+    })
+  }
+})
+
+test("256 KiB of UTF-8 answer survives many small deltas and replay", async t => {
+  const spoolDirectory = await spoolFor(t)
+  const block = "🌋".repeat(512)
+  const count = answerBudget / Buffer.byteLength(block)
+  const source = created + delta(block).repeat(count) + completed
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () => new Response(source), { spoolDirectory })
+  const response = await gate.fetch(request())
+  assert.equal(await response.text(), source)
+  assert.equal(gate.state.answer, block.repeat(count))
+  assert.equal(gate.state.metrics.textBytes, answerBudget)
+  assert.equal(gate.state.metrics.events, count + 2)
+  assert.deepEqual(await readdir(spoolDirectory), [])
+})
+
+test("an escaped surrogate pair split between text events counts as four bytes", async () => {
+  const source = created + delta("\ud83c") + delta("\udf0b") + completed
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () => new Response(source), { answerBytes: 4 })
+  assert.equal(await (await gate.fetch(request())).text(), source)
+  assert.equal(gate.state.answer, "🌋")
+  assert.equal(gate.state.metrics.textBytes, 4)
+})
+
+test("custom stream bound cancels upstream and discards an otherwise valid prefix", async t => {
+  const spoolDirectory = await spoolFor(t)
+  const limit = 128 * KiB
+  const fixture = measuredFrames(limit + 1)
+  const encoder = new TextEncoder()
+  let cancelled = false
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () => new Response(new ReadableStream({
+    pull(controller) {
+      const next = fixture.next()
+      if (!next.done) controller.enqueue(encoder.encode(next.value))
+    },
+    cancel() { cancelled = true },
+  })), { streamBytes: limit, spoolDirectory })
+  await assert.rejects(gate.fetch(request()))
+  assert.equal(gate.state.metrics.receivedBytes, limit + 1)
+  assert.equal(gate.state.streamCheck, "response-too-large")
+  assert.equal(gate.state.completed, false)
+  assert.equal(gate.state.answer, null)
+  assert.equal(cancelled, true)
+  assert.deepEqual(await readdir(spoolDirectory), [])
+})
+
+test("abandoned replay releases its spool when the response body is cancelled", async t => {
+  const spoolDirectory = await spoolFor(t)
+  const size = 4 * MiB
+  const encoder = new TextEncoder()
+  const fixture = measuredFrames(size)
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () => new Response(new ReadableStream({
+    pull(controller) {
+      const next = fixture.next()
+      if (next.done) return controller.close()
+      controller.enqueue(encoder.encode(next.value))
+    },
+  })), { spoolDirectory })
+  const response = await gate.fetch(request())
+  assert.equal(gate.state.completed, true)
+  async function openSpools() {
+    const entries = await readdir("/proc/self/fd")
+    const targets = await Promise.all(entries.map(entry => readlink("/proc/self/fd/" + entry).catch(error => {
+      if (error.code !== "ENOENT") throw error
+      return ""
+    })))
+    return targets.filter(target => target.startsWith(spoolDirectory + "/"))
+  }
+  if (process.platform === "linux") assert.equal((await openSpools()).length, 1)
+  await response.body.cancel()
+  if (process.platform === "linux") {
+    for (let attempt = 0; attempt < 10 && (await openSpools()).length; attempt++) await wait(10)
+    assert.deepEqual(await openSpools(), [])
+  }
+  assert.deepEqual(await readdir(spoolDirectory), [])
+})
+
+test("event length and count limits reject separately from overall stream size", async t => {
+  const spoolDirectory = await spoolFor(t)
+  const oversizedFrame = created + delta("x".repeat(KiB)) + completed
+  for (const [source, budget, reason] of [
+    [oversizedFrame, { eventBytes: 512 }, "event-too-large"],
+    [stream, { maxEvents: 2 }, "too-many-events"],
+  ]) {
+    const gate = oneShot(model, prompt, Date.now() + 5000, async () => new Response(source),
+      { ...budget, spoolDirectory })
+    await assert.rejects(gate.fetch(request()), { message: reason })
+    assert.equal(gate.state.completed, false)
+    assert.equal(gate.state.answer, null)
+    assert.equal(gate.state.requests, 1)
+    assert.equal(gate.state.streamCheck, reason)
+    assert.deepEqual(await readdir(spoolDirectory), [])
+  }
+})
+
+test("private spool open failure cancels the response without releasing a partial answer", async t => {
+  const spoolDirectory = join(await spoolFor(t), "missing")
+  let cancelled = false
+  const gate = oneShot(model, prompt, Date.now() + 5000, async () => new Response(new ReadableStream({
+    cancel() { cancelled = true },
+  })), { spoolDirectory })
+  await assert.rejects(gate.fetch(request()), { message: "spool-open-failed" })
+  assert.equal(cancelled, true)
+  assert.equal(gate.state.streamCheck, "spool-open-failed")
+  assert.equal(gate.state.completed, false)
+  assert.equal(gate.state.answer, null)
 })

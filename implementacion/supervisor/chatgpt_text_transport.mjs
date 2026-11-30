@@ -1,11 +1,29 @@
 // One explicitly approved text generation. Native OpenCode owns OAuth.
 // This is not the general tool/session gateway and never receives a raw token
 // from the caller. The native provider attaches authentication to its Request.
+import { randomUUID } from "node:crypto"
+import { closeSync, openSync, readSync, unlinkSync, writeSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
 export const ENDPOINT = "https://api.openai.com/v1/responses"
-const MAX_REQUEST = 32768
-const MAX_RESPONSE = 262144
-const MAX_ANSWER = 8192
-const bytes = new TextEncoder()
+const KiB = 1024
+const MiB = KiB * KiB
+const defaults = { requestBytes: 256 * KiB, streamBytes: 16 * MiB,
+  answerBytes: 256 * KiB, eventBytes: 2 * MiB, maxEvents: 131072 }
+const ceilings = { ...defaults, requestBytes: MiB, streamBytes: 64 * MiB }
+
+function limits(options) {
+  const result = {}
+  for (const [name, fallback] of Object.entries(defaults)) {
+    const value = options[name] ?? fallback
+    if (!Number.isSafeInteger(value) || value < 1 || value > ceilings[name]) {
+      throw new RangeError("Invalid ChatGPT transport budget: " + name)
+    }
+    result[name] = value
+  }
+  return result
+}
 
 // OpenCode's pinned Responses recording associates this published snapshot
 // with the requested slug. Other response identifiers require their own evidence.
@@ -39,12 +57,16 @@ export function normalizeBody(body, model, prompt) {
     ...(body.service_tier === "priority" ? { service_tier: "priority" } : {}) }
 }
 
-function streamValidator(model) {
-  let id, responseModel, completed = false, sentinel = false, usage = null, answer = ""
+function streamValidator(model, budget, metrics) {
+  let id, responseModel, completed = false, sentinel = false, usage = null
+  let trailingHigh = false
+  const deltas = []
   function accept(frame) {
     const data = frame.split(/\r?\n/).filter(line => line.startsWith("data:"))
       .map(line => line.slice(5).trimStart()).join("\n")
-    if (!data || data === "null") return
+    if (!data) return
+    if (++metrics.events > budget.maxEvents) rejectStream("too-many-events")
+    if (data === "null") return
     if (data === "[DONE]") {
       if (!completed || sentinel) rejectStream("unexpected-sentinel")
       sentinel = true
@@ -80,15 +102,20 @@ function streamValidator(model) {
     }
     if (event.type === "response.output_text.delta") {
       if (typeof event.delta !== "string") rejectStream("invalid-text-delta")
-      answer += event.delta
-      if (bytes.encode(answer).length > MAX_ANSWER) rejectStream("answer-too-large")
+      const delta = event.delta
+      if (!delta.length) return
+      const first = delta.charCodeAt(0), last = delta.charCodeAt(delta.length - 1)
+      // JSON escapes can split a surrogate pair between separate text deltas.
+      metrics.textBytes += Buffer.byteLength(delta) - (trailingHigh && first >= 0xdc00 && first <= 0xdfff ? 2 : 0)
+      trailingHigh = last >= 0xd800 && last <= 0xdbff
+      if (metrics.textBytes > budget.answerBytes) rejectStream("answer-too-large")
+      deltas.push(delta)
     }
     if (event.type === "response.completed") {
       const end = event.response
       if (end?.id !== id) rejectStream("completed-response-id-mismatch")
       if (end.model !== responseModel) rejectStream("completed-model-mismatch")
       if (end.status !== "completed") rejectStream("invalid-completed-status")
-      if (!answer.trim()) rejectStream("empty-answer")
       if (Array.isArray(end.output) && end.output.some(item => !["message", "reasoning"].includes(item?.type))) {
         rejectStream("unsupported-completed-output")
       }
@@ -102,23 +129,142 @@ function streamValidator(model) {
   }
   function finish() {
     if (!completed) rejectStream("missing-completed")
+    const answer = deltas.join("")
+    if (!answer.trim()) rejectStream("empty-answer")
     return { usage, answer }
   }
   return { accept, finish }
 }
 
-export function validateStream(raw, model) {
-  const validator = streamValidator(model)
-  for (const frame of raw.split(/\r?\n\r?\n/)) validator.accept(frame)
-  return validator.finish()
+// A bounded frame buffer avoids rescanning incomplete events and defers UTF-8
+// decoding until a frame is complete. It handles both LF and CRLF byte by byte.
+function frameReader(validator, maximum) {
+  let buffer = Buffer.allocUnsafe(Math.min(maximum, 4096))
+  let used = 0, lineBytes = 0, previous = -1
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+  function append(chunk) {
+    const target = used + chunk.byteLength
+    if (target > maximum) rejectStream("event-too-large")
+    if (target > buffer.length) {
+      const grown = Buffer.allocUnsafe(Math.min(maximum, Math.max(target, buffer.length * 2)))
+      buffer.copy(grown, 0, 0, used)
+      buffer = grown
+    }
+    buffer.set(chunk, used)
+    used = target
+  }
+  return {
+    push(chunk) {
+      let start = 0
+      for (let index = 0; index < chunk.byteLength; index++) {
+        const byte = chunk[index]
+        if (byte === 10) {
+          if (lineBytes === 0 || (lineBytes === 1 && previous === 13)) {
+            append(chunk.subarray(start, index + 1))
+            try { validator.accept(decoder.decode(buffer.subarray(0, used))) }
+            catch (error) {
+              if (error instanceof StreamRejection) throw error
+              rejectStream("invalid-stream-encoding")
+            }
+            used = 0
+            start = index + 1
+          }
+          lineBytes = 0
+        } else lineBytes++
+        previous = byte
+      }
+      append(chunk.subarray(start))
+    },
+    finish() {
+      if (used) {
+        try { decoder.decode(buffer.subarray(0, used)) }
+        catch { rejectStream("invalid-stream-encoding") }
+        rejectStream("unterminated-event")
+      }
+      return validator.finish()
+    },
+  }
 }
 
-export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
+function metricsForOperation(streamLimitBytes = 0) {
+  return { requestBytes: 0, receivedBytes: 0, textBytes: 0, events: 0,
+    elapsedMs: 0, rssBytes: 0, peakRssBytes: 0, streamLimitBytes }
+}
+
+export function validateStream(raw, model, options = {}) {
+  const budget = limits(options)
+  if (Buffer.byteLength(raw) > budget.streamBytes) rejectStream("response-too-large")
+  const reader = frameReader(streamValidator(model, budget, metricsForOperation()), budget.eventBytes)
+  reader.push(Buffer.from(raw))
+  return reader.finish()
+}
+
+function privateSpool(directory) {
+  // On Linux the file is anonymous after unlink and disappears even on SIGKILL.
+  const path = join(directory, "cli-open-sse-" + randomUUID())
+  const fd = openSync(path, "wx+", 0o600)
+  try { unlinkSync(path) }
+  catch (error) { closeSync(fd); throw error }
+  return fd
+}
+
+function replaySpool(fd, size, signal, state) {
+  let offset = 0, closed = false, abort
+  function close() {
+    if (closed) return
+    closed = true
+    signal.removeEventListener("abort", abort)
+    closeSync(fd)
+  }
+  const body = new ReadableStream({
+    start(controller) {
+      abort = () => {
+        state.streamCheck = interruption(signal, "replay")
+        close()
+        controller.error(signal.reason)
+      }
+      if (signal.aborted) abort()
+      else signal.addEventListener("abort", abort, { once: true })
+    },
+    pull(controller) {
+      try {
+        const chunk = Buffer.allocUnsafe(Math.min(64 * KiB, size - offset))
+        const length = readSync(fd, chunk, 0, chunk.byteLength, offset)
+        if (length <= 0) rejectStream("spool-replay-incomplete")
+        offset += length
+        controller.enqueue(chunk.subarray(0, length))
+        if (offset === size) {
+          close()
+          controller.close()
+        }
+      } catch (error) {
+        state.streamCheck = error instanceof StreamRejection ? error.message : "spool-replay-failed"
+        close()
+        controller.error(error)
+      }
+    },
+    cancel: close,
+  }, { highWaterMark: 0 })
+  return body
+}
+
+function interruption(signal, phase) {
+  return phase + (signal.reason?.name === "TimeoutError" ? "-deadline" : "-cancelled")
+}
+
+export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch, options = {}) {
+  const budget = limits(options)
+  const metrics = metricsForOperation(budget.streamBytes)
   const state = { requests: 0, completed: false, usage: null, status: null, answer: null,
-    phase: "not-called", networkFailure: false, streamCheck: null, contentType: null }
-  let closed = false
+    phase: "not-called", networkFailure: false, streamCheck: null, contentType: null, metrics }
+  const cancelled = new AbortController()
+  function sample(started) {
+    metrics.elapsedMs = Math.round(performance.now() - started)
+    metrics.rssBytes = process.memoryUsage.rss()
+    metrics.peakRssBytes = process.resourceUsage().maxRSS * 1024
+  }
   const fetch = async (input, init) => {
-    if (closed || state.requests !== 0) fail()
+    if (cancelled.signal.aborted || state.requests !== 0) fail()
     const request = new Request(input, init)
     // Reject all non-provider URLs, including local discovery probes, without
     // changing the diagnostic state or sending any network request.
@@ -131,48 +277,73 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
     if (request.headers.has("content-encoding")) fail()
     // Enforce the size while consuming the Request, not after buffering it.
     if (!request.body) fail()
-    const inputReader = request.body.getReader()
-    let inputSize = 0
-    const inputChunks = []
-    try {
-      for (;;) {
-        const part = await inputReader.read()
-        if (part.done) break
-        inputSize += part.value.byteLength
-        if (inputSize > MAX_REQUEST) fail()
-        inputChunks.push(part.value)
-      }
-    } finally {
-      await inputReader.cancel().catch(() => {})
-      inputReader.releaseLock()
-    }
-    const inputData = new Uint8Array(inputSize)
-    let inputOffset = 0
-    for (const chunk of inputChunks) { inputData.set(chunk, inputOffset); inputOffset += chunk.byteLength }
-    const raw = new TextDecoder("utf-8", { fatal: true }).decode(inputData)
-    const body = JSON.stringify(normalizeBody(JSON.parse(raw), model, prompt))
-    if (bytes.encode(body).length > MAX_REQUEST) fail()
     const remaining = deadlineMs - Date.now()
     if (remaining <= 0 || request.signal.aborted) fail()
+    const signal = AbortSignal.any([request.signal, cancelled.signal, AbortSignal.timeout(remaining)])
+    const started = performance.now()
+    const inputReader = request.body.getReader()
+    const inputCancel = () => { void inputReader.cancel().catch(() => {}) }
+    signal.addEventListener("abort", inputCancel, { once: true })
+    const requestDecoder = new TextDecoder("utf-8", { fatal: true })
+    let raw = "", inputSize = 0
+    try {
+      for (;;) {
+        signal.throwIfAborted()
+        const part = await inputReader.read()
+        signal.throwIfAborted()
+        if (part.done) break
+        inputSize += part.value.byteLength
+        if (inputSize > budget.requestBytes) rejectStream("request-too-large")
+        raw += requestDecoder.decode(part.value, { stream: true })
+      }
+      raw += requestDecoder.decode()
+    } catch (error) {
+      if (!state.requests) {
+        metrics.requestBytes = inputSize
+        state.streamCheck = error instanceof StreamRejection ? error.message : "request-reading-interrupted"
+        sample(started)
+      }
+      throw error
+    } finally {
+      signal.removeEventListener("abort", inputCancel)
+      inputCancel()
+      inputReader.releaseLock()
+    }
+    if (cancelled.signal.aborted || state.requests !== 0) fail()
+    metrics.requestBytes = inputSize
+    sample(started)
+    let body
+    try { body = JSON.stringify(normalizeBody(JSON.parse(raw), model, prompt)) }
+    catch (error) { state.streamCheck = "invalid-request-body"; throw error }
+    raw = ""
+    metrics.requestBytes = Buffer.byteLength(body)
+    if (metrics.requestBytes > budget.requestBytes) {
+      state.streamCheck = "request-too-large"
+      fail()
+    }
+    signal.throwIfAborted()
     // Reserve synchronously before any asynchronous network operation.
-    if (closed || state.requests !== 0) fail()
+    if (cancelled.signal.aborted || state.requests !== 0) fail()
     state.requests++
     state.phase = "provider-dispatch"
     const headers = new Headers(request.headers)
     headers.delete("content-length")
     headers.set("content-type", "application/json")
     headers.set("accept", "text/event-stream")
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(remaining)])
     let response
     try {
       response = await send(ENDPOINT, { method: "POST", headers, body, redirect: "error", signal })
     } catch (error) {
       state.networkFailure = !signal.aborted
+      state.streamCheck = signal.aborted ? interruption(signal, "request") : "provider-dispatch-failed"
+      sample(started)
       throw error
     }
+    sample(started)
     state.status = response.status
     if (!response.ok) {
-      await response.body?.cancel()
+      state.streamCheck = "provider-http-rejected"
+      void response.body?.cancel().catch(() => {})
       fail()
     }
     // Record a bounded media type. The size limit and SSE validator decide
@@ -189,59 +360,55 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch) {
     const reader = response.body.getReader()
     const cancel = () => { void reader.cancel().catch(() => {}) }
     signal.addEventListener("abort", cancel, { once: true })
-    const chunks = []
-    let size = 0, pending = ""
-    const decoder = new TextDecoder("utf-8", { fatal: true })
-    const validator = streamValidator(model)
-    let report
-    function validateChunk(chunk, final = false) {
-      try {
-        pending += decoder.decode(chunk, { stream: !final })
-        // Split only complete SSE frames, retaining a partial UTF-8/CRLF frame.
-        const frames = pending.split(/\r?\n\r?\n/)
-        pending = frames.pop()
-        for (const frame of frames) validator.accept(frame)
-        if (final) {
-          validator.accept(pending)
-          report = validator.finish()
-        }
-      } catch (error) {
-        state.phase = "stream-validation"
-        state.streamCheck = error instanceof StreamRejection ? error.message : "invalid-stream-encoding"
-        // Expose the fixed transport diagnostic, not a runtime-specific decoder error.
-        if (error instanceof StreamRejection) throw error
-        rejectStream(state.streamCheck)
-      }
-    }
+    const frames = frameReader(streamValidator(model, budget, metrics), budget.eventBytes)
+    let fd, replay
     try {
+      try { fd = privateSpool(options.spoolDirectory ?? tmpdir()) }
+      catch { rejectStream("spool-open-failed") }
       for (;;) {
         signal.throwIfAborted()
         const part = await reader.read()
         signal.throwIfAborted()
         if (part.done) break
-        size += part.value.byteLength
-        if (size > MAX_RESPONSE) {
-          state.streamCheck = "response-too-large"
-          fail()
-        }
-        chunks.push(part.value)
-        validateChunk(part.value)
+        metrics.receivedBytes += part.value.byteLength
+        if (metrics.receivedBytes > budget.streamBytes) rejectStream("response-too-large")
+        frames.push(part.value)
+        try {
+          let written = 0
+          while (written < part.value.byteLength) {
+            const count = writeSync(fd, part.value, written, part.value.byteLength - written)
+            if (count <= 0) rejectStream("spool-write-failed")
+            written += count
+          }
+        } catch { rejectStream("spool-write-failed") }
       }
-      validateChunk(undefined, true)
+      const report = frames.finish()
+      // Transfer ownership to the SDK response stream; no full-body copy.
+      replay = replaySpool(fd, metrics.receivedBytes, signal, state)
+      fd = undefined
+      const response = new Response(replay, {
+        status: 200, headers: { "content-type": "text/event-stream" },
+      })
+      state.completed = true
+      state.phase = "completed"
+      state.usage = report.usage
+      state.answer = report.answer
+      return response
+    } catch (error) {
+      if (replay) void replay.cancel().catch(() => {})
+      state.streamCheck = error instanceof StreamRejection ? error.message
+        : signal.aborted ? interruption(signal, "stream") : "stream-read-failed"
+      if (!["response-too-large", "stream-cancelled", "stream-deadline", "stream-read-failed"].includes(state.streamCheck)) {
+        state.phase = "stream-validation"
+      }
+      throw error
     } finally {
+      if (fd !== undefined) closeSync(fd)
       signal.removeEventListener("abort", cancel)
-      await reader.cancel().catch(() => {})
+      cancel()
       reader.releaseLock()
+      sample(started)
     }
-    const data = new Uint8Array(size)
-    let offset = 0
-    for (const chunk of chunks) { data.set(chunk, offset); offset += chunk.byteLength }
-    state.completed = true
-    state.phase = "completed"
-    state.usage = report.usage
-    state.answer = report.answer
-    // Only a verified terminal stream is returned to native generation.
-    return new Response(data, { status: 200, headers: { "content-type": "text/event-stream" } })
   }
-  return { state, fetch, close() { closed = true } }
+  return { state, fetch, close() { cancelled.abort() } }
 }

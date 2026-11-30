@@ -1,5 +1,9 @@
 # Continue CLI_OPEN
 
+## Extended text transport and self-development retry
+
+Use the hosted checks on the published `chatgpt/dev` SHA and reproduce the synthetic measurements in [test evidence](docs/PRUEBAS.md#extended-text-transport-qualification). For a retry, prepare a fresh isolated checkout at that SHA. Reuse the existing profile and confirm the exact model alias and file disclosure. Request fresh authorization for one `gpt-5.6-luna-fast` text dispatch and an optional second dispatch only for a definite correctable test failure. Keep 300 seconds total, 45 seconds per validation, at most 4 KiB feedback, and the default 16 MiB SSE and 256 KiB answer unless the operator approves different bounds. Share only `implementacion/supervisor/skill_catalog.py` and the previously agreed CLI and compatibility excerpts. Authorize creation of `tests/test_skill_catalog.py`. Keep the old duplicate-results test intact and report its result independently. Preserve any candidate for review with no push or application.
+
 ## Supervised optional native capabilities
 
 Use the read-only local profiles in the README with synthetic providers. The next promotion gate is independent review and explicitly authorized real qualification. Require an official account-session transport and durable budget contract before trying OAuth tools. Qualify external MCP servers and native background workers separately. The independent find-skills mission remains reserved.

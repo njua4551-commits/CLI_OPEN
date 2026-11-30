@@ -1,6 +1,8 @@
 """Portable candidate Git tree and bounded correction policy tests."""
 import hashlib
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 import runpy
@@ -117,6 +119,79 @@ class DevelopmentTests(unittest.TestCase):
         self.assertIn("expected 3", prompts[1])
         self.assertIn("untrusted data", prompts[1])
         self.assertEqual(self.source.read_text(), "VALUE = 1\n")
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and os.geteuid() != 0,
+                         "review requires unprivileged Linux")
+    def test_large_synthetic_proposal_creates_multiple_files_only_in_candidate(self):
+        old_source = "# fixture source\n" * 2048
+        self.source.write_text(old_source)
+        self.git["git"](self.root, "add", self.source.name)
+        self.git["git"](self.root, "commit", "-m", "Large selected source")
+        initial_head = self.git["base_commit"](self.root)
+        initial_refs = self.git["git"](self.root, "show-ref")
+        edits = [
+            {"operation": operation, "path": name, "text": f"# {name} 雪🌋\n" * 3072}
+            for operation, name in (("replace", "example.py"), ("create", "second.py"),
+                                    ("create", "third.py"))
+        ]
+        answer = json.dumps({"edits": edits}, ensure_ascii=False)
+        self.assertGreater(len(answer.encode("utf-8")), 64 * 1024)
+        envelope = json.dumps({"requests": 1, "answer": answer}, ensure_ascii=True).encode("ascii")
+        self.assertGreater(len(envelope), 256 * 1024)
+        calls = []
+        staging = []
+        with tempfile.TemporaryDirectory(prefix="cli-open-editor-fixture-") as artifact_root:
+            for name in ("tools/bun-linux-x64-baseline/bun",
+                         "opencode/packages/cli/dist/cli-linux-x64/bin/opencode"):
+                binary = Path(artifact_root) / name
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.touch()
+
+            def infer(_, prompt):
+                self.assertTrue(json.dumps(old_source) in prompt)
+                calls.append(1)
+                return self.flow["stage_result"](envelope, 0)
+
+            def sandbox(_backend, _mounts, _program, *, writable_workspace):
+                staging.append(writable_workspace)
+                return ["synthetic-editor"]
+
+            execute = subprocess.run
+
+            def editor(command, **kwargs):
+                if command != ["synthetic-editor"]:
+                    return execute(command, **kwargs)
+                for edit in json.loads(kwargs["input"]):
+                    (staging[-1] / edit["path"]).write_text(edit["text"], encoding="utf-8")
+                return subprocess.CompletedProcess(command, 0)
+
+            def validate(root, proposal, approval, command, _seconds, sandbox):
+                self.assertEqual(command, ["python3", "-I", "example.py"])
+                changes = self.workspace["review"](root, proposal["edits"], sandbox)
+                self.assertEqual(self.git["approval"](root, initial_head, changes, edits), approval)
+                tree = self.git["candidate_tree"](root, initial_head, edits, changes,
+                                                  self.workspace["verify_sources"])
+                for edit in edits:
+                    self.assertEqual(self.git["git"](root, "show", f"{tree}:{edit['path']}"),
+                                     edit["text"].encode("utf-8"))
+                return {"tree": tree, "exit_code": 0, "output": ""}
+
+            with (patch.dict(os.environ, {"CLI_OPEN_ARTIFACTS": artifact_root}),
+                  patch("shutil.which", return_value="/usr/bin/bwrap"),
+                  patch("subprocess.run", side_effect=editor)):
+                result = self.flow["develop"](self.options(attempts=1, create=["second.py", "third.py"]),
+                                              sandbox, infer=infer, validate=validate)
+        self.assertEqual(calls, [1])
+        self.assertEqual(result["proposal"]["edits"], edits)
+        self.assertEqual(result["stop_reason"], "tests_passed")
+        self.assertFalse(result["published"])
+        self.assertTrue(staging)
+        self.assertTrue(all(not path.exists() for path in staging))
+        self.assertEqual(self.source.read_text(), old_source)
+        self.assertFalse((self.root / "second.py").exists())
+        self.assertFalse((self.root / "third.py").exists())
+        self.assertEqual(self.git["git"](self.root, "show-ref"), initial_refs)
+        self.assertEqual(self.git["git"](self.root, "status", "--porcelain"), b"")
 
     def test_repeated_proposal_keeps_failed_validation_and_counts_dispatch(self):
         answers = iter(("first", "reordered", "unused"))

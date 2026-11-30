@@ -19,16 +19,21 @@ class ChatGPTTextTests(unittest.TestCase):
 
     def test_prompt_and_source_limits(self):
         for prompt, files in (("x" * 4097, {"a": b"x"}),
-                              ("change", {"a": b"x" * 4097}),
+                              ("change", {"a": b"x" * (128 * 1024 + 1)}),
                               ("change", {"a": b"-----BEGIN PRIVATE KEY-----"})):
             with self.assertRaises(ValueError):
                 self.module["prompt_for"](prompt, files)
 
-    def test_escaped_source_rejected_before_inference(self):
-        # UTF-8 source fits 4096 bytes, but ASCII JSON escaping does not
-        # leave enough room for the full replacement result.
+    def test_serialized_source_requires_room_for_replacement(self):
+        budget = self.module["BUDGETS"]["selected"](SimpleNamespace(answer_bytes=8192))
         with self.assertRaisesRegex(ValueError, "too little room"):
-            self.module["prompt_for"]("change", {"a.py": ("雪" * 1200).encode("utf-8")})
+            self.module["prompt_for"]("change", {"a.py": b"\\ " * 2500}, budget=budget)
+        self.assertIn("雪", self.module["prompt_for"]("change", {"a.py": ("雪" * 6000).encode()}))
+
+    def test_encoded_request_budget_checked_before_inference(self):
+        budget = self.module["BUDGETS"]["selected"](SimpleNamespace(request_bytes=8192))
+        with self.assertRaisesRegex(ValueError, "serialized text request budget"):
+            self.module["prompt_for"]("change", {"a.py": b"\\ " * 2000}, budget=budget)
 
     def test_native_dispatch_count_is_strict_and_legacy_unknown(self):
         import json

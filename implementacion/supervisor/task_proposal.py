@@ -56,7 +56,7 @@ def prepare(source, project, *, project_scope=False):
     return project, name, base
 
 
-def review_answer(answer, target, binding, sandbox, *, read_paths=None, create_paths=()):
+def review_answer(answer, target, binding, sandbox, *, read_paths=None, create_paths=(), answer_limit=MAX_ANSWER_BYTES):
     workspace = runpy.run_path(str(HERE / "workspace.py"))
     git = runpy.run_path(str(HERE / "workspace_git.py"))
     def unique(pairs):
@@ -68,7 +68,7 @@ def review_answer(answer, target, binding, sandbox, *, read_paths=None, create_p
         return result
     project, name, base = target
     try:
-        if not isinstance(answer, str) or len(answer.encode("utf-8")) > MAX_ANSWER_BYTES:
+        if not isinstance(answer, str) or len(answer.encode("utf-8")) > answer_limit:
             raise InvalidProposal("invalid model proposal size")
         decoded = json.loads(answer, object_pairs_hook=unique)
     except (UnicodeError, json.JSONDecodeError):

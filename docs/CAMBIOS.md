@@ -1,5 +1,9 @@
 # Cambios
 
+## Extended text transport
+
+The native text bridge validates bounded SSE frames and replays a private anonymous spool after completion. The same configurable budgets cover ask, chat, propose and develop, including selected source, normalized requests, proposal parsing and bounded JSON handoffs. Full responses remain available when local conversation history is truncated. Native tool-session read reports now keep complete pages within their explicit byte bound. No account request or catalog feature change is part of this checkpoint.
+
 ## Supervised optional native capabilities
 
 - Add opt-in local Responses read batches and native skill selection, with lifetime batch reservations and exact skill permissions.

@@ -10,7 +10,7 @@ HERE = Path(__file__).resolve().parent
 MAX_PROJECT_BYTES = 128 * 1024
 
 
-def capture(root, names):
+def capture(root, names, *, byte_limit=MAX_PROJECT_BYTES):
     if not 1 <= len(names) <= 8 or len(set(names)) != len(names):
         raise ValueError("select one to eight distinct project files")
     root = root.absolute()
@@ -34,7 +34,7 @@ def capture(root, names):
             version, text = captured
             data = text.encode("utf-8")
             size += len(data)
-            if size > MAX_PROJECT_BYTES:
+            if size > byte_limit:
                 raise ValueError("selected files exceed the project byte limit")
             files[name] = data
             digest[name] = [version, hashlib.sha256(data).hexdigest()]
