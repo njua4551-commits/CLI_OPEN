@@ -85,7 +85,8 @@ def preflight(skip_oauth=False):
               (ROOT / "tests", "/tests"), (ROOT / "implementacion", "/implementacion")]
     python("tests/fase5-review.py")
     python("tests/cachyos-text-development.py")
-    python("tests/cachyos-text-development.py", "--correct")
+    # Outer fixture timeout must exceed its bounded 180-second internal deadline.
+    run(sys.executable, "-I", "-B", "tests/cachyos-text-development.py", "--correct", timeout=210)
     run(bun, "test", "tests/chatgpt-text-transport.test.mjs")
     python("tests/fase5-supervisor-stop.py")
     python("tests/fase6-d07-restart.py")
@@ -139,7 +140,8 @@ def main():
             python(f"tests/{fixture}.py")
         run("node", "tests/lectura-web-unit.mjs")
         run("node", "--test", "tests/chatgpt-text-transport.test.mjs", "tests/responses-tool-guard.test.mjs",
-            "tests/tui-panel.test.mjs", "tests/task-request-policy.test.mjs")
+            "tests/tui-panel.test.mjs", "tests/task-request-policy.test.mjs",
+            "tests/chat-finish.test.mjs")
     else:
         if platform.system() != "Linux" or platform.machine() != "x86_64":
             raise SystemExit("BLOCKED: this profile requires Linux x86_64")

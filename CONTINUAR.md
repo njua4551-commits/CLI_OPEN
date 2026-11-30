@@ -1,3 +1,9 @@
+# Follow-up: terminal cutoff (candidate, not release qualified)
+
+The 3fb068a audit passed 13/14 supplementary checks but the SDK continued after length and obscured the diagnostic. Verify the incremental stream observer and the pinned native fixture with both one and three request slots, exactly one actual provider call, no partial answer and no misleading budget exhaustion. The correction fixture now has an outer watchdog aligned to its own deadline and timing traces; its original timeout root cause is not proven. Do not run real inference until all deterministic checks pass.
+
+---
+
 # Output termination follow-up
 
 Verify Chat Completions finish_reason=length with synthetic data. No partial proposal, no automatic retry, no refund. Direct CLI reports fixed diagnostics; qualify-v1 records output_length. Check the pinned SDK's finish mapping on the actual host and record any unclassified provider variant. Responses-specific cutoff classification is implemented in the local gateway/guard and OAuth transport; verify the synthetic fixtures, including wrong response identity and preserved candidate.

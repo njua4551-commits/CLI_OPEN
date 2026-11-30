@@ -62,3 +62,33 @@ export function frameReader(validator, maximum) {
     },
   }
 }
+
+// Observe the authenticated gateway stream before the SDK sees its finish
+// event. Never rewrite provider bytes or synthesize success. The callback
+// runs synchronously, including on fragmented SSE frames.
+export function observeChatFinish(response, maximum, onFinish) {
+  if (!response.ok || !response.body ||
+      response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "text/event-stream") return response
+  const frames = frameReader({
+    accept(frame) {
+      const data = frame.split(/\r?\n/).filter(line => line.startsWith("data:"))
+        .map(line => line.slice(5).trimStart()).join("\n")
+      if (!data || data === "[DONE]") return
+      let event
+      try { event = JSON.parse(data) } catch { return } // gateway/SDK own protocol rejection
+      if (!Array.isArray(event?.choices)) return
+      for (const choice of event.choices) {
+        if (choice?.index === 0 && choice.finish_reason === "length") onFinish("length")
+      }
+    },
+    finish() {},
+  }, maximum)
+  const observed = response.body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      frames.push(chunk)
+      controller.enqueue(chunk)
+    },
+    flush() { frames.finish() },
+  }))
+  return new Response(observed, {status: response.status, statusText: response.statusText, headers: response.headers})
+}

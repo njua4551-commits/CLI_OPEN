@@ -14,6 +14,7 @@ fixture = runpy.run_path(str(ROOT / "tests/d0710-task.py"))
 
 class Provider(fixture["Provider"]):
     def next_chunk(self, body):
+        self.server.requests += 1
         assert "tools" not in body, body.get("tools")
         systems = [message["content"] for message in body["messages"] if message["role"] == "system"]
         assert any("[CLI_OPEN supervisor context]" in content for content in systems)
@@ -28,6 +29,7 @@ class Provider(fixture["Provider"]):
 def main():
     with tempfile.TemporaryDirectory() as directory, ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
         server.observed = False
+        server.requests = 0
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -57,15 +59,20 @@ def main():
             with sqlite3.connect(root / "state/task.sqlite") as db:
                 assert db.execute("SELECT status FROM operation").fetchall() == [("complete",)]
             server.truncate = True
-            cut = subprocess.run(
-                [str(ROOT / "bin/cli-open"), "run", "--informational", "--state", str(root / "cut"),
-                 "--port", str(server.server_port), "--model", "fixture", "--seconds", "60",
-                 "--prompt", "What are you?", "--max-requests", "1"],
-                capture_output=True, text=True, timeout=90)
-            assert cut.returncode == 1 and not cut.stdout, cut.stderr + cut.stdout
-            assert "output token limit" in cut.stderr, cut.stderr
-            with sqlite3.connect(root / "cut/task.sqlite") as db:
-                assert db.execute("SELECT count(*) FROM operation").fetchone() == (1,)
+            for maximum in (1, 3):
+                before = server.requests
+                state = root / f"cut-{maximum}"
+                cut = subprocess.run(
+                    [str(ROOT / "bin/cli-open"), "run", "--informational", "--state", str(state),
+                     "--port", str(server.server_port), "--model", "fixture", "--seconds", "60",
+                     "--prompt", "What are you?", "--max-requests", str(maximum)],
+                    capture_output=True, text=True, timeout=90)
+                assert cut.returncode == 1 and not cut.stdout, cut.stderr + cut.stdout
+                assert "output token limit" in cut.stderr, cut.stderr
+                assert "budget exhausted" not in cut.stderr, cut.stderr
+                assert server.requests - before == 1
+                with sqlite3.connect(state / "task.sqlite") as db:
+                    assert db.execute("SELECT count(*) FROM operation").fetchone() == (1,)
         finally:
             server.shutdown()
             thread.join()

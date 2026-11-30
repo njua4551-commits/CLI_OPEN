@@ -7,6 +7,7 @@ import { createTaskHost } from "./task_sdk"
 import { projectScope } from "./task_project"
 import type { localToolGuard } from "./responses_tool_guard.mjs"
 import { observeLoop, prepareRequest, rescueRequest, describeExposure, describeRegistry } from "./task_request_policy.mjs"
+import { observeChatFinish } from "./sse_frames.mjs"
 import type { Delegation } from "./task_delegation"
 import type { Permission } from "@opencode/core/permission"
 // Optional MCP implementation and its process adapter are loaded only for MCP tasks.
@@ -229,6 +230,10 @@ try {
       fetch: async (input, init) => {
         let request = new Request(input, init)
         if (request.url !== endpoint || request.method !== "POST") throw new Error("destination denied")
+        const truncated = () => Response.json({ error: { message: "Model output token limit reached" } }, { status: 400 })
+        // Native OpenCode may request a continuation after a length finish.
+        // Reject it here, before any new gateway reservation or network call.
+        if (outputTruncated) return truncated()
         const signal = AbortSignal.any([request.signal, cancellation.signal])
         signal.throwIfAborted()
         request = new Request(request, { signal })
@@ -335,6 +340,7 @@ try {
             method: request.method, headers, body: completeProposal ? JSON.stringify(body) : raw, signal: request.signal,
           })
         }
+        if (outputTruncated) return truncated()
         let response: Response
         if (guardedFetch) {
           try { response = await guardedFetch(request) }
@@ -343,7 +349,13 @@ try {
             // error. Do not let the native provider retry with backoff.
             return Response.json({ error: { message: "Native Responses contract rejected" } }, { status: 400 })
           }
-        } else response = await fetch(request, { redirect: "error" })
+        } else {
+          response = await fetch(request, { redirect: "error" })
+          response = observeChatFinish(response, settings.budget.event_bytes, () => {
+            outputTruncated = true
+            terminalFinish = "length"
+          })
+        }
         // The authenticated gateway reserves 429 for a terminal task budget denial.
         // Translate it at the SDK boundary so provider backoff does not retry it.
         if (response.status === 429 || response.headers.has("X-CLI-Open-Budget")) {
@@ -434,7 +446,7 @@ try {
     const history = yield* host.message.list({ sessionID, order: "asc" })
     const lastAssistant = history.data.findLast(message => message.type === "assistant")
     if (lastAssistant?.type === "assistant") {
-      terminalFinish = lastAssistant.finish ?? null
+      if (!outputTruncated) terminalFinish = lastAssistant.finish ?? null
       if (lastAssistant.finish === "length" || lastAssistant.rawFinish === "length" ||
           lastAssistant.rawFinish === "max_output_tokens") outputTruncated = true
     }

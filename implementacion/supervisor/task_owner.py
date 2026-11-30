@@ -455,9 +455,9 @@ def run_owned(options, sandbox, stack):
     for name, target in {"@opencode/sdk": sdk, "@opencode/core": sdk.parent / "core",
                          "effect": sdk / "node_modules/effect"}.items():
         (stage / "node_modules" / name).symlink_to(target)
-    modules = ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_project.ts", "task_request_policy.mjs")
+    modules = ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_project.ts", "task_request_policy.mjs", "sse_frames.mjs")
     if responses:
-        modules += ("responses_tool_guard.mjs", "chatgpt_text_transport.mjs", "sse_frames.mjs", "task_tool_journal.ts")
+        modules += ("responses_tool_guard.mjs", "chatgpt_text_transport.mjs", "task_tool_journal.ts")
     if project or getattr(options, "structured_proposal", False):
         modules += ("task_read_coverage.ts",)
     if delegation != "off":

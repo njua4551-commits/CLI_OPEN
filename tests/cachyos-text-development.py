@@ -94,7 +94,13 @@ def main():
                 failed = [{**edits[0], "text": edits[0]["text"].replace(
                     "# good candidate marker", "# bad candidate marker", 1)}, *edits[1:]]
                 answer_text = json.dumps({"edits": failed}, ensure_ascii=False)
-            return development["stage_result"](synthetic_inference(prompt, answer_text), 0)
+            stage_start = time.monotonic()
+            print(f"synthetic inference {len(calls)} begin", file=sys.stderr, flush=True)
+            try:
+                return development["stage_result"](synthetic_inference(prompt, answer_text), 0)
+            finally:
+                print(f"synthetic inference {len(calls)} elapsed={time.monotonic() - stage_start:.3f}s",
+                      file=sys.stderr, flush=True)
 
         digests = {edit["path"]: hashlib.sha256(edit["text"].encode("utf-8")).hexdigest()
                    for edit in edits}
