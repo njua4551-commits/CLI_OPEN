@@ -207,13 +207,20 @@ def develop(options, sandbox, *, infer=None, review=None, validate=None):
         if result.get("requests") != 1 or not isinstance(result.get("answer"), str):
             raise ValueError("inference did not complete; no automatic retry")
         verify()
-        report = review(result["answer"], target, binding, sandbox, read_paths=list(files),
-                        **({"create_paths": create} if create else {}))
+        receipt = {"attempt": attempt, "requests": 1, "usage": result.get("usage")}
+        try:
+            report = review(result["answer"], target, binding, sandbox, read_paths=list(files),
+                            **({"create_paths": create} if create else {}))
+        except proposal["InvalidProposal"]:
+            if last is None:
+                raise
+            attempts.append({**receipt, "approval": None, "tree": None, "exit_code": None})
+            stop_reason = "invalid_correction"
+            break
         identity = hashlib.sha256(json.dumps(
             sorted(report["proposal"]["edits"], key=lambda edit: edit["path"]),
             sort_keys=True).encode("ascii")).hexdigest()
-        receipt = {"attempt": attempt, "requests": 1, "usage": result.get("usage"),
-                   "approval": report["approval"]}
+        receipt["approval"] = report["approval"]
         if identity in seen:
             attempts.append({**receipt, "tree": None, "exit_code": None})
             stop_reason = "repeated_proposal"

@@ -1,5 +1,13 @@
 # Technical decisions
 
+## Native Responses journal consistency
+
+The native tool journal and gateway ledger share a private SQLite database. The journal stores a SHA-256 of the exact outgoing UTF-8 request. The gateway matches the pending round identifier and digest inside its existing immediate budget transaction. The guard requires a matching completed reservation before releasing tool-call SSE. No raw prompt, tool arguments or results enter these journal tables. A first result is observed from the trusted SDK; later replay must match its digest. Pending rounds and exhausted budgets stop the task.
+
+The pinned Effect SDK exposes native sessions and host-owned fetch configuration. Its `experimental.generate.text` client accepts a prompt and model with no tool parameter. Official plan Responses admits client function declarations while omitting server-side tool and output budgets. A supported account-session binding with durable admission and provider-owned credentials has not been established. The qualified OAuth text path and the synthetic Responses path retain their existing scope. [Official preview contract](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+
+Native Code Mode is **EXISTENTE / CONFIGURABLE**. The equivalent workload uses two separate calls from a direct tool snapshot and one confined `Tool.check` program with two authorized nested calls. Available evidence covers native interpreter and permission behavior. Model-facing activation still requires durable per-operation admission and task-wide cancellation. Native MCP remains **EXISTENTE / PARCIAL**. The explicit synthetic allow policy is its process activation gate, and untrusted reply content is reduced to a fixed success or error. Native skill selection and supervised child session budgets remain open.
+
 ## Supervised native integration checkpoint
 
 | Capability | Classification | Verified interface and remaining gate |

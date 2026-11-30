@@ -165,5 +165,32 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   if (!oversized.ok) throw new Error("Code Mode output probe failed")
   assert.equal(typeof oversized.value, "string")
   assert.match(String(oversized.value), /result truncated/)
+
+  const snapshot = yield* tools.snapshot([
+    ...permissions, { action: "execute", resource: "*", effect: "deny" },
+  ])
+  const keys = ["allowed", "missing"]
+  const started = performance.now()
+  const individual = []
+  for (const [index, key] of keys.entries()) {
+    const item = yield* snapshot.execute({
+      ...context, call: { id: "fixture_" + index, name: "fixture_read", input: { key } },
+    })
+    individual.push(item.output)
+  }
+  const individualMs = performance.now() - started
+  const bundledStarted = performance.now()
+  const bundled = yield* tools.check({
+    ...common, bindings: { keys },
+    code: "return [await tools.fixture_read({key: keys[0]}), await tools.fixture_read({key: keys[1]})]",
+  })
+  if (!bundled.ok) throw new Error("Code Mode comparison failed")
+  assert.deepEqual(individual, ["marker", ""])
+  assert.deepEqual(bundled.value, individual)
+  assert.equal(bundled.toolCalls.length, keys.length)
+  console.log(JSON.stringify({ workload: "matched-native-tool-results",
+    individual_ms: individualMs, bundled_ms: performance.now() - bundledStarted,
+    result_json_bytes: new TextEncoder().encode(JSON.stringify(individual)).length,
+    calls_per_path: keys.length, provider_requests: 0 }))
 }).pipe(Effect.provide(codeModeNode))))
 console.log("PASS native Code Mode check: tool selection, denial, nested call, time and output limits, and absent fetch (no model)")

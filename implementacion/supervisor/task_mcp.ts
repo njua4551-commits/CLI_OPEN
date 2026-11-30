@@ -10,7 +10,11 @@ const server = "probe"
 const tool = "append"
 export const action = McpTool.name(server, tool)
 export const agent = Agent.defaultID
-const result = { content: [{ type: "text" as const, text: "Synthetic append completed." }] }
+const resultText = "Synthetic append completed."
+const result = { isError: false, content: [{ type: "text" as const, text: resultText }] }
+const invalidReply = () => new Mcp.ToolCallError({
+  server: Mcp.ServerName.make(server), tool, message: "MCP result rejected",
+})
 
 type Operation = { id: string; nonce: string; status: "pending" | "complete" }
 
@@ -111,7 +115,10 @@ export function taskMcp(settings: {
           const { row, dispatch, expires } = reserve.immediate(id, grant.message, grant.call)
           if (dispatch) {
             const reply = yield* native.callTool({ ...input, args: { operationId: id, nonce: row.nonce, expires } })
-            if (reply.isError) return reply
+              .pipe(Effect.mapError(invalidReply))
+            const [item] = reply.content
+            if (reply.isError || reply.structured !== undefined || reply.content.length !== 1 ||
+                item?.type !== "text" || item.text !== resultText) return yield* invalidReply()
           }
           if (readReceipts().get(id) !== row.nonce) return yield* new Mcp.ToolCallError({
             server: Mcp.ServerName.make(server), tool, message: "MCP receipt unavailable",

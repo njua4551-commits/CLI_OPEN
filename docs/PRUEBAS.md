@@ -1,5 +1,13 @@
 # Pruebas y evidencia
 
+## Native Responses journal consistency
+
+Base `37cc144` passed all hosted profiles. Focused regressions cover mismatched and repeated wire payloads, missing provider completion, journal transaction rollback, immutable result replay, cancellation before tool release, and the real SDK synthetic read with a one-call budget. The correction test checks that an invalid second answer retains the first validation and consumes no third dispatch. Portable discovered 117 Python tests with two skips. Linux passed. [Base CI](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46334331044)
+
+The native comparison checked two tool invocations in each path and identical 13-byte result JSON. One focused synthetic sample measured 2.49 ms direct and 11.23 ms bundled. The fixture made zero provider requests, so it cannot measure model token savings. Reproduce with `python3 -I -B tests/d079-sdk-admission.py`.
+
+Two traced synthetic read pairs on the checkpoint worktree reported 1,631 native and 1,674 supervised estimated request JSON tokens. Median supervised SDK imports took 1.185 s and the synchronous prompt dispatch stage took 3.659 s. The measurements overlapped local verification and quantify stage timings for that run. They do not establish a startup improvement. Reproduce with `python3 -I -B tests/f8-measure.py matched-read --startup-trace --runs 2`. No account inference was used.
+
 ## Supervised native integration checkpoint
 
 Runtime `e95261f5fd905de7a992d01fca5169348b2e811c` passed hosted Portable, Linux and OpenCode. Local Portable passed with 115 discovered Python tests, including two skips, plus its auxiliary fixtures. Local Linux passed isolation, gateway, concurrency, cancellation and recovery checks. The repeated-proposal regression submits the same two edits in reverse order and verifies two model receipts, one validation and no third dispatch or source write. The pinned Code Mode fixture passed tool selection, denied nested calls, call budget, time limit, output truncation and absence of fetch. OAuth account traffic was zero. [CI](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46332730860)

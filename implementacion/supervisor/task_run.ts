@@ -5,7 +5,7 @@ import { makeMemoryDriver } from "@opencode/core/environment/index"
 import { DateTime, Effect, Layer } from "effect"
 import { createTaskHost } from "./task_sdk"
 import { projectScope } from "./task_project"
-import { localToolGuard } from "./responses_tool_guard.mjs"
+import type { localToolGuard } from "./responses_tool_guard.mjs"
 // Optional MCP implementation and its process adapter are loaded only for MCP tasks.
 const entryAt = performance.now()
 
@@ -137,7 +137,10 @@ try {
   const report = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     let previousIdle: number | undefined
     if (settings.responses) {
-      const { openToolJournal } = yield* Effect.promise(() => import("./task_tool_journal"))
+      const [{ openToolJournal }, { localToolGuard }] = yield* Effect.promise(() => Promise.all([
+        import("./task_tool_journal"),
+        import("./responses_tool_guard.mjs"),
+      ]))
       const journal = yield* Effect.acquireRelease(
         Effect.sync(() => openToolJournal(settings.toolJournal!.path, {
           session: settings.session, workspace: settings.workspace, model: settings.model,
@@ -167,6 +170,7 @@ try {
           ],
           ...(settings.mcp ? { mcp: { servers: { probe: {
             type: "local", protocol: "legacy", codemode: false, command: settings.mcp.command,
+            disabled: settings.mcp.permission !== "allow",
           } } } } : {}),
           providers: { [provider]: {
             package: settings.responses ? "@opencode/ai/providers/openai" : "@opencode/ai/providers/openai-compatible",

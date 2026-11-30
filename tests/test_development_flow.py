@@ -8,6 +8,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 HERE = ROOT / "implementacion/supervisor"
@@ -64,6 +65,32 @@ class DevelopmentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "approval"):
             self.flow["develop"](self.options(approve_test_feedback=False), None,
                                  infer=lambda *_: self.fail("unexpected inference"))
+
+    def test_invalid_correction_preserves_last_tested_candidate(self):
+        proposal = runpy.run_path(str(HERE / "task_proposal.py"))
+        edits = [{"operation": "replace", "path": "example.py", "text": "VALUE = 2\n"}]
+        answers = iter(("first", "{malformed", "unused"))
+        validation = {"tree": "candidate", "exit_code": 1, "output": "expected 3"}
+
+        def infer(*_):
+            return {"requests": 1, "answer": next(answers)}
+
+        def review(answer, *args, **kwargs):
+            if answer == "first":
+                return {"approval": "reviewed", "proposal": {"edits": edits}}
+            return proposal["review_answer"](answer, *args, **kwargs)
+
+        original = runpy.run_path
+        with patch.object(runpy, "run_path", side_effect=lambda path:
+                          proposal if Path(path).name == "task_proposal.py" else original(path)):
+            result = self.flow["develop"](self.options(attempts=3), None, infer=infer,
+                                          review=review, validate=lambda *_: validation)
+        self.assertEqual(result["stop_reason"], "invalid_correction")
+        self.assertEqual(result["validation"], validation)
+        self.assertEqual(result["requests"], 2)
+        self.assertIsNone(result["attempts"][-1]["approval"])
+        self.assertEqual(next(answers), "unused")
+        self.assertEqual(self.source.read_text(), "VALUE = 1\n")
 
     def test_successful_second_candidate_uses_fixed_command(self):
         prompts = []

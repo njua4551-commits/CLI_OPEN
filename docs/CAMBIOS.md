@@ -1,5 +1,12 @@
 # Cambios
 
+## Native Responses journal consistency
+
+- Bind each supervised local Responses reservation to its pending round and exact outbound payload. Require completed gateway accounting before releasing model tool calls.
+- Preserve the last tested candidate and record the dispatch when a correction is malformed or outside the selected edit scope.
+- Load the Responses guard and journal only for a Responses task. Skip synthetic MCP process startup under deny policy and check reply content before returning a fixed receipt message.
+- Compare equivalent direct and bundled operations through the pinned native tool registry.
+
 ## Supervised native integration checkpoint
 
 - Preserve the prior failed candidate and validation evidence when a correction repeats an earlier proposal. Count the completed model dispatch and report the stop reason.

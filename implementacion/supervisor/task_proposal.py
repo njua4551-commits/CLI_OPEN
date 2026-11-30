@@ -14,6 +14,10 @@ MAX_PROMPT_BYTES = 4096
 MAX_ANSWER_BYTES = 8192
 
 
+class InvalidProposal(ValueError):
+    """The model answer cannot be reviewed within the selected scope."""
+
+
 def instruction(prompt, propose=False):
     if not isinstance(prompt, str) or not prompt.strip() or "\0" in prompt:
         raise ValueError("invalid user instruction")
@@ -59,34 +63,39 @@ def review_answer(answer, target, binding, sandbox, *, read_paths=None, create_p
         result = {}
         for key, value in pairs:
             if key in result:
-                raise ValueError("duplicate proposal key")
+                raise InvalidProposal("duplicate proposal key")
             result[key] = value
         return result
     project, name, base = target
-    if not isinstance(answer, str) or len(answer.encode("utf-8")) > MAX_ANSWER_BYTES:
-        raise ValueError("invalid model proposal size")
     try:
+        if not isinstance(answer, str) or len(answer.encode("utf-8")) > MAX_ANSWER_BYTES:
+            raise InvalidProposal("invalid model proposal size")
         decoded = json.loads(answer, object_pairs_hook=unique)
+    except (UnicodeError, json.JSONDecodeError):
+        raise InvalidProposal("invalid model proposal JSON") from None
     except RecursionError:
-        raise ValueError("model proposal nesting exceeds the parser limit") from None
+        raise InvalidProposal("model proposal nesting exceeds the parser limit") from None
     if name is not None:
         if not isinstance(decoded, dict) or set(decoded) != {"text"} or not isinstance(decoded["text"], str):
-            raise ValueError("model proposal must contain exactly one text field")
+            raise InvalidProposal("model proposal must contain exactly one text field")
         decoded = {"edits": [{"operation": "replace", "path": name, "text": decoded["text"]}]}
         binding = {name: [binding["source_version"], binding["source_digest"]]}
         read_paths = [name]
-    edits = workspace["parse_request"](io.BytesIO(json.dumps(decoded).encode("ascii")))
+    try:
+        edits = workspace["parse_request"](io.BytesIO(json.dumps(decoded).encode("ascii")))
+    except ValueError:
+        raise InvalidProposal("invalid model proposal edits") from None
     allowed_create = set(create_paths)
     if (name is not None and allowed_create or not allowed_create <= set(binding)
             or any(binding[path] != [None, None] for path in allowed_create)):
         raise ValueError("invalid new-file authorization")
     if any(edit["path"] not in binding or edit["operation"] !=
            ("create" if edit["path"] in allowed_create else "replace") for edit in edits):
-        raise ValueError("model proposal exceeds the selected files")
+        raise InvalidProposal("model proposal exceeds the selected files")
     if not {edit["path"] for edit in edits if edit["operation"] == "replace"} <= set(read_paths or ()):
-        raise ValueError("model proposed a replacement without reading its complete source")
+        raise InvalidProposal("model proposed a replacement without reading its complete source")
     if any(hashlib.sha256(edit["text"].encode("utf-8")).hexdigest() == binding[edit["path"]][1] for edit in edits):
-        raise ValueError("model proposed an unchanged replacement")
+        raise InvalidProposal("model proposed an unchanged replacement")
     sources = [
         {"path": path, "before_version": version, "before_sha256": digest}
         for path, (version, digest) in binding.items()

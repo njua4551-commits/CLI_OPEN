@@ -1,5 +1,9 @@
 # Project state
 
+## Native Responses journal consistency
+
+Base `37cc144041948bbe5896696362bf1c137dd9479f` passed hosted CI. The gateway now binds each supervised Responses reservation to the pending round and the SHA-256 of the exact request bytes. The host checks durable provider completion before releasing verified tool calls. Malformed corrections retain the last tested candidate. The synthetic MCP profile starts a server only for an allow policy and normalizes tool failures. Account-backed tools and production Code Mode remain gated. [Evidence](docs/PRUEBAS.md#native-responses-journal-consistency)
+
 ## Supervised native integration checkpoint
 
 Base `dfdc390fc738ac340f7499c7892b0cceabf9870e`, SDK `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`. Repeated correction proposals retain the last tested candidate and account for the second dispatch. The native Code Mode fixture probes execution time and returned output. The local Responses profile retains its existing read/glob/grep scope and durable budgets. Runtime `e95261f5fd905de7a992d01fca5169348b2e811c` passed the three hosted profiles. Two-run synthetic context, search and matched-read measurements are recorded. The independent audit and an explicitly authorized real validation remain gates for promotion to main. [Evidence](docs/PRUEBAS.md#supervised-native-integration-checkpoint) · [Audit](docs/DECISIONES.md#supervised-native-integration-checkpoint)

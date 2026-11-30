@@ -1,5 +1,9 @@
 # Continue CLI_OPEN
 
+## Native Responses journal consistency
+
+Audit the reservation predicate in `task_ledger.py` and the matching completion check in `task_tool_journal.ts`. Check that cancellation retains its uncertain reservation and that the first recorded tool result comes from the trusted SDK history. Reproduce the native tool comparison with `tests/d079-sdk-admission.py` and the startup trace with `tests/f8-measure.py matched-read --startup-trace --runs 2`. Before enabling a production Code Mode profile, qualify accounting for every nested operation and cancellation of the whole task. Keep account validation separately authorized and keep find-skills reserved.
+
 ## Supervised native integration checkpoint
 
 Use the synthetic OpenCode profile with `--skip-oauth` for regressions. The next production gate is a supported credential-preserving admission interface with persistent accounting for native account tools. After independent review, authorize a separate text and correction qualification against a disposable project and the existing private OAuth profile. Use two approved stateless text dispatches at most, a fixed isolated test, and record account-reported usage, candidate integrity and the stop reason. A tool-session trial requires its own offline qualification first. Promote to main after the independent audit and relevant real validation. The find-skills mission remains deferred.

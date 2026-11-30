@@ -327,8 +327,10 @@ def run_owned(options, sandbox, stack):
     for name, target in {"@opencode/sdk": sdk, "@opencode/core": sdk.parent / "core",
                          "effect": sdk / "node_modules/effect"}.items():
         (stage / "node_modules" / name).symlink_to(target)
-    for module in ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_project.ts", "responses_tool_guard.mjs",
-                   "task_tool_journal.ts"):
+    modules = ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_project.ts")
+    if responses:
+        modules += ("responses_tool_guard.mjs", "task_tool_journal.ts")
+    for module in modules:
         shutil.copyfile(HERE / module, stage / module)
     if mcp:
         shutil.copyfile(HERE / "task_mcp.ts", stage / "task_mcp.ts")
