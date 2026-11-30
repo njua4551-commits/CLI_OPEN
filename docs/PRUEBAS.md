@@ -1,5 +1,18 @@
 # Pruebas y evidencia
 
+## Independent audit of b46b10e (2026-11-30)
+
+Evidence for the full audit is in `docs/AUDITORIA_V1_b46b10e.md`.
+
+- GitHub Actions run `46518802456`: `portable`, `Linux / linux` and `Linux / opencode` all success on exactly `b46b10e`.
+- `test_local_acceptance.py` 14 OK, `test_runtime_integrity.py` 2 OK, `task-request-policy.test.mjs` + `chat-finish.test.mjs` 23 pass, `task-read-coverage.ts` PASS, `cachyos-v1-gate.py` PASS in 53.5 s. The gate asserts `temperature == 0` and `seed == 42` on the provider wire payload and rejects `enum`/`const` in the informational schemas.
+- Suites with `--skip-oauth`: portable PASS (175 unittest tests, 1 skipped, 90 Node tests, 44.7 s), linux PASS (32.2 s), opencode PASS (665.9 s). Only an external deadline was used; internal limits were unchanged.
+- `qualify-v1 --local-seed 42` against Qwen3-1.7B Q4_K_M: identity PASS (763/507 tokens), `optional_capabilities` FAIL with `failed_fields: ["optional"]` and answer `{"optional":[],"approval":"operator","shell":false,"external_mcp":false}`. The gate stops after the first failure, so `file_read` and `project_read` were not executed.
+- Nine informational questions at temperature 0/seed 42: 6100 input and 2177 output tokens, 373 s total, zero reads and zero exposed tools. Q3–Q8 deny any capability; Q9 invents implementation details while quoting the real 8192/768/131072 budgets.
+- OAuth and self-improvement were not executed; the gate recorded `blocked_by_gate`.
+
+Reproduce the real-model stage with llama.cpp `b12753`, 4 threads, 4 slots of 8192 context and `--alias qwen3-1.7b-q4_k_m`; without the alias the gateway rejects the SSE stream as an unexpected model. No retry is permitted after a gate failure.
+
 ## Capability awareness deterministic foundation
 
 Baseline `c4b2b8a`. These checks use synthetic providers on loopback and do not establish a model-level score change.

@@ -1,5 +1,11 @@
 # Cambios
 
+## Audit documentation for b46b10e
+
+- Add `docs/AUDITORIA_V1_b46b10e.md` with the independent audit: environment, CI and local results, gate controls, the nine original answers, consumption, protocol comparison and next steps.
+- Record in `ESTADO.md`, `CONTINUAR.md` and `README.md` that the deterministic layer passes while the real Qwen3-1.7B gate still fails `optional_capabilities`, leaving V1 unqualified.
+- Document the operational requirement to serve llama.cpp with `--alias` matching the profile model name; without it the gateway rejects streams that echo a filesystem path. No product code or acceptance criterion changed.
+
 ## Capability awareness phase
 
 - Add a deterministic capability registry and a compact identity block generated from effective supervisor settings; expose the inventory through the read-only `capabilities` command.

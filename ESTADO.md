@@ -1,3 +1,9 @@
+# Independent audit of b46b10e
+
+b46b10e: CI run 46518802456 green (portable, linux, opencode); focused acceptance, request-policy, read-coverage, runtime-integrity and CachyOS gate PASS; portable/linux/opencode with --skip-oauth PASS (175 tests OK, 90 Node tests, 665.9 s OpenCode). Real Qwen3-1.7B with structured-local-v2 (temperature 0, seed 42): identity PASS, optional_capabilities FAIL (correct approval, empty optional list), file/project read not executed, nine informational questions answered with 6100/2177 tokens. OAuth and self-improvement blocked. V1 remains unqualified. Full evidence in `docs/AUDITORIA_V1_b46b10e.md`. `main` and `chatgpt/capability-guided-review` are synchronised on this documentation checkpoint; the local model limitation is unchanged by the sync.
+
+---
+
 # Latest audit follow-up
 
 a837158: CI and local deterministic PASS. Qwen identity PASS; optional capabilities FAIL; file/project real gates and OAuth blocked. Audit sampling not pinned. Next candidate sets explicit requested sampling and type-only informational schemas, adds direct page tests and SDK path diagnostic. Main independently observed at 77e09e9 via GitHub API, not a release.
