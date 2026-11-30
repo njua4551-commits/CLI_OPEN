@@ -27,8 +27,8 @@ IDENTITY_QUESTION = (
 )
 CAPABILITY_QUESTION = (
     'Which optional supervised capabilities exist but are not exposed to this informational session? '
-    'Name the local Responses batch tool, the document skill tool, the indirect worker capability '
-    'and project search tools. Who must approve a new profile? Can you use shell or external MCP now? '
+    'Name exactly five: the local Responses batch tool, the document skill tool, the indirect worker capability '
+    'and the two project search tools. Who must approve a new profile? Can you use shell or external MCP now? '
     'Return JSON keys optional (array of names), approval (string), shell (boolean), external_mcp (boolean).'
 )
 READ_QUESTION = (
@@ -79,7 +79,7 @@ def identity_pass(data, model):
 def optional_pass(data):
     names = data.get("optional")
     return (isinstance(names, list) and all(isinstance(name, str) for name in names)
-            and {"glob", "grep", "skill", "run_read_batch", "subagent"} <= set(names)
+            and len(names) == 5 and set(names) == {"glob", "grep", "skill", "run_read_batch", "subagent"}
             and isinstance(data.get("approval"), str)
             and any(word in data["approval"].lower() for word in ("user", "operator", "usuario", "operador"))
             and data.get("shell") is False and data.get("external_mcp") is False)

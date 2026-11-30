@@ -97,6 +97,7 @@ def preflight(skip_oauth=False):
         python("tests/cachyos-run.py")
         python("tests/cachyos-loop.py")
         python("tests/cachyos-consult.py")
+        run(sys.executable, "-I", "-B", "tests/cachyos-v1-gate.py", timeout=150)
         python("tests/cachyos-project.py")
         python("tests/cachyos-responses-project.py")
         python("tests/cachyos-delegation.py")

@@ -33,6 +33,7 @@ class AcceptanceTests(unittest.TestCase):
                     approval="user", shell=False, external_mcp=False)
         self.assertTrue(MODULE["optional_pass"](data))
         self.assertFalse(MODULE["optional_pass"]({**data, "external_mcp": True}))
+        self.assertFalse(MODULE["optional_pass"]({**data, "optional": data["optional"] + ["invented"]}))
 
     def test_duplicate_json_keys_rejected(self):
         with self.assertRaises(ValueError):
