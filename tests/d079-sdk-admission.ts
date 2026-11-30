@@ -4,7 +4,13 @@ import { join } from "node:path"
 import { strict as assert } from "node:assert"
 import { OpenCode, AbsolutePath, Location } from "@opencode/sdk/effect"
 import { makeMemoryDriver } from "@opencode/core/environment/index"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
+import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
+import { Location as CoreLocation } from "@opencode/core/location"
+import { Tool } from "@opencode/core/tool"
+import { Agent } from "@opencode/core/agent"
+import { Session } from "@opencode/core/session"
+import { SessionMessage } from "@opencode/core/session/message"
 import { createTaskHost } from "../implementacion/supervisor/task_sdk"
 
 const home = mkdtempSync("/tmp/cli-open-sdk-admission-")
@@ -72,3 +78,78 @@ try {
 } finally {
   rmSync(home, { recursive: true, force: true })
 }
+
+
+// Qualify the native no-model, no-fetch execution API. Do not add this
+// capability to the production agent until nested permissions, persistence,
+// and a shared task budget are qualified.
+const codeModeNode = AppNodeBuilder.build(Tool.node, [
+  CoreLocation.node.replace(CoreLocation.boundNode({ directory: AbsolutePath.make("/tmp") })),
+])
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const tools = yield* Tool.Service
+  let reads = 0, hidden = 0
+  yield* tools.transform(editor => {
+    editor.add({
+      name: "fixture_read",
+      description: "Read synthetic data only",
+      input: Schema.Struct({ key: Schema.String }),
+      output: Schema.String,
+      execute: ({ key }) => Effect.sync(() => { reads++; return { output: key === "allowed" ? "marker" : "" } }),
+    })
+    editor.add({
+      name: "fixture_hidden",
+      description: "Never authorized in this fixture",
+      input: Schema.Struct({}),
+      output: Schema.String,
+      execute: () => Effect.sync(() => { hidden++; return { output: "unselected" } }),
+    })
+  })
+  const context = {
+    sessionID: Session.ID.make("ses_codemode_fixture"),
+    agent: Agent.ID.make("build"),
+    messageID: SessionMessage.ID.create(),
+    progress: () => Effect.void,
+  }
+  const permissions = [
+    { action: "*", resource: "*", effect: "deny" as const },
+    { action: "execute", resource: "*", effect: "allow" as const },
+    { action: "fixture_read", resource: "*", effect: "allow" as const },
+  ]
+  const common = {
+    tools: ["fixture_read", "fixture_hidden"], bindings: { selected: "allowed" },
+    permissions, context, limits: { timeoutMs: 1000, maxToolCalls: 2, maxOutputBytes: 1024 },
+  }
+  const result = yield* tools.check({ ...common, code: "return await tools.fixture_read({key: selected})" })
+  assert.equal(result.ok, true)
+  if (!result.ok) throw new Error("native Code Mode read rejected")
+  assert.equal(result.value, "marker")
+  assert.equal(result.toolCalls.length, 1)
+  assert.equal(reads, 1)
+  const denied = yield* tools.check({ ...common, code: "return await tools.fixture_hidden({})" })
+  assert.equal(denied.ok, false)
+  assert.equal(hidden, 0)
+  const omitted = yield* tools.check({ ...common, tools: [], code: "return await tools.fixture_read({key: selected})" })
+  assert.equal(omitted.ok, false)
+  assert.equal(reads, 1)
+  const exhausted = yield* tools.check({
+    ...common, limits: { ...common.limits, maxToolCalls: 1 },
+    code: "await tools.fixture_read({key: selected}); return await tools.fixture_read({key: selected})",
+  })
+  assert.equal(exhausted.ok, false)
+  if (exhausted.ok) throw new Error("nested call budget was not enforced")
+  assert.equal(exhausted.error.kind, "ToolCallLimitExceeded")
+  assert.equal(reads, 2)
+  const disabled = yield* tools.check({
+    ...common, permissions: [{ action: "*", resource: "*", effect: "deny" as const }],
+    code: "return await tools.fixture_read({key: selected})",
+  })
+  assert.equal(disabled.ok, false)
+  assert.equal(reads, 2)
+  const network = yield* tools.check({ ...common, code: "return typeof fetch" })
+  assert.equal(network.ok, true)
+  if (!network.ok) throw new Error("native Code Mode global probe failed")
+  assert.equal(network.value, "undefined")
+  assert.equal(hidden, 0)
+}).pipe(Effect.provide(codeModeNode))))
+console.log("PASS native Code Mode check: selection, deny policy, nested call budget and absent fetch (no model)")

@@ -1,4 +1,4 @@
-"""Exercise the pinned Effect SDK recovery gate in a clean Linux namespace."""
+"""Exercise the pinned SDK admission and confined Code Mode check in a clean Linux namespace."""
 import hashlib
 from pathlib import Path
 import runpy
@@ -42,7 +42,7 @@ def main():
         command = supervisor["bubblewrap_command"](backend, mounts, [
             "/usr/bin/env", "HOME=/tmp", "/fixture/bun", "--no-install", "/stage/tests/d079-sdk-admission.ts",
         ])
-        subprocess.run(command, env={}, check=True, timeout=30)
+        subprocess.run(command, env={}, check=True, timeout=45)
 
 
 if __name__ == "__main__":
