@@ -116,9 +116,17 @@ def main():
             assert report["local_responses"]["reported_prompt_tokens"] == 39
             assert report["local_responses"]["reported_completion_tokens"] == 21
             assert report["local_responses"]["account_backed"] is False
+            assert report["local_responses"]["tool_call_limit"] == 32
+            assert report["local_responses"]["admitted_tool_calls"] == 2
+            assert report["local_responses"]["observed_tool_results"] == 2
             with sqlite3.connect(state / "task.sqlite") as db:
                 assert db.execute("SELECT model FROM task").fetchone() == ("fixture|responses",)
                 assert db.execute("SELECT status FROM operation ORDER BY id").fetchall() == [("complete",)] * 3
+                assert db.execute("SELECT status, terminal FROM native_tool_round ORDER BY id").fetchall() == [
+                    ("complete", 0), ("complete", 0), ("complete", 1)]
+                rows = db.execute("SELECT call_hash, args_hash, result_hash FROM native_tool_call").fetchall()
+                assert len(rows) == 2 and all(len(value) == 64 for row in rows for value in row)
+                assert MARKER.encode() not in (state / "task.sqlite").read_bytes()
             assert (project / "selected.txt").read_text() == MARKER + "\n"
             assert (project / "outside.txt").read_text() == DECOY + "\n"
             bad_state = root / "bad"
@@ -129,6 +137,23 @@ def main():
                                  capture_output=True, text=True, timeout=10)
             assert bad.returncode != 0 and not bad_state.exists()
             assert len(server.requests) == 3
+            # Exhaustion occurs before the second tool call reaches the SDK,
+            # even though its provider round has already consumed budget.
+            server.requests.clear()
+            limited_state = root / "limited"
+            limited_command = list(command)
+            limited_command[limited_command.index("--state") + 1] = str(limited_state)
+            limited = subprocess.run([*limited_command, "--max-tool-calls", "1"],
+                                     capture_output=True, text=True, timeout=100)
+            assert limited.returncode != 0 and len(server.requests) == 2, (
+                limited.stderr, server.failures, len(server.requests))
+            assert "journal-completion" in limited.stderr
+            with sqlite3.connect(limited_state / "task.sqlite") as db:
+                assert db.execute("SELECT status, terminal FROM native_tool_round ORDER BY id").fetchall() == [
+                    ("complete", 0), ("pending", 0)]
+                assert db.execute("SELECT count(*), count(result_hash) FROM native_tool_call").fetchone() == (1, 1)
+            assert (project / "selected.txt").read_text() == MARKER + "\n"
+            assert (project / "outside.txt").read_text() == DECOY + "\n"
         finally:
             server.shutdown()
             thread.join()

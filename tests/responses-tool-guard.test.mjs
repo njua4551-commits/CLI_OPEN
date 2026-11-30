@@ -191,3 +191,35 @@ test("a function removed from the SDK catalog cannot be executed via provider ou
   await assert.rejects(guard(request()))
   assert.equal(sends, 1)
 })
+
+
+test("journal admission precedes dispatch and completed calls are persisted before the SDK sees SSE", async () => {
+  const endpoint = "http://127.0.0.1:1234/v1/responses"
+  const order = []
+  const guard = localToolGuard(endpoint, "fixture", allowed, async () => {
+    order.push("send")
+    return new Response(toolStream, { headers: { "content-type": "text/event-stream" } })
+  }, () => {}, {
+    begin(body) { assert.equal(body.store, false); order.push("reserve"); return 1 },
+    finish(id, verified) {
+      assert.equal(id, 1)
+      assert.equal(verified.calls.size, 1)
+      order.push("commit")
+      throw Error("simulated durable write failure")
+    },
+  })
+  const request = () => new Request(endpoint, { method: "POST", body: JSON.stringify(base) })
+  await assert.rejects(guard(request()))
+  assert.deepEqual(order, ["reserve", "send", "commit"])
+  await assert.rejects(guard(request()))
+  assert.deepEqual(order, ["reserve", "send", "commit"])
+})
+
+test("failed durable admission prevents any provider dispatch", async () => {
+  const endpoint = "http://127.0.0.1:1234/v1/responses"
+  let sends = 0
+  const guard = localToolGuard(endpoint, "fixture", allowed, async () => { sends++; throw Error("unexpected") },
+    () => {}, { begin() { throw Error("state unavailable") }, finish() { throw Error("unexpected") } })
+  await assert.rejects(guard(new Request(endpoint, { method: "POST", body: JSON.stringify(base) })))
+  assert.equal(sends, 0)
+})

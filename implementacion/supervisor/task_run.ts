@@ -19,6 +19,7 @@ const settings = await Bun.stdin.json() as {
   userInstruction?: string
   structuredProposal?: boolean
   responses?: boolean
+  toolJournal?: { path: string; maxCalls: number }
   projectFiles?: Record<string, number>
   mcp?: { permission: "allow" | "deny"; identity: string; ledger: string; receipts: string; command: string[] }
 }
@@ -33,9 +34,8 @@ const baseURL = `http://127.0.0.1:${settings.port}/v1`
 const endpoint = baseURL + (settings.responses ? "/responses" : "/chat/completions")
 const provider = "supervised"
 const model = Model.Ref.make({ providerID: Provider.ID.make(provider), id: Model.ID.make(settings.model) })
-const guardedFetch = settings.responses ? localToolGuard(endpoint, settings.model,
-  settings.projectFiles ? ["read", "glob", "grep"] : ["read"], globalThis.fetch,
-  (stage: string, check: string) => console.error("Native Responses rejected: " + stage + "/" + check)) : undefined
+const toolNames = settings.projectFiles ? ["read", "glob", "grep"] : ["read"]
+let guardedFetch: ReturnType<typeof localToolGuard> | undefined
 const info = { type: "file" as const, size: settings.size, mtimeMs: 0 }
 const project = settings.projectFiles ? projectScope(settings.directory, settings.projectFiles) : undefined
 const stat = (path: string) => project
@@ -127,7 +127,7 @@ async function sandboxSpawner(expected?: string[]) {
 
 try {
   if (settings.responses && (!settings.userInstruction || settings.remoteRead || settings.recover ||
-      settings.resume || settings.mcp || settings.structuredProposal)) {
+      settings.resume || settings.mcp || settings.structuredProposal || !settings.toolJournal)) {
     throw new Error("invalid fresh local Responses profile")
   }
   const mcpModule = settings.mcp ? await import("./task_mcp") : undefined
@@ -136,6 +136,18 @@ try {
   let firstProvider = true
   const report = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     let previousIdle: number | undefined
+    if (settings.responses) {
+      const { openToolJournal } = yield* Effect.promise(() => import("./task_tool_journal"))
+      const journal = yield* Effect.acquireRelease(
+        Effect.sync(() => openToolJournal(settings.toolJournal!.path, {
+          session: settings.session, workspace: settings.workspace, model: settings.model,
+          maxCalls: settings.toolJournal!.maxCalls, names: toolNames,
+        })),
+        value => Effect.sync(() => value.close()),
+      )
+      guardedFetch = localToolGuard(endpoint, settings.model, toolNames, globalThis.fetch,
+        (stage: string, check: string) => console.error("Native Responses rejected: " + stage + "/" + check), journal)
+    }
     const mcp = settings.mcp && mcpModule && (yield* Effect.acquireRelease(
       Effect.sync(() => mcpModule.taskMcp({ ...settings, ...settings.mcp! })),
       (owner) => Effect.sync(owner.close),

@@ -98,7 +98,7 @@ def policy_files(mcp=False):
     """Return every source file bound to the recovery policy digest."""
     files = [HERE / "task_run.ts", HERE / "task_sdk.ts", HERE / "task_trace.ts", HERE / "task_read_worker.py",
              HERE / "task_owner.py", HERE / "workspace.py", HERE / "workspace_limits.py",
-             HERE / "responses_tool_guard.mjs",
+             HERE / "responses_tool_guard.mjs", HERE / "task_tool_journal.ts",
              HERE / "resource_limits.py", HERE / "task_limits.py",
              HERE.parent / "context_policy.py", HERE.parent / "pins.json", HERE.parent / "gateway" / "__main__.py",
              HERE.parent / "gateway" / "task_ledger.py", HERE.parent / "gateway" / "remote_transport.py",
@@ -161,6 +161,11 @@ def run_owned(options, sandbox, stack):
         raise ValueError("invalid provider inactivity timeout")
     instruction = getattr(options, "user_instruction", None)
     responses = getattr(options, "responses", False)
+    max_tool_calls = getattr(options, "max_tool_calls", None)
+    if max_tool_calls is not None and (not responses or not 1 <= max_tool_calls <= 32):
+        raise ValueError("max-tool-calls requires a fresh local Responses task and a limit of 1-32")
+    if max_tool_calls is None:
+        max_tool_calls = 32
     if responses and (instruction is None or options.remote_url is not None or options.approve_remote
                       or options.recover or options.synthetic_mcp or options.resource_limits != "enforce"
                       or getattr(options, "structured_proposal", False)):
@@ -322,7 +327,8 @@ def run_owned(options, sandbox, stack):
     for name, target in {"@opencode/sdk": sdk, "@opencode/core": sdk.parent / "core",
                          "effect": sdk / "node_modules/effect"}.items():
         (stage / "node_modules" / name).symlink_to(target)
-    for module in ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_project.ts", "responses_tool_guard.mjs"):
+    for module in ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_project.ts", "responses_tool_guard.mjs",
+                   "task_tool_journal.ts"):
         shutil.copyfile(HERE / module, stage / module)
     if mcp:
         shutil.copyfile(HERE / "task_mcp.ts", stage / "task_mcp.ts")
@@ -361,6 +367,8 @@ def run_owned(options, sandbox, stack):
                     port=int(ready[1]), model=options.model, bearer=bearer, recover=options.recover, resume=resume,
                     startupTrace=options.startup_trace, remoteRead=options.remote_url is not None,
                     responses=responses)
+    if responses:
+        settings["toolJournal"] = {"path": str(ledger), "maxCalls": max_tool_calls}
     if instruction is not None:
         settings["userInstruction"] = instruction
         settings["structuredProposal"] = options.structured_proposal
@@ -406,7 +414,22 @@ def run_owned(options, sandbox, stack):
                 versions if project else {"source_digest": binding["source_digest"], "source_version": binding["source_version"]}
             )
         if responses:
+            # The native host journal records verified function admission and
+            # result observation; the independent gateway records dispatch.
+            # Neither journal by itself proves a successful tool effect.
+            with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
+                rounds = db.execute("SELECT id, status, terminal FROM native_tool_round ORDER BY id").fetchall()
+                calls = db.execute("SELECT count(*), count(result_hash) FROM native_tool_call").fetchone()
+                policy = db.execute("SELECT max_calls FROM native_tool_policy").fetchall()
+            if (policy != [(max_tool_calls,)] or len(rounds) != len(operations)
+                    or rounds != [(index, "complete", int(index == len(operations)))
+                                  for index in range(1, len(operations) + 1)]
+                    or not 0 <= calls[0] == calls[1] <= max_tool_calls):
+                raise ValueError("native tool journal and provider ledger disagree")
             report["local_responses"] = {
+                "tool_call_limit": max_tool_calls,
+                "admitted_tool_calls": calls[0],
+                "observed_tool_results": calls[1],
                 "model": options.model, "requests": len(operations),
                 "reserved_input_bytes": sum(row[1] for row in operations),
                 "reserved_output_tokens": sum(row[2] for row in operations),

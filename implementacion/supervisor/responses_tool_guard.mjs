@@ -289,7 +289,7 @@ async function boundedBody(body, limit, signal) {
 
 // Local-only integration: the existing authenticated gateway owns the durable
 // reservations. The guard cannot route to an account endpoint or retry.
-export function localToolGuard(endpoint, model, names, send = globalThis.fetch, report = () => {}) {
+export function localToolGuard(endpoint, model, names, send = globalThis.fetch, report = () => {}, journal = undefined) {
   const url = new URL(endpoint)
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" ||
       url.pathname !== "/v1/responses" || !url.port || url.search || url.hash || url.username || url.password) fail()
@@ -313,6 +313,8 @@ export function localToolGuard(endpoint, model, names, send = globalThis.fetch, 
       if (encoder.encode(payload).length > MAX_REQUEST) fail("request-size")
       const headers = new Headers(request.headers)
       headers.delete("content-length")
+      stage = "journal-admission"
+      const round = journal?.begin(JSON.parse(payload))
       stage = "gateway-dispatch"
       const response = await send(endpoint, { method: "POST", headers, body: payload,
         redirect: "error", signal: request.signal })
@@ -327,6 +329,8 @@ export function localToolGuard(endpoint, model, names, send = globalThis.fetch, 
       const stream = await boundedBody(response.body, MAX_RESPONSE, request.signal)
       stage = "stream-validation"
       const verified = verifyToolStream(stream, model, advertised, history)
+      stage = "journal-completion"
+      journal?.finish(round, verified)
       for (const [id, call] of verified.calls) history.set(id, call)
       if (!verified.calls.size) closed = true
       return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } })

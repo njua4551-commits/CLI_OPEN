@@ -332,6 +332,8 @@ def main(argv=None):
     run.add_argument("--max-requests", type=int, default=8, choices=range(1, 9))
     run.add_argument("--max-input-bytes", type=int, default=131072)
     run.add_argument("--max-output-tokens", type=int, default=4096)
+    run.add_argument("--max-tool-calls", type=int, metavar="COUNT",
+                     help="Fresh local Responses only: lifetime admitted native function calls (1-32; default 32)")
     run.add_argument("--admission-wait", type=int, default=15)
     run.add_argument("--startup-trace", action="store_true")
     run.set_defaults(recover=False, synthetic_mcp=None, resource_limits="enforce")
