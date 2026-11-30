@@ -151,3 +151,36 @@ test("local development delegates a fixed test with selected files and no accoun
   assert.equal(call.input, "fix")
   assert(!call.argv.some(value => value.includes("oauth") || value === "--approve-chatgpt"))
 })
+
+test("native slash sends a supervised conversation turn and then revokes context", async () => {
+  const x = fixture([], [], ["new", "text", "text"], [true, true, true])
+  assert.equal(x.commands[2].slash.name, "cli-open-chat")
+  assert.equal(x.commands[2].slash.arguments, true)
+  await x.commands[2].run("first question")
+  await x.commands[2].run("follow-up")
+  assert.equal(x.calls.length, 2)
+  assert(x.calls[0].argv.includes("--new-session"))
+  assert(!x.calls[1].argv.includes("--new-session"))
+  assert.equal(x.calls[0].argv.find(v => v.startsWith("--state=")), x.calls[1].argv.find(v => v.startsWith("--state=")))
+  await x.commands[3].run()
+  assert.equal(x.calls[2].argv[0], "local-chat-revoke")
+})
+
+test("model-recommended scope cannot dispatch file access without final approval", async () => {
+  const x = fixture([], ["a.py"], ["new", "guided"], [true, true, false],
+    JSON.stringify({mode:"chat", reason:"read source"}))
+  await x.commands[2].run("inspect")
+  assert.equal(x.calls.length, 1)
+  assert(x.calls[0].argv.includes("--informational"))
+})
+
+test("guided conversation activates selected scope only for approved turn", async () => {
+  const x = fixture([], ["a.py"], ["new", "guided", "text"], [true, true, true, true],
+    JSON.stringify({mode:"chat", reason:"read source"}))
+  await x.commands[2].run("inspect")
+  await x.commands[2].run("next")
+  assert.equal(x.calls.length, 3)
+  assert(x.calls[1].argv.includes("--include=a.py"))
+  assert(!x.calls[2].argv.some(v => v.startsWith("--include=")))
+  assert.equal(x.calls[1].argv[0], "local-chat")
+})

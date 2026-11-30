@@ -30,7 +30,7 @@ function parseRecommendation(answer) {
   catch { throw new Error("Invalid recommendation; use the manual menu.") }
   if (!result || typeof result !== "object" || Array.isArray(result) ||
       Object.keys(result).sort().join(",") !== "mode,reason" ||
-      !Object.hasOwn(guidedProfiles, result.mode) || typeof result.reason !== "string" ||
+      typeof result.mode !== "string" || !Object.hasOwn(guidedProfiles, result.mode) || typeof result.reason !== "string" ||
       !result.reason.trim() || bytes(result.reason) > 512) {
     throw new Error("Unsupported recommendation; no task started. Use the manual menu.")
   }
@@ -191,17 +191,34 @@ export function registerPanel(context, execute = startSupervisor) {
         localConversation = {state, localProfile, fresh: mode === "new"}
       }
       if (localConversation.localProfile !== localProfile) throw new Error("Conversation is bound to its local provider.")
-      const scope = await select("Authorize this turn's capability scope", [
+      let scope = await select("Authorize this turn's capability scope", [
+        {title: "Ask the model to recommend a profile", value: "guided"},
         {title: "Text only (no tools)", value: "text"},
         {title: "Read selected project files", value: "read"},
         {title: "Responses + selected skill or batch", value: "responses"},
+        {title: "Serial read-only workers", value: "delegate"},
       ])
+      let recommendedBatch = false
+      if (scope === "guided") {
+        const planning = "Recommend one read-only profile for the request below. Return only JSON with keys mode and reason. " +
+          "Allowed modes: " + JSON.stringify(guidedProfiles) +
+          ". Do not execute or authorize anything. Current user request: " + JSON.stringify(prompt)
+        field(planning)
+        await confirm("Authorize one additional bounded local planning request. No files, tools or history will be disclosed.")
+        const planned = await run(infoArgs(localProfile), planning)
+        const recommendation = parseRecommendation(planned.data.answer)
+        await confirm("Model recommends: " + guidedProfiles[recommendation.mode] +
+          "\nReason: " + recommendation.reason + "\nConfigure this profile for the current conversation turn?")
+        recommendedBatch = recommendation.mode === "batch"
+        scope = {informational: "text", chat: "read", responses: "responses", batch: "responses",
+          delegate: "delegate"}[recommendation.mode]
+      }
       const argv = ["local-chat", "--local-profile=" + localProfile, "--state=" + localConversation.state,
         "--approve-local", "--approve-history", "--prompt-stdin"]
       if (localConversation.fresh) argv.push("--new-session", "--max-requests=12")
       let description = "Text only; no files."
       if (scope !== "text") {
-        if (!["read", "responses"].includes(scope)) throw cancelled
+        if (!["read", "responses", "delegate"].includes(scope)) throw cancelled
         const files = relativeFiles(await ask("Authorize project files", "Project-relative selected files only."))
         argv.push("--source=" + absolute(config.project), ...filesArgs(files))
         description = "Read only: " + files.join(", ")
@@ -209,9 +226,17 @@ export function registerPanel(context, execute = startSupervisor) {
           argv.push("--responses")
           const skill = await ask("Optional local skill", "Absolute SKILL.md path; blank for none.", "", true)
           if (skill) { argv.push("--skill=" + absolute(skill)); description += "\nSkill: " + skill }
-          if (await dialog.confirm({title: "Enable bounded read batches for this turn?", message: "Read-only Code Mode; no host writes."}) === true) {
+          if (await dialog.confirm({title: "Enable bounded read batches for this turn?",
+            message: (recommendedBatch ? "The model recommended Code Mode. " : "") + "Read-only Code Mode; no host writes."}) === true) {
             argv.push("--code-mode"); description += "\nBounded Code Mode"
           }
+        }
+        if (scope === "delegate") {
+          const first = await ask("First worker instruction", "Read-only; same authorized files and shared task budget.")
+          const second = await ask("Optional second worker", "Leave blank for one worker.", "", true)
+          argv.push("--delegate=" + first)
+          if (second) argv.push("--delegate=" + second)
+          description += "\nWorker instructions: " + first + (second ? "\n" + second : "")
         }
       }
       await confirm("Authorize local turn and bounded previous text history.\n" + description +

@@ -190,6 +190,10 @@ def develop(options, dispatch, sandbox, *, validate=None, attempt_fn=None):
         turn = SimpleNamespace(**vars(options))
         turn.state = state / ("attempt-" + str(index + 1))
         turn.prompt = prompt
+        remaining = int(deadline - time.monotonic())
+        if remaining < options.test_seconds + 30:
+            break
+        turn.seconds = min(options.seconds, remaining - options.test_seconds)
         try:
             result = (attempt_fn or develop_once)(turn, dispatch, sandbox, validate=validate)
         except (ValueError, OSError, subprocess.SubprocessError):
@@ -351,15 +355,14 @@ def self_improvement(options, directory, dispatch, sandbox):
     argv += [str(project), "--", "python3", "-B", "-m", "unittest", local.test_module]
     result = invoke(dispatch, argv)
     if result is None:
-        return {"passed": False, "published": False, "provider": "chatgpt-oauth",
-                "stop_reason": "oauth_development_failed", "state": str(local.state)}
+        result = {"stop_reason": "oauth_development_failed", "state": str(local.state), "published": False}
     result["passed"] = (result.get("stop_reason") == "tests_passed"
                         and (result.get("validation") or {}).get("exit_code") == 0)
     result["provider"] = "chatgpt-oauth"
     result["source_unchanged"] = ((project / "skill_catalog.py").read_bytes() == original
                                   and git(project, "show-ref") == before
                                   and git(project, "status", "--porcelain") == b"")
-    result["passed"] = result["passed"] and result["source_unchanged"]
+    result["passed"] = result["passed"] and result["source_unchanged"] and result.get("published") is False
     return result
 
 

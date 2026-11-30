@@ -47,8 +47,11 @@ def chat(options, dispatch):
     if not options.approve_local:
         raise ValueError("explicit local turn approval required")
     scoped = bool(options.source)
-    if scoped != bool(options.include) or (options.responses or options.skill or options.code_mode) and not scoped:
+    delegates = getattr(options, "delegate", [])
+    if scoped != bool(options.include) or (options.responses or options.skill or options.code_mode or delegates) and not scoped:
         raise ValueError("optional tools require explicitly selected files")
+    if delegates and (options.responses or len(delegates) > 2):
+        raise ValueError("delegation requires a non-Responses read task with at most two workers")
     if (options.skill or options.code_mode) and not options.responses:
         raise ValueError("skill and Code Mode require Responses")
     if scoped and options.state.absolute().is_relative_to(options.source.absolute()):
@@ -82,6 +85,10 @@ def chat(options, dispatch):
                 argv.append("--code-mode")
             for path in options.skill:
                 argv += ["--skill", str(path)]
+            if delegates:
+                argv.append("--delegation=manual")
+                for instruction in delegates:
+                    argv += ["--delegate", instruction]
         else:
             argv.append("--informational")
         report = ACCEPT["invoke"](dispatch, argv)

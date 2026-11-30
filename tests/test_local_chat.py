@@ -1,0 +1,81 @@
+"""Deterministic tests of local conversation continuity and authorization."""
+import json
+import os
+from pathlib import Path
+import runpy
+import tempfile
+from types import SimpleNamespace
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+LOCAL = runpy.run_path(str(ROOT / "implementacion/supervisor/local_chat.py"))
+
+
+@unittest.skipUnless(os.name == "posix", "private POSIX conversation storage")
+class LocalChatTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.profile = self.root / "provider.json"
+        self.profile.write_text(json.dumps({"port": 8080, "model": "fixture"}))
+        self.calls = []
+
+    def options(self, **overrides):
+        data = dict(local_profile=self.profile, state=self.root / "chat", new_session=True,
+                    max_requests=4, approve_local=True, approve_history=True, source=None,
+                    include=[], responses=False, code_mode=False, skill=[], delegate=[],
+                    seconds=60, model_context_tokens=8192, model_output_tokens=768,
+                    prompt="First question", confirm_revoke=True)
+        data.update(overrides)
+        return SimpleNamespace(**data)
+
+    def dispatch(self, argv):
+        self.calls.append(argv)
+        print(json.dumps({"answer": "fixture answer"}))
+        return 0
+
+    def test_continuity_and_revoke_without_inference(self):
+        first = LOCAL["chat"](self.options(), self.dispatch)
+        self.assertEqual(first["history_pairs_saved"], 1)
+        second = LOCAL["chat"](self.options(new_session=False, max_requests=None, prompt="Follow-up"), self.dispatch)
+        self.assertEqual(second["history_pairs_sent"], 1)
+        self.assertIn("First question", self.calls[1][self.calls[1].index("--prompt") + 1])
+        revoked = LOCAL["revoke"](self.options(new_session=False, max_requests=None))
+        self.assertTrue(revoked["history_cleared"])
+        self.assertEqual(len(self.calls), 2)
+        third = LOCAL["chat"](self.options(new_session=False, max_requests=None, prompt="New topic"), self.dispatch)
+        self.assertEqual(third["history_pairs_sent"], 0)
+        self.assertEqual(third["reserved_turns"], 3)
+
+    def test_file_authorization_expires_and_answer_not_retained(self):
+        project = self.root / "project"
+        project.mkdir()
+        result = LOCAL["chat"](self.options(source=project, include=["a.txt"],
+                                            responses=True, code_mode=True), self.dispatch)
+        self.assertTrue(result["scope_expires"])
+        self.assertEqual(result["history_pairs_saved"], 0)
+        self.assertIn("--code-mode", self.calls[0])
+        LOCAL["chat"](self.options(new_session=False, max_requests=None, prompt="Next"), self.dispatch)
+        self.assertIn("--informational", self.calls[1])
+        self.assertNotIn("--include", self.calls[1])
+        self.assertNotIn("--code-mode", self.calls[1])
+
+    def test_no_approval_means_no_dispatch(self):
+        with self.assertRaises(ValueError):
+            LOCAL["chat"](self.options(approve_local=False), self.dispatch)
+        self.assertEqual(self.calls, [])
+
+    def test_failed_dispatch_blocks_future_turn(self):
+        with self.assertRaises(ValueError):
+            LOCAL["chat"](self.options(), lambda argv: 1)
+        with self.assertRaises(ValueError):
+            LOCAL["chat"](self.options(new_session=False, max_requests=None), self.dispatch)
+        self.assertEqual(self.calls, [])
+
+    def test_changed_model_or_port_rejected(self):
+        LOCAL["chat"](self.options(), self.dispatch)
+        self.profile.write_text(json.dumps({"port": 8081, "model": "fixture"}))
+        with self.assertRaises(ValueError):
+            LOCAL["chat"](self.options(new_session=False, max_requests=None), self.dispatch)
+        self.assertEqual(len(self.calls), 1)

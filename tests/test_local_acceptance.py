@@ -87,3 +87,74 @@ class AcceptanceTests(unittest.TestCase):
             opts.source.mkdir()
             with self.assertRaises(ValueError):
                 MODULE["develop"](opts, lambda argv: self.fail("unexpected dispatch"), None)
+
+
+    @unittest.skipUnless(__import__("os").name == "posix", "Git fixture requires POSIX")
+    def test_oauth_gate_failure_never_dispatches_account(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            profile = root / "provider.json"
+            profile.write_text(json.dumps({"port": 8080, "model": "fixture"}))
+            calls = []
+            def dispatch(argv):
+                calls.append(argv)
+                print(json.dumps({"answer": "unknown identity", "reads": 0}))
+                return 0
+            opts = options(root, self_improve=True, profile=root / "oauth", chatgpt_model="fixture-oauth",
+                           approve_chatgpt=True, accept_plan_output=True, oauth_attempts=1,
+                           approve_test_feedback=False)
+            result = MODULE["qualify"](opts, dispatch, None)
+            try:
+                self.assertFalse(result["passed"])
+                self.assertEqual(result["self_improvement"]["status"], "blocked_by_gate")
+                self.assertEqual([argv[0] for argv in calls], ["run"])
+            finally:
+                shutil.rmtree(Path(result["evidence"]).parent)
+
+    @unittest.skipUnless(__import__("os").name == "posix", "Git fixture requires POSIX")
+    def test_oauth_self_improvement_reuses_existing_development_route(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            calls = []
+            def dispatch(argv):
+                calls.append(argv)
+                print(json.dumps({"stop_reason": "tests_passed", "validation": {"exit_code": 0},
+                                  "published": False}))
+                return 0
+            opts = options(root, profile=root / "oauth", chatgpt_model="fixture-oauth",
+                           oauth_attempts=2, approve_test_feedback=True)
+            result = MODULE["self_improvement"](opts, root, dispatch, None)
+            self.assertTrue(result["passed"])
+            self.assertTrue(result["source_unchanged"])
+            self.assertEqual(result["provider"], "chatgpt-oauth")
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0][0], "chatgpt-develop")
+            self.assertIn("--approve-chatgpt", calls[0])
+            self.assertIn("--approve-test-feedback", calls[0])
+            self.assertNotIn("--local-profile", calls[0])
+
+    @unittest.skipUnless(__import__("os").name == "posix", "Git fixture requires POSIX")
+    def test_local_correction_retries_definite_failed_test_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            opts = options(root, attempts=2, approve_test_feedback=True)
+            opts.source.mkdir()
+            git = runpy.run_path(str(ROOT / "implementacion/supervisor/workspace_git.py"))["git"]
+            (opts.source / "source.py").write_text("x = 1\n")
+            git(opts.source, "init", "-b", "fixture")
+            git(opts.source, "add", "source.py")
+            git(opts.source, "commit", "-m", "fixture")
+            prompts = []
+            def attempt(turn, dispatch, sandbox, validate=None):
+                prompts.append(turn.prompt)
+                passed = len(prompts) == 2
+                return {"passed": passed, "stop_reason": "tests_passed" if passed else "tests_failed",
+                        "proposal": {"edits": [{"operation": "replace", "path": "source.py", "text": str(len(prompts))}]},
+                        "validation": {"exit_code": 0 if passed else 1, "output": "fixture failure"},
+                        "published": False}
+            result = MODULE["develop"](opts, None, None, attempt_fn=attempt)
+            self.assertTrue(result["passed"])
+            self.assertEqual(len(result["attempts"]), 2)
+            self.assertIn("fixture failure", prompts[1])
+            self.assertEqual((opts.source / "source.py").read_text(), "x = 1\n")

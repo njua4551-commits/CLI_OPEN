@@ -329,6 +329,7 @@ def main(argv=None):
     local_chat.add_argument("--responses", action="store_true")
     local_chat.add_argument("--code-mode", action="store_true")
     local_chat.add_argument("--skill", type=Path, action="append", default=[])
+    local_chat.add_argument("--delegate", action="append", default=[], help="Explicitly approved read-only worker instruction (up to two)")
     local_chat.add_argument("--seconds", type=int, default=240)
     local_chat.add_argument("--model-context-tokens", type=int, default=8192)
     local_chat.add_argument("--model-output-tokens", type=int, default=768)
