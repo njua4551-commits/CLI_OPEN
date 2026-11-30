@@ -4,7 +4,7 @@
 
 The stabilization phase started from `8295aa4a8fc823db0f863f6d6702c90d7d547cb1` with OpenCode v2.3.2 at `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`. The native gateway, SDK, guard and ledger share operator-selected inference budgets. Proposal and correction flows support literal partial changes and keep the last verified candidate after a later failure. Exact Git snapshots use batch object reads, validators report bounded logs and real exit codes, and native reads verify coverage against the provider-visible transcript.
 
-The next gate is the published checkpoint's offline CI, followed by separate authorization for live qualification on a disposable project. The account text route remains subject to provider controls. External MCP and background execution remain outside the qualified boundary. The first real self-development task still owns the find-skills change. [Evidence](docs/PRUEBAS.md#scalability-stabilization-evidence)
+Runtime checkpoint `e1b23e0048bcffd57f8120076e70a8ceaaaa8dcc` plus correction `2190ca0` was validated on CachyOS x86_64: Portable, Linux, OpenCode and the focused correction fixture pass locally, and the documented snapshot and transport measurements reproduce with comparable process counts. The published checkpoint's only hosted failure was a trailing blank line in `sse_frames.mjs`; Linux and OpenCode were already green. Live qualification on a disposable project still needs separate authorization. The account text route remains subject to provider controls. External MCP and background execution remain outside the qualified boundary. The first real self-development task still owns the find-skills change. [Evidence](docs/PRUEBAS.md#validated-checkpoint-on-the-published-sha)
 
 ## Extended text transport
 

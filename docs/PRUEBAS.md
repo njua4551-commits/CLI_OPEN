@@ -51,6 +51,28 @@ Markdown repetitions with ten trials per variant. Baseline exits early above 256
 
 The web benchmark emits the bytes-divided-by-four proxy. The SDK startup, model usage reports and broader runtime memory depend on the selected workload. A real model, OAuth inference and remote billing remain outside this checkpoint's evidence.
 
+### Validated checkpoint on the published SHA
+
+Checkpoint `e1b23e0048bcffd57f8120076e70a8ceaaaa8dcc` plus correction `2190ca0`, Linux 7.3.3-1-cachyos x86_64, Python 3.14.9, Node v26.13.1, pinned OpenCode v2.3.2 and Bun. The values above are the historical measurements recorded while the change was authored; the following are observed on this SHA in this session with the same synthetic inputs. The only hosted failure at `e1b23e0` was `implementacion/supervisor/sse_frames.mjs:65: new blank line at EOF`, which stopped the portable job before its tests; the Linux and OpenCode jobs were green.
+
+| Check | Result on this SHA |
+| --- | --- |
+| `portable --skip-oauth` | PASS. Node transport suites report 48/48; Python discovery, memory, context and the HTML filter pass. |
+| `linux --skip-oauth` | PASS. Sandbox, workspace, gateway, HTTP concurrency, cancellation, budgets and persistence. |
+| `opencode --skip-oauth` | PASS. Reviewed edit, native Code Mode, extended Responses budget (4,000 Unicode deltas, 3 requests, >512 KiB stream), production read/MCP recovery, scoped project task, context, webfetch. |
+| `cachyos-text-development.py` | PASS. 193,722-byte answer, 304,381-byte child report, validation exit 0, 0 real dispatches, 52.199 s in the suite. |
+| `cachyos-text-development.py --correct` | PASS. 2 synthetic dispatches; 39,870 and 44,797 input bytes; 4,617 and 7 events (461,675 and 671 stream bytes); 137-byte amendment versus a 193,747-byte full proposal; exit codes 1 then 0; source unchanged; 99.844 s in the suite and 103.16 s in a focused run. |
+
+Exact tree preparation on this SHA, two fresh processes per fixture. The reduction in Git processes reproduces; this session's elapsed times are higher than the historical row, so only the process counts and the accepted 4,100-file tree are comparable across runs.
+
+| Files | Baseline elapsed / Git processes | Current elapsed / Git processes |
+| --- | --- | --- |
+| 16 | 58.9–274.9 ms / 17 | 17.9–24.2 ms / 2 |
+| 1,000 | 6,587–7,701 ms / 1,001 | 470–543 ms / 2 |
+| 4,100 | Rejected at the old file cap | 1,843–2,236 ms / 2 |
+
+`tests/measure-responses-transport.mjs . small|large` on this SHA replayed 3,033 and 604,617 offered bytes byte-identically over 20 and 4,004 events with a 36,000-byte answer, one request and a 78,737,408-byte peak RSS. No account-backed or OAuth request was sent; every dispatch in this session is synthetic.
+
 ## Extended text transport qualification
 
 On CachyOS x86_64, these synthetic Bun 1.4.4 cases generated bounded SSE frames incrementally and compared the replay hash and byte count with the original. Timing ends at upstream terminal validation and spool preparation. RSS is the cumulative native process high-water mark in the test process, where all cases run in one process. It includes the test runtime and allocator behavior. It does not measure the remote service or establish a memory ceiling.

@@ -8,6 +8,7 @@
 - Verify actual provider-visible page coverage and batch exact Git snapshot reads. Retain bounded log excerpts while validators continue running.
 - Add opt-in history, memory, delegation, skill and read-batch output budgets. Scan large Markdown documents for adjacent repeats while preserving fences and unique content.
 - Exercise long synthetic streams, multi-file correction, accumulated budgets and large repository validation. Run hosted integration profiles with OAuth fixtures skipped.
+- Remove the trailing blank line that failed the hosted change-range whitespace check and blocked the Portable job before its tests.
 
 ## Extended text transport
 
