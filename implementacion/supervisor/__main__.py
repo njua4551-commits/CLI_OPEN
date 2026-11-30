@@ -299,16 +299,46 @@ def main(argv=None):
     local_prompt.add_argument("--prompt-stdin", action="store_true")
     local_develop.add_argument("--seconds", type=int, default=240)
     local_develop.add_argument("--test-seconds", type=int, default=90)
+    local_develop.add_argument("--attempts", type=int, choices=(1, 2, 3), default=1)
+    local_develop.add_argument("--approve-test-feedback", action="store_true")
     local_develop.add_argument("--model-context-tokens", type=int, default=8192)
     local_develop.add_argument("--model-output-tokens", type=int, default=768)
     local_develop.add_argument("source", type=Path)
     qualify = commands.add_parser("qualify-v1", help="Opt-in local identity, capability and grounded read acceptance gate")
     qualify.add_argument("--local-profile", required=True, type=Path)
     qualify.add_argument("--approve-local", action="store_true")
-    qualify.add_argument("--self-improve", action="store_true", help="After every gate passes, test a proposal on a disposable copy of skill_catalog.py")
+    qualify.add_argument("--self-improve", action="store_true", help="After local gates pass, use the existing ChatGPT OAuth development route")
+    qualify.add_argument("--profile", type=Path, help="Existing private ChatGPT OAuth profile")
+    qualify.add_argument("--chatgpt-model", help="Exact ChatGPT catalog model")
+    qualify.add_argument("--approve-chatgpt", action="store_true")
+    qualify.add_argument("--accept-plan-output", action="store_true")
+    qualify.add_argument("--approve-test-feedback", action="store_true")
+    qualify.add_argument("--oauth-attempts", type=int, choices=(1, 2, 3), default=1)
     qualify.add_argument("--seconds", type=int, default=240, help="Deadline for each model task")
     qualify.add_argument("--model-context-tokens", type=int, default=8192)
     qualify.add_argument("--model-output-tokens", type=int, default=768)
+    local_chat = commands.add_parser("local-chat", help="Bounded persistent local conversation over supervised tasks")
+    local_chat.add_argument("--local-profile", required=True, type=Path)
+    local_chat.add_argument("--state", required=True, type=Path)
+    local_chat.add_argument("--new-session", action="store_true")
+    local_chat.add_argument("--max-requests", type=int)
+    local_chat.add_argument("--approve-local", action="store_true")
+    local_chat.add_argument("--approve-history", action="store_true")
+    local_chat.add_argument("--source", type=Path)
+    local_chat.add_argument("--include", action="append", default=[])
+    local_chat.add_argument("--responses", action="store_true")
+    local_chat.add_argument("--code-mode", action="store_true")
+    local_chat.add_argument("--skill", type=Path, action="append", default=[])
+    local_chat.add_argument("--seconds", type=int, default=240)
+    local_chat.add_argument("--model-context-tokens", type=int, default=8192)
+    local_chat.add_argument("--model-output-tokens", type=int, default=768)
+    local_chat_prompt = local_chat.add_mutually_exclusive_group(required=True)
+    local_chat_prompt.add_argument("--prompt")
+    local_chat_prompt.add_argument("--prompt-stdin", action="store_true")
+    local_revoke = commands.add_parser("local-chat-revoke", help="Clear carried context without inference; future file scopes need approval")
+    local_revoke.add_argument("--local-profile", required=True, type=Path)
+    local_revoke.add_argument("--state", required=True, type=Path)
+    local_revoke.add_argument("--confirm-revoke", action="store_true")
     validate = commands.add_parser("validate-review", help="Run an operator-selected command on an isolated reviewed commit")
     validate.add_argument("--seconds", type=int, default=45)
     validate.add_argument("--approve", required=True, metavar="REVIEW_DIGEST")
@@ -504,6 +534,24 @@ def main(argv=None):
         except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError):
             print("Supervised read task rejected or failed.", file=sys.stderr)
             return 1
+    elif options.command in ("local-chat", "local-chat-revoke"):
+        local = runpy.run_path(str(Path(__file__).with_name("local_chat.py")))
+        try:
+            if options.command == "local-chat":
+                if options.prompt_stdin:
+                    raw = sys.stdin.buffer.read(4097)
+                    if len(raw) > 4096:
+                        raise ValueError("local instruction too large")
+                    options.prompt = raw.decode("utf-8")
+                result = local["chat"](options, main)
+            else:
+                result = local["revoke"](options)
+        except KeyboardInterrupt:
+            return 130
+        except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError, RecursionError):
+            print("Local conversation stopped or rejected; inspect private state. No automatic retry.", file=sys.stderr)
+            return 1
+        print(json.dumps(result, ensure_ascii=True))
     elif options.command in ("local-develop", "qualify-v1"):
         module = runpy.run_path(str(Path(__file__).with_name("local_acceptance.py")))
         try:

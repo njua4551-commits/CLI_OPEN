@@ -177,6 +177,63 @@ export function registerPanel(context, execute = startSupervisor) {
     "--state=" + join(config.reports, "task-" + randomUUID()), "--budget-profile=small",
     "--max-requests=1",
   ]
+  let localConversation
+  const supervisedTurn = async input => {
+    if (disposed || busy) return
+    busy = true
+    try {
+      const localProfile = absolute(config.localProfile || await ask("Local provider JSON profile", "Existing loopback profile path."))
+      const prompt = input?.trim() ? field(input.trim()) : await ask("Supervised local conversation", "Enter a message; no secrets.")
+      if (!localConversation) {
+        const mode = await select("Local conversation", [{title: "New", value: "new"}, {title: "Resume", value: "resume"}])
+        const state = mode === "new" ? join(config.reports, "local-chat-" + randomUUID()) :
+          absolute(await ask("Private conversation state", "Existing local-chat state directory."))
+        localConversation = {state, localProfile, fresh: mode === "new"}
+      }
+      if (localConversation.localProfile !== localProfile) throw new Error("Conversation is bound to its local provider.")
+      const scope = await select("Authorize this turn's capability scope", [
+        {title: "Text only (no tools)", value: "text"},
+        {title: "Read selected project files", value: "read"},
+        {title: "Responses + selected skill or batch", value: "responses"},
+      ])
+      const argv = ["local-chat", "--local-profile=" + localProfile, "--state=" + localConversation.state,
+        "--approve-local", "--approve-history", "--prompt-stdin"]
+      if (localConversation.fresh) argv.push("--new-session", "--max-requests=12")
+      let description = "Text only; no files."
+      if (scope !== "text") {
+        if (!["read", "responses"].includes(scope)) throw cancelled
+        const files = relativeFiles(await ask("Authorize project files", "Project-relative selected files only."))
+        argv.push("--source=" + absolute(config.project), ...filesArgs(files))
+        description = "Read only: " + files.join(", ")
+        if (scope === "responses") {
+          argv.push("--responses")
+          const skill = await ask("Optional local skill", "Absolute SKILL.md path; blank for none.", "", true)
+          if (skill) { argv.push("--skill=" + absolute(skill)); description += "\nSkill: " + skill }
+          if (await dialog.confirm({title: "Enable bounded read batches for this turn?", message: "Read-only Code Mode; no host writes."}) === true) {
+            argv.push("--code-mode"); description += "\nBounded Code Mode"
+          }
+        }
+      }
+      await confirm("Authorize local turn and bounded previous text history.\n" + description +
+        "\nScope expires at the end of this turn. File-derived answers are not carried forward.")
+      const result = await run(argv, prompt)
+      localConversation.fresh = false
+      await show("Supervised conversation — " + localConversation.state, result)
+    } catch (error) {
+      if (error !== cancelled && !disposed) notify(clipped(error instanceof Error ? error.message : "Turn failed.", 1000), "error")
+    } finally { busy = false }
+  }
+  const revokeConversation = async () => {
+    if (disposed || busy || !localConversation || localConversation.fresh) return
+    busy = true
+    try {
+      await confirm("Clear carried conversation history? Previously saved private reports remain; no permissions carry between turns.")
+      await show("Local context revoked", await run(["local-chat-revoke", "--local-profile=" + localConversation.localProfile,
+        "--state=" + localConversation.state, "--confirm-revoke"]))
+    } catch (error) {
+      if (error !== cancelled && !disposed) notify(clipped(error instanceof Error ? error.message : "Revocation failed.", 1000), "error")
+    } finally { busy = false }
+  }
   const actions = {
     async capabilities() {
       const profile = await select("Inspect profile (no inference)", [
@@ -300,11 +357,18 @@ export function registerPanel(context, execute = startSupervisor) {
       const module = await ask("Fixed Python unittest module", "Choose an existing test module, not model-supplied commands.", "tests.test_example")
       if (!/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(module)) throw new Error("Invalid unittest module.")
       const state = join(config.reports, "local-candidate-" + randomUUID())
+      const attempts = await select("Local proposal attempts", [
+        {title: "One proposal", value: "1"}, {title: "One proposal plus one correction", value: "2"},
+        {title: "Up to three proposals", value: "3"},
+      ])
+      if (!["1", "2", "3"].includes(attempts)) throw cancelled
       await confirm("Authorize a bounded local proposal and isolated test.\nProject: " + project +
         "\nFiles: " + files.join(", ") + "\nTest: python3 -B -m unittest " + module +
-        "\nNo automatic correction, application, elevated privileges or publication.")
+        "\nAttempts: " + attempts + (attempts !== "1" ? "; bounded failed-test feedback to local model." : "") +
+        "\nNo application, elevated privileges or publication.")
       await show("Local reviewed development", await run(["local-develop", "--local-profile=" + localProfile,
         ...filesArgs(files), "--test-module=" + module, "--state=" + state, "--approve-local",
+        "--attempts=" + attempts, ...(attempts === "1" ? [] : ["--approve-test-feedback"]),
         "--prompt-stdin", project], prompt))
     },
     async develop() {
@@ -366,6 +430,12 @@ export function registerPanel(context, execute = startSupervisor) {
         slash: { name: "cli-open" }, run: open },
       { id: "cli-open.cancel", title: "CLI_OPEN cancel", group: "CLI_OPEN", palette: true,
         slash: { name: "cli-open-cancel" }, enabled: () => Boolean(active), run: () => active?.cancel() },
+      { id: "cli-open.local-chat", title: "CLI_OPEN supervised conversation", group: "CLI_OPEN", palette: true,
+        slash: { name: "cli-open-chat", arguments: true }, run: supervisedTurn },
+      { id: "cli-open.local-revoke", title: "CLI_OPEN clear conversation context", group: "CLI_OPEN", palette: true,
+        slash: { name: "cli-open-revoke" }, enabled: () => Boolean(localConversation && !localConversation.fresh), run: revokeConversation },
+      { id: "cli-open.local-new", title: "CLI_OPEN switch conversation", group: "CLI_OPEN", palette: true,
+        slash: { name: "cli-open-new" }, enabled: () => !busy, run: () => { localConversation = undefined } },
     ],
   }))
   notify("Open /cli-open or Ctrl+P. Only CLI_OPEN menu actions are supervised.")

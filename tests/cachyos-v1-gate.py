@@ -75,7 +75,7 @@ def main():
         thread.start()
         try:
             command = [str(ROOT / "bin/cli-open"), "qualify-v1", "--local-profile", str(profile),
-                       "--approve-local", "--self-improve", "--seconds", "60"]
+                       "--approve-local", "--seconds", "60"]
             env = {**os.environ, "TMPDIR": str(root)}
             rejected = subprocess.run(command, capture_output=True, text=True, timeout=35, env=env)
             assert rejected.returncode == 1, rejected.stderr
@@ -89,15 +89,13 @@ def main():
             report = json.loads(result.stdout)
             assert report["passed"] and len(report["checks"]) == 4
             assert all(check["passed"] for check in report["checks"])
-            assert server.stages == ["identity", "optional", "file", "project", "develop"], server.stages
-            improved = report["self_improvement"]
-            assert improved["passed"] and improved["source_unchanged"] and not improved["published"]
-            assert improved["validation"]["exit_code"] == 0
+            assert server.stages == ["identity", "optional", "file", "project"], server.stages
+            assert report["self_improvement"]["status"] == "not_requested"
             assert Path(report["evidence"]).is_file()
         finally:
             server.shutdown()
             thread.join()
-    print("PASS local v1 gate: refusal stops development; full synthetic gate tests isolated self-improvement")
+    print("PASS local v1 gate: refusal stops further dispatch; all four local checks pass without OAuth")
 
 
 if __name__ == "__main__":

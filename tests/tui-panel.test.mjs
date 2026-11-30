@@ -140,7 +140,7 @@ test("guided informational answer makes a second tool-free request only after ap
 })
 
 test("local development delegates a fixed test with selected files and no account route", async () => {
-  const x = fixture(["localDevelop"], ["a.py", "fix", "test_a"], [], [true])
+  const x = fixture(["localDevelop"], ["a.py", "fix", "test_a"], ["1"], [true])
   await x.open()
   assert.equal(x.calls.length, 1)
   const call = x.calls[0]

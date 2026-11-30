@@ -74,14 +74,22 @@ The control center offers **Inspect capabilities** (deterministic profile templa
 
 ## Local v1 acceptance candidate
 
-Use a prepared local loopback model profile. The opt-in acceptance command checks identity, exact active tool count, conditional capabilities and permission authority, then two grounded read tasks. It stops at the first failure. With `--self-improve`, only after all four checks pass, it asks the same model to improve a disposable copy of the existing skill catalog, reviews the proposal and runs fixed mocked unit tests in the existing isolated candidate validator. The production catalog and Git refs are unchanged. Reports are private; no real inference is run by ordinary CI.
+Use a prepared local loopback model profile. The opt-in acceptance command checks identity, exact active tool count, conditional capabilities and permission authority, then two grounded read tasks. It stops at the first failure. With `--self-improve`, only after all four checks pass, it uses the existing ChatGPT OAuth text development route to improve a disposable copy of the existing skill catalog, reviews the proposal and runs fixed mocked unit tests in the existing isolated candidate validator. The production catalog and Git refs are unchanged. Reports are private; no real inference is run by ordinary CI.
 
 ```sh
 bin/cli-open qualify-v1 --local-profile "$HOME/.config/cli-open/provider.json" \
-  --approve-local --self-improve --model-context-tokens 8192 --model-output-tokens 768
+  --approve-local --model-context-tokens 8192 --model-output-tokens 768
 ```
 
+To request the separate account-backed self-improvement after the local gate, add `--self-improve --profile "$HOME/.cli-open-chatgpt" --chatgpt-model MODEL --approve-chatgpt --accept-plan-output`. Choose the exact model from the existing catalog. Optionally approve bounded correction with `--oauth-attempts 2 --approve-test-feedback`. No OAuth request is made if a local check fails.
+
 The model must return the requested JSON. Failure is evidence, not a reason to relax permission checks or automatically retry. The command reports provider usage from the task ledger where available. The self-improvement candidate is review-only and must be independently evaluated before a separate publication decision. For an operator-selected small tracked Python change, `local-develop` or the Local development candidate TUI menu uses the same existing review and isolated unittest validator. No administrative privileges or account access are involved. Native composer integration, in-session activation, persistent authorization, local conversational continuity and general Codex parity are not qualified by this workflow.
+
+### Local conversation and correction preview
+
+Type `/cli-open-chat your question` in the native OpenCode composer. The native slash extension dispatches to CLI_OPEN, not the ordinary OpenCode provider. Choose a new or existing private conversation; the supervisor persists bounded text history and requires user approval for every turn and selected file scope. File-derived turns are not carried forward. `/cli-open-revoke` clears carried context; `/cli-open-new` switches conversation. Private reports are not deleted. The ordinary unsuffixed composer remains outside the supervised boundary; this is not native session projection. Optional read-only tools are selected per turn, not automatically granted by the model. No administrative privileges are enabled.
+
+Local development supports `--attempts 2 --approve-test-feedback` (up to three attempts). A definite failed unit test can trigger a bounded fresh proposal against the same original files. Uncertain execution, repeated proposals, oversized feedback or changed base stop correction. The last tested candidate remains available. No application or publication.
 
 ## Develop and test
 
