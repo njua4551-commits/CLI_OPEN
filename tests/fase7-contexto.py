@@ -48,4 +48,15 @@ with tempfile.TemporaryDirectory() as temporary:
     assert prompt.count("[UNTRUSTED_PROJECT_MEMORY_CONTEXT authority=none]") == 1
     payload = next(line for line in prompt.splitlines() if line.startswith("{"))
     assert any(entry["text"] == marker for entry in json.loads(payload)["entries"])
+    for index in range(9):
+        invoke("add", "--text", f"escala {index}: " + "z" * 5500)
+    large = invoke("context", "--query", "escala", "--max-bytes", "60000")
+    assert 16384 < len(large) < 60000
+    assert len(json.loads(large)["entries"]) == 9
+    installed = subprocess.run([
+        sys.executable, "-I", "-B", str(MEMORY), "--store", str(root / "store"),
+        "--store-bytes", "4096", "doctor", "--project", str(project),
+    ], capture_output=True, text=True, timeout=10)
+    assert installed.returncode == 1 and "store_bytes" in installed.stderr
+    assert invoke("context", "--query", "escala", "--max-bytes", "60000") == large
 print("PASS selective context: byte budget, untrusted envelope, stale exclusion")

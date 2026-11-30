@@ -25,6 +25,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 BUN_SHA = json.loads((HERE.parent / "pins.json").read_text(encoding="utf-8"))["bun"]["executable_sha"]
 RESOURCE_LIMITS = runpy.run_path(str(HERE / "resource_limits.py"))
+TEXT_BUDGETS = runpy.run_path(str(HERE / "text_budgets.py"))
 ResourceAdmissionError = RESOURCE_LIMITS["ResourceAdmissionError"]
 
 
@@ -106,13 +107,14 @@ def policy_files(mcp=False):
     """Return every source file bound to the recovery policy digest."""
     files = [HERE / "task_run.ts", HERE / "task_sdk.ts", HERE / "task_trace.ts", HERE / "task_read_worker.py",
              HERE / "task_owner.py", HERE / "workspace.py", HERE / "workspace_limits.py",
-             HERE / "responses_tool_guard.mjs", HERE / "task_tool_journal.ts",
-             HERE / "resource_limits.py", HERE / "task_limits.py",
+             HERE / "responses_tool_guard.mjs", HERE / "chatgpt_text_transport.mjs", HERE / "sse_frames.mjs",
+             HERE / "task_tool_journal.ts",
+             HERE / "resource_limits.py", HERE / "task_limits.py", HERE / "text_budgets.py",
              HERE.parent / "context_policy.py", HERE.parent / "pins.json", HERE.parent / "gateway" / "__main__.py",
              HERE.parent / "gateway" / "task_ledger.py", HERE.parent / "gateway" / "remote_transport.py",
              HERE.parent / "gateway" / "responses.py", HERE.parent / "gateway" / "strict_json.py",
              HERE / "task_proposal.py", HERE / "workspace_git.py"]
-    files.extend(HERE / name for name in ("task_project.py", "task_project.ts", "task_project_worker.py",
+    files.extend(HERE / name for name in ("task_project.py", "task_project.ts", "task_project_worker.py", "task_read_coverage.ts",
                                           "task_delegation.ts", "task_skills.py", "task_skills.ts", "task_code_mode.ts"))
     if mcp:
         files.extend((HERE / "task_mcp.ts", HERE / "task_mcp_service.py"))
@@ -127,6 +129,13 @@ def recovery_policy(mcp=False):
     return digest.hexdigest()
 
 
+def numeric_operator_limit(name, default, minimum, maximum):
+    value = os.environ.get(name, str(default))
+    if not re.fullmatch(r"[0-9]{1,5}", value) or not minimum <= int(value) <= maximum:
+        raise EnvironmentUnavailable(f"supervisor/admission/{name}: expected {minimum}–{maximum}")
+    return int(value)
+
+
 def run(options, sandbox):
     target = None
     if getattr(options, "prompt", None) is not None:
@@ -138,6 +147,7 @@ def run(options, sandbox):
         options.user_instruction = (
             runpy.run_path(str(HERE / "task_project.py"))["project_instruction"](
                 options.prompt, options.propose_edit is not None,
+                structured=getattr(options, "structured_proposal", False),
             )
             if options.include else module["instruction"](options.prompt, options.propose_edit is not None)
         )
@@ -150,11 +160,26 @@ def run(options, sandbox):
     if options.user_instruction is not None:
         binding = report.pop("_proposal_binding")
         read_paths = report.pop("_read_paths", None)
+        originals = report.pop("_proposal_originals", None)
         if target is not None:
-            review = module["review_answer"](report["answer"], target, binding, sandbox, read_paths=read_paths)
+            review = module["review_answer"](report["answer"], target, binding, sandbox, read_paths=read_paths,
+                                             originals=originals, answer_limit=report["inference_budget"]["answer_bytes"])
             report.update(review)
         report["state"] = str(options.state.absolute())
     print(json.dumps(report))
+
+
+def read_manifest(files):
+    """Describe the immutable snapshot in the pinned reader's line coordinates."""
+    manifest = {}
+    for name, data in files.items():
+        text = data.decode("utf-8-sig")
+        lines = text.split("\n")
+        if lines[-1] == "":
+            lines.pop()
+        normalized = "\n".join(line.removesuffix("\r") for line in lines)
+        manifest[name] = {"lines": len(lines), "sha256": hashlib.sha256(normalized.encode()).hexdigest()}
+    return manifest
 
 
 def run_owned(options, sandbox, stack):
@@ -173,6 +198,7 @@ def run_owned(options, sandbox, stack):
     code_mode = getattr(options, "code_mode", False)
     if code_mode and not responses:
         raise EnvironmentUnavailable("Code Mode requires a fresh local Responses task.")
+    code_output_bytes = numeric_operator_limit("CLI_OPEN_CODE_MODE_OUTPUT_BYTES", 4096, 512, 32768) if code_mode else None
     mcp_limit = getattr(options, "max_mcp_calls", None)
     if mcp_limit is not None and (not options.synthetic_mcp or not 1 <= mcp_limit <= 8):
         raise EnvironmentUnavailable("The MCP call limit requires a synthetic MCP profile and a value of 1–8.")
@@ -181,6 +207,8 @@ def run_owned(options, sandbox, stack):
         raise EnvironmentUnavailable("Local skills require a fresh local Responses task.")
     delegation = getattr(options, "delegation", "off")
     delegated = getattr(options, "delegate", [])
+    observation_bytes = (numeric_operator_limit("CLI_OPEN_OBSERVATION_BYTES", 1024, 1, 16384)
+                         if delegation != "off" else None)
     if (len(delegated) > 2 or any(not task.strip() or len(task.encode("utf-8")) > 2048 for task in delegated)
             or len({task.strip() for task in delegated}) != len(delegated)
             or delegation == "off" and delegated or delegation == "manual" and not delegated):
@@ -202,10 +230,11 @@ def run_owned(options, sandbox, stack):
         raise EnvironmentUnavailable("Responses requires a fresh enforced local read task without structured proposals.")
     if instruction is not None and (options.recover or options.synthetic_mcp or options.resource_limits != "enforce"):
         raise ValueError("user instruction requires fresh enforced read profile")
-    limits = (getattr(options, "max_requests", 8), getattr(options, "max_input_bytes", 131072),
-              getattr(options, "max_output_tokens", 4096))
-    if not (1 <= limits[0] <= 8 and 1024 <= limits[1] <= 131072 and 512 <= limits[2] <= 4096):
-        raise ValueError("invalid task budget")
+    try:
+        budget = TEXT_BUDGETS["native_budget"](options, user_instruction=instruction is not None)
+    except ValueError as error:
+        raise EnvironmentUnavailable(str(error)) from None
+    limits = tuple(budget[key] for key in ("task_requests", "task_input_bytes", "task_output_tokens"))
     remote_env = {}
     if options.remote_url is not None:
         if (not options.approve_remote or options.recover or options.synthetic_mcp
@@ -285,7 +314,8 @@ def run_owned(options, sandbox, stack):
         digest = hashlib.sha256(data).hexdigest()
     source_bytes = sum(map(len, files.values())) if project else len(data)
     skills = runpy.run_path(str(HERE / "task_skills.py"))["capture"](skill_paths) if skill_paths else []
-    if getattr(options, "propose_edit", None) is not None and source_bytes > 4096:
+    if (getattr(options, "propose_edit", None) is not None and source_bytes > 4096
+            and (not project or options.structured_proposal)):
         raise ValueError("replacement proposals are limited to 4096 selected input bytes")
     if not options.recover:
         state.mkdir(mode=0o700)
@@ -307,7 +337,7 @@ def run_owned(options, sandbox, stack):
                    workspace_directory=[str(workspace_dir), info.st_dev, info.st_ino],
                    native_database=[str(native_db), native_info.st_dev, native_info.st_ino],
                    policy=policy, scope="project:read" if project else "read:input.txt", recovery_key=recovery_key,
-                   resource_mode=options.resource_limits)
+                   resource_mode=options.resource_limits, inference_budget=budget)
     if options.remote_url is not None:
         binding["remote_url"] = options.remote_url
     if instruction is not None:
@@ -316,10 +346,12 @@ def run_owned(options, sandbox, stack):
         binding["skills_sha256"] = hashlib.sha256(json.dumps(skills, sort_keys=True).encode()).hexdigest()
     if code_mode:
         binding["read_batch"] = True
+        binding["read_batch_output_bytes"] = code_output_bytes
     if delegation != "off":
         binding["delegation"] = {
             "mode": delegation,
             "instructions_sha256": hashlib.sha256(json.dumps(delegated).encode()).hexdigest(),
+            "observation_bytes": observation_bytes,
         }
     if mcp:
         if mcp_limit is not None:
@@ -371,7 +403,9 @@ def run_owned(options, sandbox, stack):
         (stage / "node_modules" / name).symlink_to(target)
     modules = ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_project.ts")
     if responses:
-        modules += ("responses_tool_guard.mjs", "task_tool_journal.ts")
+        modules += ("responses_tool_guard.mjs", "chatgpt_text_transport.mjs", "sse_frames.mjs", "task_tool_journal.ts")
+    if project or getattr(options, "structured_proposal", False):
+        modules += ("task_read_coverage.ts",)
     if delegation != "off":
         modules += ("task_delegation.ts",)
     if skills:
@@ -398,6 +432,7 @@ def run_owned(options, sandbox, stack):
          "--task-state", str(ledger), "--task-owner", session, workspace,
          *([] if options.recover else ["--create-task"]), "--task-budget", *map(str, limits), "--task-seconds", str(options.seconds)],
         env={**profile, **remote_env, "CLI_OPEN_GATEWAY_TASK_TOKEN": bearer,
+             **{name: str(budget[key]) for key, name in TEXT_BUDGETS["GATEWAY_ENV"].items()},
              "CLI_OPEN_GATEWAY_TIMEOUT_SECONDS": str(min(upstream_timeout, options.seconds)),
              "CLI_OPEN_GATEWAY_TASK_BINDING": json.dumps(binding, ensure_ascii=True)}, stdout=subprocess.PIPE,
     ))
@@ -416,20 +451,23 @@ def run_owned(options, sandbox, stack):
                     database=str(native_db), worker=worker, size=len(data),
                     port=int(ready[1]), model=options.model, bearer=bearer, recover=options.recover, resume=resume,
                     startupTrace=options.startup_trace, remoteRead=options.remote_url is not None,
-                    responses=responses)
+                    responses=responses, budget=budget)
     if responses:
         settings["toolJournal"] = {"path": str(ledger), "maxCalls": max_tool_calls}
     if delegation != "off":
-        settings["delegation"] = {"mode": delegation, "tasks": delegated}
+        settings["delegation"] = {"mode": delegation, "tasks": delegated, "observationBytes": observation_bytes}
     if skills:
         settings["skills"] = skills
     if code_mode:
         settings["codeMode"] = True
+        settings["codeModeOutputBytes"] = code_output_bytes
     if instruction is not None:
         settings["userInstruction"] = instruction
         settings["structuredProposal"] = options.structured_proposal
     if project:
         settings["projectFiles"] = {name: len(content) for name, content in files.items()}
+    if project or getattr(options, "structured_proposal", False):
+        settings["readManifest"] = read_manifest(files if project else {"input.txt": data})
     if mcp:
         command = sandbox(backend, [(HERE / "task_mcp_service.py", "/service.py")],
                           [sys.executable, "-I", "-B", "/service.py", str(state),
@@ -459,10 +497,10 @@ def run_owned(options, sandbox, stack):
     governor.poll(force=True)
     output.seek(0)
     # A complete native text page can expand up to sixfold in JSON.
-    report_limit = 512 * 1024
+    report_limit = TEXT_BUDGETS["NATIVE_REPORT"]
     raw = output.read(report_limit + 1)
     if len(raw) > report_limit:
-        raise ValueError("native task report exceeds its JSON byte budget")
+        raise EnvironmentUnavailable(f"supervisor/native-result/report_bytes: exceeds {report_limit}")
     report = json.loads(raw)
     if options.remote_url is not None or instruction is not None:
         with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
@@ -474,6 +512,8 @@ def run_owned(options, sandbox, stack):
             report["_proposal_binding"] = (
                 versions if project else {"source_digest": binding["source_digest"], "source_version": binding["source_version"]}
             )
+            if project and options.propose_edit is not None:
+                report["_proposal_originals"] = files
         if responses:
             # The native host journal records verified function admission and
             # result observation; the independent gateway records dispatch.
@@ -510,4 +550,4 @@ def run_owned(options, sandbox, stack):
             }
     # The stack releases the slot only after managed children are reaped.
     return dict(task=options.identity, session=session, workspace=workspace, expires=expires,
-                resource_limits=governor.summary(), **report)
+                resource_limits=governor.summary(), inference_budget=budget, **report)

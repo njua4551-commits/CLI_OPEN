@@ -83,4 +83,4 @@ jobs:
       - name: Run the integration profile
         env:
           TEST_PROFILE: ${{ matrix.profile }}
-        run: python3 -I -B tests/run-suite.py "$TEST_PROFILE"
+        run: python3 -I -B tests/run-suite.py "$TEST_PROFILE" --skip-oauth

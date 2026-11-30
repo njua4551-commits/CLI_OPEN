@@ -16,6 +16,8 @@ DECOY = "unselected-private-fixture"
 SKILL_MARKER = "approved-local-skill-content"
 SKILL_ID = "approved-fixture"
 SKILL_DESCRIPTION = "A selected fixture workflow"
+LARGE_CHUNK = 'á😀\\"code\n'
+LARGE_ANSWER = MARKER + "\n" + LARGE_CHUNK * 4000 + "done"
 
 
 def frame(event):
@@ -35,7 +37,7 @@ class Provider(BaseHTTPRequestHandler):
         assert self.headers.get("Authorization") is None
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         assert body["model"] == "fixture" and body["store"] is False and body["stream"] is True
-        assert 1 <= body["max_output_tokens"] <= 512
+        assert 1 <= body["max_output_tokens"] <= self.server.generation_tokens
         assert DECOY not in json.dumps(body)
         self.server.requests.append(body)
         declarations = list(body.get("tools", []))
@@ -74,7 +76,8 @@ class Provider(BaseHTTPRequestHandler):
             assert results[-1]["call_id"] == "call_allowed"
             assert MARKER in json.dumps(results[-1])
             item = {"type": "message", "id": "msg_final", "role": "assistant",
-                    "content": [{"type": "output_text", "text": MARKER, "annotations": []}]}
+                    "content": [{"type": "output_text", "text": LARGE_ANSWER if self.server.large else MARKER,
+                                 "annotations": []}]}
         if item["type"] == "function_call":
             events.extend([
                 {"type": "response.output_item.added", "output_index": 0, "item": {**item, "arguments": ""}},
@@ -85,17 +88,17 @@ class Provider(BaseHTTPRequestHandler):
                 {"type": "response.output_item.done", "output_index": 0, "item": item},
             ])
         else:
-            events.extend([
-                {"type": "response.output_item.added", "output_index": 0, "item": {**item, "content": []}},
-                {"type": "response.output_text.delta", "item_id": item["id"], "output_index": 0,
-                 "content_index": 0, "delta": MARKER},
-                {"type": "response.output_item.done", "output_index": 0, "item": item},
-            ])
+            events.append({"type": "response.output_item.added", "output_index": 0, "item": {**item, "content": []}})
+            deltas = [MARKER + "\n", *([LARGE_CHUNK] * 4000), "done"] if self.server.large else [MARKER]
+            events.extend({"type": "response.output_text.delta", "item_id": item["id"], "output_index": 0,
+                           "content_index": 0, "delta": delta} for delta in deltas)
+            events.append({"type": "response.output_item.done", "output_index": 0, "item": item})
         events.append({"type": "response.completed", "response": {
             **identity, "status": "completed", "output": [item],
             "usage": {"input_tokens": 13, "output_tokens": 7, "total_tokens": 20},
         }})
         data = b"".join(map(frame, events))
+        self.server.response_bytes += len(data)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Content-Length", str(len(data)))
@@ -167,6 +170,9 @@ def main():
         server.requests, server.failures = [], []
         server.skills = False
         server.code_mode = False
+        server.large = False
+        server.generation_tokens = 512
+        server.response_bytes = 0
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         command = [str(ROOT / "bin/cli-open"), "run", str(project), "--include", "selected.txt",
@@ -271,6 +277,31 @@ def main():
                 assert db.execute("SELECT status FROM native_tool_round").fetchall() == [("pending",)]
                 assert db.execute("SELECT count(*) FROM native_tool_call").fetchone() == (0,)
             print("PASS supervised native Code Mode: child scope, limits, absent fetch and shared reservation")
+            server.code_mode = False
+            server.large = True
+            server.generation_tokens = 4096
+            server.requests.clear()
+            server.response_bytes = 0
+            large = list(command)
+            large[large.index("--state") + 1] = str(root / "large-responses")
+            large.extend(("--budget-profile", "extended", "--model-context-tokens", "65536",
+                          "--model-output-tokens", "4096", "--generation-tokens", "4096"))
+            large_result = subprocess.run(large, capture_output=True, text=True, timeout=100)
+            assert large_result.returncode == 0 and not server.failures, (
+                large_result.stderr, server.failures, len(server.requests))
+            large_report = json.loads(large_result.stdout)
+            assert large_report["answer"] == LARGE_ANSWER
+            assert large_report["inference_budget"]["model_limits"] == "operator"
+            assert large_report["local_responses"]["reserved_output_tokens"] == 3 * 4096
+            assert len(server.requests) == 3 and server.response_bytes > 256 * 1024
+            large[large.index("--state") + 1] = str(root / "large-responses-exhausted")
+            server.requests.clear()
+            exhausted = subprocess.run([*large, "--max-output-tokens", str(3 * 4096 - 1)],
+                                       capture_output=True, text=True, timeout=100)
+            assert exhausted.returncode != 0 and len(server.requests) == 2 and not server.failures, (
+                exhausted.stderr, server.failures, len(server.requests))
+            assert "gateway/reservation/task_output_tokens" in exhausted.stderr
+            print("PASS local Responses extended budget: 4000 Unicode deltas, exact shared reservation and predispatch denial")
         finally:
             server.shutdown()
             thread.join()

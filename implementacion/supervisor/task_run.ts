@@ -21,11 +21,15 @@ const settings = await Bun.stdin.json() as {
   userInstruction?: string
   structuredProposal?: boolean
   responses?: boolean
+  budget: { context_tokens: number; generation_tokens: number; request_bytes: number; stream_bytes: number;
+    event_bytes: number; max_events: number; history_items: number; answer_bytes: number }
   toolJournal?: { path: string; maxCalls: number }
   projectFiles?: Record<string, number>
-  delegation?: Delegation
+  readManifest?: Record<string, { lines: number; sha256: string }>
+  delegation?: Delegation & { observationBytes: number }
   skills?: { id: string; markdown: string }[]
   codeMode?: boolean
+  codeModeOutputBytes?: number
   mcp?: { permission: "allow" | "deny"; identity: string; ledger: string; receipts: string; command: string[]; maxCalls: number }
 }
 const mark = (event: string, at = performance.now()) => emitTrace(settings.startupTrace === true, event, at)
@@ -49,8 +53,9 @@ const stat = (path: string) => project
   ? project.stat(path)
   : resolve(settings.directory, path) === filename ? info : undefined
 let reads = 0
+let readBytes = 0
 let firstRead = true
-const completeFiles = new Set<string>()
+let completeFiles: string[] = []
 const deny = (path: string) => Effect.fail(new EnvironmentFiles.Failed({ path, cause: "operation unavailable" }))
 const memorySpawner = makeMemoryDriver().spawner
 const environment = {
@@ -75,10 +80,8 @@ const environment = {
           })
           const [bytes, status] = await Promise.all([child.stdout.bytes(), child.exited])
           if (status !== 0 || bytes.length > entry.size) throw new Error("isolated worker failed")
-          if (offset === 0 && bytes.length === entry.size) {
-            completeFiles.add(project ? project.name(path) : "input.txt")
-          }
           reads++
+          readBytes += bytes.length
           return { info: entry, bytes }
         },
         catch: () => new EnvironmentFiles.Failed({ path, cause: "isolated read failed" }),
@@ -142,6 +145,7 @@ try {
   }
   const mcpModule = settings.mcp ? await import("./task_mcp") : undefined
   const delegationModule = settings.delegation ? await import("./task_delegation") : undefined
+  const readCoverage = settings.readManifest ? await import("./task_read_coverage") : undefined
   const skill = settings.skills?.length ? (await import("./task_skills")).skillPlugin(settings.skills) : undefined
   if ((skill || settings.codeMode) && !settings.responses) throw new Error("invalid optional tool profile")
   const permissions: Permission.Ruleset = [
@@ -154,7 +158,7 @@ try {
     ...(settings.mcp && mcpModule ? [{ action: mcpModule.action, resource: "*", effect: settings.mcp.permission }] : []),
   ]
   const batch = settings.codeMode
-    ? (await import("./task_code_mode")).readBatch({ session: settings.session, permissions })
+    ? (await import("./task_code_mode")).readBatch({ session: settings.session, permissions, outputBytes: settings.codeModeOutputBytes })
     : undefined
   const spawner = settings.mcp || project ? await sandboxSpawner(settings.mcp?.command) : memorySpawner
   mark("optional_modules_ready")
@@ -174,7 +178,8 @@ try {
         value => Effect.sync(() => value.close()),
       )
       guardedFetch = localToolGuard(endpoint, settings.model, toolNames, globalThis.fetch,
-        (stage: string, check: string) => console.error("Native Responses rejected: " + stage + "/" + check), journal)
+        (stage: string, check: string) => console.error("Native Responses rejected: " + stage + "/" + check), journal,
+        settings.budget)
     }
     const mcp = settings.mcp && mcpModule && (yield* Effect.acquireRelease(
       Effect.sync(() => mcpModule.taskMcp({ ...settings, ...settings.mcp! })),
@@ -196,7 +201,8 @@ try {
           providers: { [provider]: {
             package: settings.responses ? "@opencode/ai/providers/openai" : "@opencode/ai/providers/openai-compatible",
             settings: { baseURL, apiKey: settings.bearer, ...(settings.responses ? { transport: "http" } : {}) },
-            models: { [settings.model]: { capabilities: { tools: true }, limit: { context: 16000, output: settings.userInstruction ? 512 : 256 },
+            models: { [settings.model]: { capabilities: { tools: true },
+              limit: { context: settings.budget.context_tokens, output: settings.budget.generation_tokens },
               ...(settings.responses ? { settings: { store: false } } : {}) } },
           } },
         }),
@@ -214,34 +220,52 @@ try {
           mark("first_provider")
         }
         const proposalPaths = Object.keys(settings.projectFiles ?? {})
-        if (settings.structuredProposal && completeFiles.size === (proposalPaths.length || 1)) {
-          // Keep native tool selection for the read. Constrain the answer once the full source is available.
-          const body = await request.json()
-          body.tool_choice = "none"
-          const text = { type: "string" }
-          const properties = project
-            ? { edits: { type: "array", minItems: 1, maxItems: proposalPaths.length, items: {
-              type: "object", properties: {
-                operation: { type: "string", enum: ["replace"] },
-                path: { type: "string", enum: proposalPaths }, text,
-              }, required: ["operation", "path", "text"], additionalProperties: false,
-            } } }
-            : { text }
-          body.response_format = {
-            type: "json_schema",
-            json_schema: {
-              name: "replacement",
-              strict: true,
-              schema: {
-                type: "object", properties,
-                required: Object.keys(properties), additionalProperties: false,
+        // Consider only read results in this request, since earlier pages may have
+        // been compacted out of the provider transcript.
+        let delivered: string[] | undefined
+        if (readCoverage && settings.readManifest) {
+          let raw: string
+          let body: Record<string, unknown>
+          try {
+            raw = await readCoverage.providerBody(request, settings.budget.request_bytes)
+            body = JSON.parse(raw)
+            if (typeof body !== "object" || body === null || Array.isArray(body)) throw new Error("invalid request envelope")
+          } catch (error) {
+            signal.throwIfAborted()
+            const check = error instanceof readCoverage.ProviderBodyLimit ? "request_bytes" : "invalid-json"
+            console.error(`Native read coverage rejected: provider-request/${check}`)
+            return Response.json({ error: { message: "Native provider request rejected" } }, { status: 400 })
+          }
+          delivered = readCoverage.coveredFiles(body, settings.readManifest,
+            path => project ? project.name(path) : resolve(settings.directory, path) === filename ? "input.txt" : "")
+          const completeProposal = settings.structuredProposal && delivered.length === (proposalPaths.length || 1)
+          if (completeProposal) {
+            body.tool_choice = "none"
+            const text = { type: "string" }
+            const properties = project
+              ? { edits: { type: "array", minItems: 1, maxItems: proposalPaths.length, items: {
+                type: "object", properties: {
+                  operation: { type: "string", enum: ["replace"] },
+                  path: { type: "string", enum: proposalPaths }, text,
+                }, required: ["operation", "path", "text"], additionalProperties: false,
+              } } }
+              : { text }
+            body.response_format = {
+              type: "json_schema",
+              json_schema: {
+                name: "replacement",
+                strict: true,
+                schema: {
+                  type: "object", properties,
+                  required: Object.keys(properties), additionalProperties: false,
+                },
               },
-            },
+            }
           }
           const headers = new Headers(request.headers)
           headers.delete("content-length")
           request = new Request(request.url, {
-            method: request.method, headers, body: JSON.stringify(body), signal: request.signal,
+            method: request.method, headers, body: completeProposal ? JSON.stringify(body) : raw, signal: request.signal,
           })
         }
         let response: Response
@@ -255,11 +279,14 @@ try {
         } else response = await fetch(request, { redirect: "error" })
         // The authenticated gateway reserves 429 for a terminal task budget denial.
         // Translate it at the SDK boundary so provider backoff does not retry it.
-        if (response.status === 429) {
+        if (response.status === 429 || response.headers.has("X-CLI-Open-Budget")) {
+          const field = response.headers.get("X-CLI-Open-Budget") ?? "task_budget"
+          const phase = response.status === 429 ? "reservation" : "request"
           await response.body?.cancel()
-          console.error("Supervised task budget exhausted.")
+          console.error(`Supervised task budget exhausted. gateway/${phase}/${field}`)
           return Response.json({ error: { message: "Task budget exhausted" } }, { status: 400 })
         }
+        if (response.ok && delivered) completeFiles = delivered
         return response
       },
     }, provider, driver(spawner), ({ get }) => Effect.gen(function* () {
@@ -303,7 +330,8 @@ try {
         throw new Error("invalid delegation profile")
       }
       const parent = yield* host.sessions.get({ sessionID })
-      const observations = yield* delegationModule.delegateTask(host, parent, model, settings.delegation)
+      const observations = yield* delegationModule.delegateTask(host, parent, model, settings.delegation,
+        settings.delegation.observationBytes)
       delegated = observations.length
       instruction = delegationModule.withDelegatedObservations(instruction, observations)
     }
@@ -329,19 +357,24 @@ try {
     const parts = history.data.flatMap((message) => message.type === "assistant" ? message.content : [])
     const complete = parts.findLast((part) => part.type === "tool" && part.name === "read" && part.state.status === "completed")
     if (mcp) yield* Effect.sync(mcp.reconcile)
-    if ((!reads && !settings.resume) || current.outcome !== "succeeded"
-        || !complete || complete.type !== "tool" || complete.state.status !== "completed") {
-      throw new Error("native read did not complete")
-    }
+    if (current.outcome !== "succeeded") throw new Error("native-host/result/session-outcome")
+    if ((!reads && !settings.resume) || !complete || complete.type !== "tool" || complete.state.status !== "completed")
+      throw new Error("native-host/result/read-not-completed")
     const result = complete.state.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n")
-    if (new TextEncoder().encode(result).length > 64 * 1024) throw new Error("oversized native read result")
+    // The pinned reader counts only source text against 50 KiB. Its line
+    // numbers, path, and continuation marker are additional wire bytes.
+    if (Buffer.byteLength(result) > 128 * 1024) throw new Error("native-host/result/read_page_bytes")
     if (settings.remoteRead || settings.userInstruction) {
       const lastRead = parts.lastIndexOf(complete)
       const answer = parts.slice(lastRead + 1)
         .flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").trim()
-      if (!answer || new TextEncoder().encode(answer).length > 8192) throw new Error("missing or oversized final model answer")
+      if (!answer) throw new Error("missing final model answer")
+      if (Buffer.byteLength(answer) > settings.budget.answer_bytes) throw new Error("native-host/result/answer_bytes")
       mark("result_ready")
-      return { reads, result, answer, ...(project ? { _read_paths: [...completeFiles] } : {}),
+      if (settings.structuredProposal && !project && !completeFiles.includes("input.txt")) {
+        throw new Error("the complete selected file was not sent to the provider")
+      }
+      return { reads, result, answer, ...(project ? { _read_paths: completeFiles, internal_read_bytes: readBytes } : {}),
         ...(settings.delegation ? { delegation: { mode: settings.delegation.mode, completed: delegated } } : {}) }
     }
     mark("result_ready")
@@ -351,7 +384,8 @@ try {
   console.log(JSON.stringify(report))
 } catch (error) {
   if (error instanceof Error && [
-    "Native instance unavailable for MCP recovery.", "Current native MCP permission changed.",
+    "Native instance unavailable for MCP recovery.", "Current native MCP permission changed.", "native-host/result/answer_bytes",
+    "native-host/result/read_page_bytes", "native-host/result/session-outcome", "native-host/result/read-not-completed",
   ].includes(error.message)) console.error(error.message)
   console.error("Supervised native task failed.")
   process.exitCode = 1

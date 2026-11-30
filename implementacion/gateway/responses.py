@@ -88,7 +88,7 @@ def tool_layout(tools):
     return identities, count
 
 
-def parse(raw, model, max_tokens):
+def parse(raw, model, max_tokens, *, max_items=128, budget_rejected=ValueError):
     body = load_json(raw)
     if not isinstance(body, dict) or body.keys() - FIELDS or body.get("model") != model:
         raise ValueError("unsupported Responses request")
@@ -118,12 +118,16 @@ def parse(raw, model, max_tokens):
         if field in body and (type(body[field]) not in (int, float) or not 0 <= body[field] <= maximum):
             raise ValueError("invalid Responses sampling")
     tokens = body.get("max_output_tokens", max_tokens)
-    if type(tokens) is not int or not 1 <= tokens <= max_tokens:
+    if type(tokens) is not int or tokens < 1:
         raise ValueError("invalid Responses output limit")
+    if tokens > max_tokens:
+        raise budget_rejected("generation_tokens")
     items = body.get("input")
     tools = body.get("tools", [])
-    if not isinstance(items, list) or not 1 <= len(items) <= 128 or not isinstance(tools, list) or len(tools) > 64:
+    if not isinstance(items, list) or not items or not isinstance(tools, list) or len(tools) > 64:
         raise ValueError("invalid Responses input or tools")
+    if len(items) > max_items:
+        raise budget_rejected("history_items")
     declared, declarations = tool_layout(tools)
     for item in items:
         if not isinstance(item, dict) or not isinstance(item.get("type"), str) or item["type"] not in ITEM_TYPES:
@@ -178,26 +182,42 @@ def check_summary(event, kind):
         raise ValueError("invalid Responses reasoning summary text")
 
 
-def relay(response, model, sink, cancelled, max_bytes, check_usage):
+def relay(response, model, sink, cancelled, max_bytes, check_usage, *, max_event_bytes=2 * 1024 * 1024,
+          max_events=131_072, budget_rejected=ValueError):
     media_type = response.getheader("Content-Type", "").partition(";")[0].strip().lower()
     if response.status != 200 or media_type != "text/event-stream":
         raise ValueError("upstream rejected Responses stream")
     frame = []
-    total = 0
+    total = frame_bytes = events = 0
     identifier = None
+    complete = None
+    sentinel = False
     while not cancelled.is_set():
-        line = response.readline(max_bytes - total + 1)
+        line = response.readline(min(max_bytes - total, max_event_bytes - frame_bytes) + 1)
         if not line:
             break
         total += len(line)
         if total > max_bytes:
-            raise ValueError("response too large")
+            raise budget_rejected("stream_bytes")
+        frame_bytes += len(line)
+        if frame_bytes > max_event_bytes:
+            raise budget_rejected("event_bytes")
         frame.append(line)
         if line not in (b"\n", b"\r\n"):
             continue
         fields = [part.rstrip(b"\r\n") for part in frame]
+        frame_bytes = 0
         data = [part[5:].lstrip() for part in fields if part.startswith(b"data:")]
         if not data:
+            frame.clear()
+            continue
+        events += 1
+        if events > max_events:
+            raise budget_rejected("max_events")
+        if complete is not None:
+            if data != [b"[DONE]"] or sentinel:
+                raise ValueError("unexpected event after Responses completion")
+            sentinel = True
             frame.clear()
             continue
         event = load_json(b"\n".join(data))
@@ -226,10 +246,14 @@ def relay(response, model, sink, cancelled, max_bytes, check_usage):
             if usage is not None:
                 check_usage(usage)
             counts = (usage.get("input_tokens"), usage.get("output_tokens")) if usage else (None, None)
+            complete = (b"".join(frame),
+                        counts if all(type(n) is int and 0 <= n < 2**31 for n in counts) else (None, None))
+        else:
             sink(b"".join(frame))
-            return "complete", counts if all(type(n) is int and 0 <= n < 2**31 for n in counts) else (None, None)
-        sink(b"".join(frame))
         frame.clear()
     if cancelled.is_set():
         return "cancelled", (None, None)
-    raise ValueError("truncated Responses stream")
+    if frame or complete is None:
+        raise ValueError("truncated Responses stream")
+    sink(complete[0])
+    return "complete", complete[1]

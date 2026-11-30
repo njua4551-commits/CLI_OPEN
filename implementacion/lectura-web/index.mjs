@@ -1,40 +1,55 @@
 // Compress only adjacent copies of a plain paragraph or a line of Markdown links.
-const MAX_INPUT = 256 * 1024
+const MAX_COMPARISON = 256 * 1024
 const fencePattern = /^ {0,3}(`{3,}|~{3,})(.*)$/u
 const plainParagraph = /^\p{L}[^\n<>`\[\]|]+$/u
 const linkLine = /^(?:\[[^\[\]\n]+\]\([^\s()]+\)[ \t]*)+$/u
 
 export function compressMarkdown(markdown) {
-  if (markdown.length > MAX_INPUT || Buffer.byteLength(markdown) > MAX_INPUT) return markdown
-
-  const blocks = markdown.split("\n\n")
   const output = []
+  let retained = 0
   let fence
-  for (let index = 0; index < blocks.length;) {
-    const block = blocks[index]
-    const eligible = !fence && (plainParagraph.test(block) || linkLine.test(block))
+  const endOfBlock = (start) => {
+    const separator = markdown.indexOf("\n\n", start)
+    return separator === -1 ? markdown.length : separator
+  }
+  for (let start = 0; start < markdown.length;) {
+    const end = endOfBlock(start)
+    const block = !fence && end - start <= MAX_COMPARISON ? markdown.slice(start, end) : ""
+    const eligible = plainParagraph.test(block) || linkLine.test(block)
     if (eligible) {
-      let end = index + 1
-      while (blocks[end] === block) end++
-      const count = end - index
+      let runEnd = end
+      let count = 1
+      while (runEnd + 2 < markdown.length) {
+        const next = runEnd + 2
+        const nextEnd = endOfBlock(next)
+        if (nextEnd - next !== block.length || !markdown.startsWith(block, next)) break
+        runEnd = nextEnd
+        count++
+      }
       const notice = `[Previous block appears ${count} times in the source.]`
       if (count >= 3 && notice.length < (count - 1) * (block.length + 2)) {
-        output.push(block, notice)
-        index = end
-        continue
+        output.push(markdown.slice(retained, end), "\n\n", notice)
+        retained = runEnd
       }
+      start = runEnd + 2
+      continue
     }
-    for (const line of block.split("\n")) {
-      const match = fencePattern.exec(line)
+    for (let line = start; line < end;) {
+      const newline = markdown.indexOf("\n", line)
+      const lineEnd = newline === -1 ? end : Math.min(newline, end)
+      const markerStart = /^[ ]{0,3}[`~]{3}/u.test(markdown.slice(line, Math.min(lineEnd, line + 6)))
+      const match = markerStart ? fencePattern.exec(markdown.slice(line, lineEnd)) : null
+      line = lineEnd + 1
       if (!match) continue
       const [, marker, tail] = match
       if (!fence) fence = marker
       else if (marker[0] === fence[0] && marker.length >= fence.length && !tail.trim()) fence = undefined
     }
-    output.push(block)
-    index++
+    start = end + 2
   }
-  return output.join("\n\n")
+  if (!output.length) return markdown
+  output.push(markdown.slice(retained))
+  return output.join("")
 }
 
 export default {

@@ -53,6 +53,8 @@ class Ledger:
             scope = binding.get("scope") if isinstance(binding, dict) else None
             fields = {"source", "source_directory", "source_version", "source_digest",
                       "workspace_directory", "native_database", "policy", "scope", "recovery_key", "resource_mode"}
+            if isinstance(binding, dict) and "inference_budget" in binding:
+                fields.add("inference_budget")
             if scope in ("synthetic-mcp:allow", "synthetic-mcp:deny"):
                 fields.add("receipts")
                 if "max_mcp_calls" in binding:
@@ -73,6 +75,11 @@ class Ledger:
                     if not settings[3].endswith("|responses") or binding["read_batch"] is not True:
                         raise ValueError("invalid local read batch binding")
                     fields.add("read_batch")
+                    if "read_batch_output_bytes" in binding:
+                        limit = binding["read_batch_output_bytes"]
+                        if type(limit) is not int or not 512 <= limit <= 32768:
+                            raise ValueError("invalid local read batch output limit")
+                        fields.add("read_batch_output_bytes")
                 if "skills_sha256" in binding:
                     digest = binding["skills_sha256"]
                     if (not settings[3].endswith("|responses") or not isinstance(digest, str)
@@ -82,10 +89,13 @@ class Ledger:
                 if "delegation" in binding:
                     delegation = binding["delegation"]
                     if (settings[3].endswith("|responses") or not isinstance(delegation, dict)
-                            or set(delegation) != {"mode", "instructions_sha256"}
+                            or set(delegation) not in ({"mode", "instructions_sha256"},
+                                                       {"mode", "instructions_sha256", "observation_bytes"})
                             or delegation["mode"] not in ("auto", "manual")
                             or not isinstance(delegation["instructions_sha256"], str)
-                            or not re.fullmatch(r"[0-9a-f]{64}", delegation["instructions_sha256"])):
+                            or not re.fullmatch(r"[0-9a-f]{64}", delegation["instructions_sha256"])
+                            or type(delegation.get("observation_bytes", 1024)) is not int
+                            or not 1 <= delegation.get("observation_bytes", 1024) <= 16384):
                         raise ValueError("invalid local delegation binding")
                     fields.add("delegation")
             if isinstance(binding, dict) and "remote_url" in binding:
@@ -217,7 +227,7 @@ class Ledger:
         finally:
             db.close()
 
-    def reserve(self, size, tokens, *, responses_body=None):
+    def reserve(self, size, tokens, *, responses_body=None, denied=lambda _: None):
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             requests, input_bytes, output_tokens = self.reserved(db)
@@ -230,15 +240,18 @@ class Ledger:
                     "SELECT id, request_hash FROM native_tool_round WHERE status = 'pending' LIMIT 2"
                 ).fetchall()
                 if pending != [(requests + 1, hashlib.sha256(responses_body).hexdigest())]:
-                    return None
+                    return denied("journal_binding")
             # Never dispatch another remote operation after uncertainty.
             if ("|https|" in self.model or self.fresh_instruction) and db.execute(
                     "SELECT 1 FROM operation WHERE status != 'complete' LIMIT 1").fetchone():
-                return None
-            if (db.execute("SELECT closed FROM task").fetchone() != (0,)
-                    or time.time() >= self.expires or requests >= self.requests
-                    or input_bytes + size > self.input_bytes or output_tokens + tokens > self.output_tokens):
-                return None
+                return denied("unresolved_operation")
+            if db.execute("SELECT closed FROM task").fetchone() != (0,) or time.time() >= self.expires:
+                return denied("task_lifetime")
+            for field, used, maximum in (("task_requests", requests + 1, self.requests),
+                                         ("task_input_bytes", input_bytes + size, self.input_bytes),
+                                         ("task_output_tokens", output_tokens + tokens, self.output_tokens)):
+                if used > maximum:
+                    return denied(field)
             return db.execute(
                 "INSERT INTO operation (input_bytes, output_limit, status) VALUES (?, ?, 'reserved')",
                 (size, tokens),

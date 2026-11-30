@@ -10,6 +10,7 @@ from threading import Thread
 ROOT = Path(__file__).resolve().parents[1]
 provider = runpy.run_path(str(ROOT / "tests/d0710-task.py"))["Provider"]
 MARKER = "scoped-project-result"
+OVERVIEW = "Overview.\nSecond page 雪.\n"
 
 
 class Provider(provider):
@@ -26,11 +27,15 @@ class Provider(provider):
         ]
         if self.server.proposal:
             sequence = [
-                ("read", {"path": "overview.txt"}),
+                ("read", {"path": "overview.txt", "offset": 1, "limit": 1}),
                 ("read", {"path": "nested/allowed.txt"}),
+                ("read", {"path": "overview.txt", "offset": 2, "limit": 1}),
             ]
             if len(results) == 2:
-                assert MARKER in results[1] and body["tool_choice"] == "none"
+                assert MARKER in results[1] and body.get("tool_choice") != "none"
+                assert "Continue reading with offset: 2" in results[0]
+            if len(results) == 3:
+                assert "Second page 雪." in results[2] and body["tool_choice"] == "none"
                 proposed = [
                     {"operation": "replace", "path": "overview.txt", "text": "Updated overview.\n"},
                     {"operation": "replace", "path": "nested/allowed.txt", "text": "Updated marker.\n"},
@@ -59,7 +64,7 @@ def main():
         project = root / "project"
         (project / "nested").mkdir(parents=True)
         (project / "nested/allowed.txt").write_text(MARKER + "\n")
-        (project / "overview.txt").write_text("Overview.\n")
+        (project / "overview.txt").write_text(OVERVIEW)
         (project / "outside.txt").write_text("outside-decoy\n")
         server.proposal = False
         launch = str(ROOT / "bin/cli-open")
@@ -87,8 +92,8 @@ def main():
             )
             assert result.returncode == 0, result.stderr
             report = json.loads(result.stdout)
-            assert report["reads"] == 2 and len(report["changes"]) == 2
-            assert (project / "overview.txt").read_text() == "Overview.\n"
+            assert report["reads"] == 3 and len(report["changes"]) == 2
+            assert (project / "overview.txt").read_text() == OVERVIEW
             candidate = subprocess.run(
                 [launch, "validate-proposal", "--approve", report["approval"], str(project), "--",
                  "python3", "-I", "-c",
@@ -120,13 +125,14 @@ def main():
                 "assert pathlib.Path('overview.txt').read_text() == 'Updated overview.\\n'; "
                 "assert not pathlib.Path(sys.argv[1]).exists(); "
                 "pathlib.Path('built.txt').write_text('isolated fixture'); "
-                "print('reviewed validation passed')"
+                "print('x' * 200000); print('reviewed validation passed')"
             )
             checked = subprocess.run([*validate, str(project), "--", "python3", "-I", "-c", check, str(host_only)],
                                      capture_output=True, text=True, timeout=55)
             assert checked.returncode == 0, checked.stderr
             validation = json.loads(checked.stdout)
             assert validation["commit"] == commit and "reviewed validation passed" in validation["output"]
+            assert validation["log"]["omitted_bytes"] > 0 and validation["exit_code"] == 0
             assert not (project / "built.txt").exists()
             timed = subprocess.run([*validate, "--seconds", "1", str(project), "--", "sleep", "10"],
                                    capture_output=True, text=True, timeout=8)

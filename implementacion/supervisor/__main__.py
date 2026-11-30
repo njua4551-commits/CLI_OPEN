@@ -339,9 +339,6 @@ def main(argv=None):
     run.add_argument("--seconds", type=int, default=90)
     run.add_argument("--upstream-timeout", type=int, default=30, metavar="SECONDS",
                      help="Maximum provider inactivity, bounded by the overall task deadline")
-    run.add_argument("--max-requests", type=int, default=8, choices=range(1, 9))
-    run.add_argument("--max-input-bytes", type=int, default=131072)
-    run.add_argument("--max-output-tokens", type=int, default=4096)
     run.add_argument("--max-tool-calls", type=int, metavar="COUNT",
                      help="Lifetime call slots for local Responses (1–32, default 32, three slots per read batch)")
     run.add_argument("--admission-wait", type=int, default=15)
@@ -352,8 +349,14 @@ def main(argv=None):
     inject = commands.add_parser("inject-context", help="Incorporar sobre de memoria como datos no confiables")
     inject.add_argument("--prompt", required=True, help="Prompt del usuario")
     inject.add_argument("--envelope", required=True, help="Sobre JSON de contexto emitido por memoria context")
-    inject.add_argument("--max-context-bytes", type=int, help="Presupuesto del sobre de memoria, 128–16384 bytes")
+    inject.add_argument("--max-context-bytes", type=int, help="Presupuesto del sobre de memoria, 128–98304 bytes")
     text_budgets = runpy.run_path(str(Path(__file__).with_name("text_budgets.py")))
+    develop.add_argument("--feedback-bytes", type=int, default=text_budgets["FEEDBACK_BYTES"],
+                         help="Maximum serialized correction feedback with explicit disclosure approval")
+    develop.add_argument("--candidate-state", type=Path,
+                         help="Create a private directory outside the project for the last verified candidate")
+    text_budgets["add_native_arguments"](run)
+    text_budgets["add_native_arguments"](task)
     for command in (chat_propose, ask, chat, develop):
         text_budgets["add_arguments"](command, source=command is not chat)
     options = parser.parse_args(argv)
@@ -458,11 +461,18 @@ def main(argv=None):
         except development["DevelopmentDiagnostic"] as error:
             print(error, file=sys.stderr)
             return 1
-        except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError, RecursionError):
-            print("Development or candidate validation stopped. No automatic retry or publication.", file=sys.stderr)
+        except KeyboardInterrupt:
+            print("Development cancelled. No automatic retry or publication.", file=sys.stderr)
+            return 130
+        except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError, RecursionError) as error:
+            validation = runpy.run_path(str(Path(__file__).with_name("workspace_validation.py")))
+            print(validation["validation_diagnostic"](error)
+                  or "Development or candidate validation stopped. No automatic retry or publication.", file=sys.stderr)
             return 1
         print(json.dumps(result))
-        if result.get("exit_code", result.get("validation", {}).get("exit_code")):
+        if result.get("stop_reason", "").endswith("_cancelled"):
+            return 130
+        if result.get("exit_code", (result.get("validation") or {}).get("exit_code", 1)):
             return 1
     elif options.command == "validate-review":
         validation = runpy.run_path(str(Path(__file__).with_name("workspace_validation.py")))
@@ -470,8 +480,8 @@ def main(argv=None):
         try:
             result = validation["validate"](options.source, options.approve, command,
                                             options.seconds, bubblewrap_command)
-        except (OSError, ValueError, subprocess.SubprocessError):
-            print("Reviewed validation failed or exceeded its limits.", file=sys.stderr)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(validation["validation_diagnostic"](error) or "Reviewed validation failed.", file=sys.stderr)
             return 1
         print(json.dumps(result))
         if result["exit_code"]:
@@ -521,12 +531,12 @@ def main(argv=None):
     elif options.command == "inject-context":
         context_mod = runpy.run_path(str(Path(__file__).with_name("context.py")))
         try:
-            if len(options.envelope.encode("utf-8")) > 65536:
-                raise ValueError("input exceeds 64 KiB")
+            if len(options.envelope.encode("utf-8")) > 112 * 1024:
+                raise ValueError("context envelope input exceeds 112 KiB")
             envelope_data = json.loads(options.envelope)
             budget = options.max_context_bytes
             if budget is None:
-                budget = context_mod["MAX_CONTEXT_BYTES"]
+                budget = context_mod["DEFAULT_CONTEXT_BYTES"]
             prompt = context_mod["incorporate_prompt"](options.prompt, envelope_data, budget)
             print(prompt)
         except (ValueError, RecursionError) as exc:

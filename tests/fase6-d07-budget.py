@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import runpy
 import socket
 import subprocess
 import sys
@@ -116,7 +117,11 @@ def main():
                 assert request(port) == 429
             assert traffic == [("/v1/chat/completions", None)], traffic
 
-            with listener(upstream, 4, len(REQUEST), 64) as port:
+            gateway = runpy.run_path(str(GATEWAY / "__main__.py"))
+            wire_bytes = len(gateway["serialize_request"]("fixture", gateway["parse_request"](REQUEST), stream=False))
+            with listener(upstream, 4, wire_bytes - 1, 64) as port:
+                assert request(port) == 429
+            with listener(upstream, 4, wire_bytes, 64) as port:
                 assert request(port) == 502
                 assert request(port) == 429
             with listener(upstream, 4, 1000, 8) as port:

@@ -24,6 +24,8 @@ import sys
 import time
 
 load_json = runpy.run_path(str(Path(__file__).with_name("strict_json.py")))["load"]
+TEXT_BUDGETS = runpy.run_path(str(Path(__file__).parents[1] / "supervisor" / "text_budgets.py"))
+NATIVE_LIMITS = TEXT_BUDGETS["NATIVE_LIMITS"]
 
 UNKNOWN_USAGE = (None, None)
 
@@ -45,10 +47,15 @@ def _env_int(name, default, minimum=1, maximum=None):
         value = maximum
     return value
 
-MAX_REQUEST = _env_int("CLI_OPEN_GATEWAY_MAX_REQUEST", 131_072, 1024, 1_048_576)
-MAX_RESPONSE = _env_int("CLI_OPEN_GATEWAY_MAX_RESPONSE", 65_536, 1024, 1_048_576)
-MAX_TOKENS = _env_int("CLI_OPEN_GATEWAY_MAX_TOKENS", 512, 1, 8192)
-MAX_MESSAGES = _env_int("CLI_OPEN_GATEWAY_MAX_MESSAGES", 24, 1, 256)
+MAX_REQUEST = _env_int("CLI_OPEN_GATEWAY_MAX_REQUEST", 131_072, *NATIVE_LIMITS["request_bytes"])
+MAX_RESPONSE = _env_int("CLI_OPEN_GATEWAY_MAX_RESPONSE", 256 * 1024, *NATIVE_LIMITS["response_bytes"])
+# Standalone operators using the old shared response knob retain that cap.
+MAX_STREAM = _env_int("CLI_OPEN_GATEWAY_MAX_STREAM", (MAX_RESPONSE if "CLI_OPEN_GATEWAY_MAX_RESPONSE" in os.environ
+                       else TEXT_BUDGETS["LIMITS"]["stream_bytes"][0]), *NATIVE_LIMITS["stream_bytes"])
+MAX_EVENT = TEXT_BUDGETS["LIMITS"]["event_bytes"][0]
+MAX_EVENTS = TEXT_BUDGETS["LIMITS"]["max_events"][0]
+MAX_TOKENS = _env_int("CLI_OPEN_GATEWAY_MAX_TOKENS", 512, *NATIVE_LIMITS["generation_tokens"])
+MAX_MESSAGES = _env_int("CLI_OPEN_GATEWAY_MAX_MESSAGES", 128, *NATIVE_LIMITS["history_items"])
 MAX_TOOLS = _env_int("CLI_OPEN_GATEWAY_MAX_TOOLS", 64, 1, 512)
 TIMEOUT = _env_int(
     "CLI_OPEN_GATEWAY_TIMEOUT_SECONDS",
@@ -70,6 +77,12 @@ class Rejected(ValueError):
     pass
 
 
+class BudgetRejected(Rejected):
+    def __init__(self, field):
+        self.field = field
+        super().__init__(f"gateway/{field}")
+
+
 def parse_request(data, clamp=False):
     request = load_json(data)
     if not isinstance(request, dict):
@@ -78,11 +91,15 @@ def parse_request(data, clamp=False):
         raise Rejected(f"unexpected request fields {sorted(request.keys() - REQUEST_FIELDS)}")
     messages = request.get("messages")
     limit = request.get("max_tokens", request.get("max_completion_tokens", MAX_TOKENS))
-    if type(limit) is not int or limit < 1 or (limit > MAX_TOKENS and not clamp):
+    if type(limit) is not int or limit < 1:
         raise Rejected("invalid token limit")
+    if limit > MAX_TOKENS and not clamp:
+        raise BudgetRejected("generation_tokens")
     request["max_tokens"] = min(limit, MAX_TOKENS)
-    if not isinstance(messages, list) or not 1 <= len(messages) <= MAX_MESSAGES:
+    if not isinstance(messages, list) or not messages:
         raise Rejected("invalid message list")
+    if len(messages) > MAX_MESSAGES:
+        raise BudgetRejected("history_items")
     for message in messages:
         if (
             not isinstance(message, dict) or message.keys() - MESSAGE_FIELDS
@@ -141,7 +158,7 @@ def parse_request(data, clamp=False):
 def read_request(source):
     data = source.read(MAX_REQUEST + 1)
     if len(data) > MAX_REQUEST:
-        raise Rejected("request too large")
+        raise BudgetRejected("request_bytes")
     return parse_request(data)
 
 
@@ -207,18 +224,25 @@ def check_stream(data, model):
     return data
 
 
-def complete(port, model, request, stream=None):
+def serialize_request(model, request, *, stream, responses=False):
+    if responses:
+        forwarded = request
+    else:
+        forwarded = {key: request[key] for key in REQUEST_FIELDS
+                     if key in request and key not in {"model", "max_completion_tokens", "max_tokens", "stream"}}
+        forwarded.update(model=model, max_tokens=request.get("max_tokens", request.get("max_completion_tokens", MAX_TOKENS)),
+                         stream=stream)
+    payload = json.dumps(forwarded, allow_nan=False, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(payload) > MAX_REQUEST:
+        raise BudgetRejected("request_bytes")
+    return payload
+
+
+def complete(port, model, request, stream=None, *, payload=None):
     if not 1 <= port <= 65535 or not MODEL_NAME.fullmatch(model):
         raise Rejected("invalid loopback port or model")
-    forwarded = {key: request[key] for key in ("messages", "tools", "tool_choice", "temperature", "top_p", "stream_options",
-                                               "frequency_penalty", "presence_penalty", "seed", "stop", "tool_stream",
-                                               "store", "parallel_tool_calls", "reasoning_effort", "response_format") if key in request}
-    forwarded["model"] = model
-    forwarded["max_tokens"] = request.get("max_tokens", request.get("max_completion_tokens", MAX_TOKENS))
-    forwarded["stream"] = request.get("stream", False) if stream is None else stream
-    payload = json.dumps(forwarded, allow_nan=False).encode("ascii")
-    if len(payload) > MAX_REQUEST:
-        raise Rejected("encoded request too large")
+    if payload is None:
+        payload = serialize_request(model, request, stream=request.get("stream", False) if stream is None else stream)
     # Fixed host/path, direct connection, no proxy, redirects, retries or provider fallback.
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=TIMEOUT)
     try:
@@ -229,7 +253,7 @@ def complete(port, model, request, stream=None):
             content_type = response.getheader("Content-Type", "application/json")
             data = response.read(MAX_RESPONSE + 1)
             if len(data) > MAX_RESPONSE:
-                raise Rejected("response too large")
+                raise BudgetRejected("response_bytes")
     finally:
         connection.close()
     if content_type.split(";")[0].strip() == "text/event-stream":
@@ -270,7 +294,8 @@ def cancel_on_disconnect(downstream, upstream):
             watcher.join()
 
 
-def complete_streaming(port, model, request, sink, downstream, *, require_done=False, responses=None, remote=None):
+def complete_streaming(port, model, request, sink, downstream, *, require_done=False, responses=None, remote=None,
+                       payload=None):
     """Relay an upstream response to ``sink`` without buffering it whole.
 
     Validates every SSE event as it arrives and enforces the same size and
@@ -278,19 +303,9 @@ def complete_streaming(port, model, request, sink, downstream, *, require_done=F
     """
     if not 1 <= port <= 65535 or not MODEL_NAME.fullmatch(model):
         raise Rejected("invalid loopback port or model")
-    forwarded = {key: request[key] for key in ("messages", "tools", "tool_choice", "temperature", "top_p", "stream_options",
-                                               "frequency_penalty", "presence_penalty", "seed", "stop", "tool_stream",
-                                               "store", "parallel_tool_calls", "reasoning_effort", "response_format") if key in request}
-    forwarded["model"] = model
-    forwarded["max_tokens"] = request.get("max_tokens", request.get("max_completion_tokens", MAX_TOKENS))
-    forwarded["stream"] = True
-    route = "/v1/chat/completions"
-    if responses is not None:
-        forwarded = request
-        route = "/v1/responses"
-    payload = json.dumps(forwarded, allow_nan=False).encode("ascii")
-    if len(payload) > MAX_REQUEST:
-        raise Rejected("encoded request too large")
+    route = "/v1/responses" if responses is not None else "/v1/chat/completions"
+    if payload is None:
+        payload = serialize_request(model, request, stream=True, responses=responses is not None)
     headers = {"Content-Type": "application/json"}
     if remote is None:
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=TIMEOUT)
@@ -312,7 +327,9 @@ def complete_streaming(port, model, request, sink, downstream, *, require_done=F
                 connection.request("POST", route, payload, headers)
                 with connection.getresponse() as response:
                     if responses is not None:
-                        return responses["relay"](response, model, downstream_sink, cancelled, MAX_RESPONSE, check_usage)
+                        return responses["relay"](response, model, downstream_sink, cancelled, MAX_STREAM, check_usage,
+                                                  max_event_bytes=MAX_EVENT, max_events=MAX_EVENTS,
+                                                  budget_rejected=BudgetRejected)
                     return relay_stream(response, model, downstream_sink, cancelled, require_done=require_done)
             except (OSError, http.client.HTTPException):
                 # Shutdown can interrupt a blocked HTTP read before the relay
@@ -325,8 +342,8 @@ def complete_streaming(port, model, request, sink, downstream, *, require_done=F
 
 
 def relay_stream(response, model, sink, cancelled, *, require_done=False):
-    total = 0
-    buffer = b""
+    total = events = 0
+    buffer = bytearray()
     seen_event = False
     done = False
     usage = UNKNOWN_USAGE
@@ -341,19 +358,26 @@ def relay_stream(response, model, sink, cancelled, *, require_done=False):
         if not chunk:
             break
         total += len(chunk)
-        if total > MAX_RESPONSE:
-            raise Rejected("response too large")
+        if total > (MAX_STREAM if is_stream else MAX_RESPONSE):
+            raise BudgetRejected("stream_bytes" if is_stream else "response_bytes")
         if is_stream:
-            buffer += chunk
-            ready = []
-            while b"\n" in buffer:
-                line, buffer = buffer.split(b"\n", 1)
-                ready.append(line + b"\n")
-                line = line.rstrip(b"\r")
+            start = 0
+            # Bytes retained from the prior chunk contain no newline.
+            end = len(buffer)
+            buffer.extend(chunk)
+            while (end := buffer.find(b"\n", end)) >= 0:
+                if end - start + 1 > MAX_EVENT:
+                    raise BudgetRejected("event_bytes")
+                line = buffer[start:end].rstrip(b"\r")
+                end += 1
+                start = end
                 if not line:
                     continue
                 if not line.startswith(b"data: "):
                     continue
+                events += 1
+                if events > MAX_EVENTS:
+                    raise BudgetRejected("max_events")
                 raw = line[6:].strip()
                 if require_done and done:
                     raise Rejected("data after stream terminator")
@@ -369,8 +393,11 @@ def relay_stream(response, model, sink, cancelled, *, require_done=False):
                 if parsed.get("usage") is not None:
                     usage = reported_usage(parsed["usage"])
                 seen_event = True
-            if ready:
-                sink(b"".join(ready))
+            if start:
+                sink(bytes(buffer[:start]))
+                del buffer[:start]
+            if len(buffer) >= MAX_EVENT:
+                raise BudgetRejected("event_bytes")
         else:
             sink(chunk)
     if cancelled.is_set():
@@ -401,7 +428,7 @@ def read_body(handler):
                     raise Rejected("unsupported chunk trailer")
                 return bytes(data)
             if len(data) + size > MAX_REQUEST:
-                raise Rejected("request too large")
+                raise BudgetRejected("request_bytes")
             chunk = handler.rfile.read(size)
             if len(chunk) != size or handler.rfile.read(2) != b"\r\n":
                 raise Rejected("invalid chunk body")
@@ -409,7 +436,9 @@ def read_body(handler):
     if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,10}", lengths[0]):
         raise Rejected("invalid content length")
     length = lengths[0]
-    if not 1 <= int(length) <= MAX_REQUEST:
+    if int(length) > MAX_REQUEST:
+        raise BudgetRejected("request_bytes")
+    if int(length) == 0:
         raise Rejected("invalid content length")
     data = handler.rfile.read(int(length))
     if len(data) != int(length):
@@ -422,8 +451,9 @@ class TaskBudget:
 
     def __init__(self, token, requests, input_bytes, output_tokens):
         if (not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token)
-                or not 1 <= requests <= 64 or not 1 <= input_bytes <= 16 * MAX_REQUEST
-                or not 1 <= output_tokens <= 64 * MAX_TOKENS):
+                or not 1 <= requests <= NATIVE_LIMITS["task_requests"][1]
+                or not 1 <= input_bytes <= NATIVE_LIMITS["task_input_bytes"][1]
+                or not 1 <= output_tokens <= NATIVE_LIMITS["task_output_tokens"][1]):
             raise Rejected("invalid task profile")
         self.authorization = ("Bearer " + token).encode("ascii")
         self.requests = requests
@@ -437,11 +467,17 @@ class TaskBudget:
                 and hmac.compare_digest(headers[0].encode("latin-1"), self.authorization))
 
     def reserve(self, size, tokens, *, responses_body=None):
+        def denied(field):
+            raise BudgetRejected(field)
+
         with self.lock:
             if self.ledger is not None:
-                return self.ledger.reserve(size, tokens, responses_body=responses_body)
-            if self.requests == 0 or size > self.input_bytes or tokens > self.output_tokens:
-                return None
+                return self.ledger.reserve(size, tokens, responses_body=responses_body, denied=denied)
+            for field, used, maximum in (("task_requests", 1, self.requests),
+                                         ("task_input_bytes", size, self.input_bytes),
+                                         ("task_output_tokens", tokens, self.output_tokens)):
+                if used > maximum:
+                    return denied(field)
             self.requests -= 1
             self.input_bytes -= size
             self.output_tokens -= tokens
@@ -480,11 +516,13 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                 raise TimeoutError("request parsing deadline expired")
             self.connection.settimeout(TIMEOUT)
 
-        def reply(self, status, body=b""):
+        def reply(self, status, body=b"", *, budget=None):
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Connection", "close")
+            if budget is not None:
+                self.send_header("X-CLI-Open-Budget", budget)
             self.end_headers()
             self.wfile.write(body)
 
@@ -503,18 +541,24 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                     request = parse_request(raw, clamp=task is None)
                     tokens = request["max_tokens"]
                 else:
-                    request = responses["parse"](raw, model, MAX_TOKENS)
+                    request = responses["parse"](raw, model, MAX_TOKENS, max_items=MAX_MESSAGES,
+                                                 budget_rejected=BudgetRejected)
                     tokens = request["max_output_tokens"]
                 self.finish_parsing()
                 if remote is not None and (request.get("stream") is not True or request.get("store") is True):
                     raise Rejected("remote profile requires SSE without requested storage")
                 if remote is not None and request.get("model") != model:
                     raise Rejected("remote model mismatch")
+                payload = serialize_request(model, request, stream=request.get("stream", False),
+                                            responses=responses is not None)
                 if task is not None:
-                    operation = task.reserve(len(raw), tokens, responses_body=raw if responses is not None else None)
-                    if operation is None:
+                    try:
+                        operation = task.reserve(max(len(raw), len(payload)), tokens,
+                                                 responses_body=raw if responses is not None else None)
+                    except BudgetRejected as exc:
                         self.close_connection = True
-                        self.reply(429, b'{"error":"task budget exhausted"}')
+                        self.reply(429, json.dumps({"error": str(exc), "phase": "reservation"}).encode("ascii"),
+                                   budget=exc.field)
                         return
                 if request.get("stream") is True:
                     if responses is not None or remote is not None:
@@ -532,11 +576,12 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                     try:
                         outcome, usage = complete_streaming(
                             port, model, request, sink, self.connection, require_done=task is not None,
-                            responses=responses,
+                            responses=responses, payload=payload,
                             **({"remote": remote} if remote is not None else {}),
                         )
                     except (Rejected, ValueError, OSError, http.client.HTTPException, RecursionError) as exc:
-                        print(f"rejected: {type(exc).__name__}", file=sys.stderr, flush=True)
+                        diagnostic = str(exc) if isinstance(exc, BudgetRejected) else type(exc).__name__
+                        print(f"rejected: stream/{diagnostic}", file=sys.stderr, flush=True)
                         try:
                             message = (b'event: error\ndata: {"type":"error","code":"gateway_error",'
                                        b'"message":"Responses stream incomplete"}\n\n'
@@ -549,7 +594,7 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                         self.close_connection = True
                         return
                 else:
-                    content_type, body, usage = complete(port, model, request)
+                    content_type, body, usage = complete(port, model, request, payload=payload)
                     outcome = "complete"
                     if operation is not None and task.ledger is not None:
                         task.ledger.finish(operation, outcome, usage)
@@ -561,9 +606,12 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                     self.end_headers()
                     self.wfile.write(body)
             except (Rejected, ValueError, OSError, sqlite3.Error, http.client.HTTPException, RecursionError) as exc:
-                print(f"rejected: {type(exc).__name__}", file=sys.stderr, flush=True)
+                diagnostic = str(exc) if isinstance(exc, BudgetRejected) else type(exc).__name__
+                print(f"rejected: request/{diagnostic}", file=sys.stderr, flush=True)
                 try:
-                    self.reply(502, b'{"error":"local gateway rejected the request"}')
+                    message = (json.dumps({"error": str(exc), "phase": "request"}).encode("ascii")
+                               if isinstance(exc, BudgetRejected) else b'{"error":"local gateway rejected the request"}')
+                    self.reply(502, message, budget=exc.field if isinstance(exc, BudgetRejected) else None)
                 except OSError:
                     pass
             finally:
@@ -722,6 +770,16 @@ def main():
             if args.listen is None:
                 raise Rejected("task profile requires an HTTP listener")
             task = TaskBudget(os.environ.get("CLI_OPEN_GATEWAY_TASK_TOKEN", ""), *args.task_budget)
+        if binding is not None and "inference_budget" in binding:
+            profile = binding["inference_budget"]
+            expected = dict(request_bytes=MAX_REQUEST, response_bytes=MAX_RESPONSE, stream_bytes=MAX_STREAM,
+                            history_items=MAX_MESSAGES, generation_tokens=MAX_TOKENS,
+                            task_requests=task.requests, task_input_bytes=task.input_bytes,
+                            task_output_tokens=task.output_tokens) if task is not None else None
+            if expected is None or not isinstance(profile, dict) or any(
+                    type(profile.get(key)) is not int or profile[key] != value for key, value in expected.items()
+            ):
+                raise BudgetRejected("profile_mismatch")
         if args.listen is not None:
             if not 0 <= args.listen <= 65535:
                 raise Rejected("invalid listen port")
@@ -750,6 +808,9 @@ def main():
         with deadline():
             request = read_request(sys.stdin.buffer)
             _, report, _ = complete(args.port, args.model, request, stream=False)
+    except BudgetRejected as exc:
+        print(f"Local gateway startup rejected: {exc}", file=sys.stderr)
+        return 1
     except (Rejected, ValueError, OSError, sqlite3.Error, http.client.HTTPException, RecursionError):
         print("Local request rejected or failed. No fallback connection was attempted.", file=sys.stderr)
         return 1

@@ -24,10 +24,10 @@ class ChatGPTTextTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.module["prompt_for"](prompt, files)
 
-    def test_serialized_source_requires_room_for_replacement(self):
+    def test_partial_edits_allow_source_larger_than_answer_budget(self):
         budget = self.module["BUDGETS"]["selected"](SimpleNamespace(answer_bytes=8192))
-        with self.assertRaisesRegex(ValueError, "too little room"):
-            self.module["prompt_for"]("change", {"a.py": b"\\ " * 2500}, budget=budget)
+        self.assertIn('"operation":"patch"', self.module["prompt_for"](
+            "change", {"a.py": b"\\ " * 5000}, budget=budget))
         self.assertIn("雪", self.module["prompt_for"]("change", {"a.py": ("雪" * 6000).encode()}))
 
     def test_encoded_request_budget_checked_before_inference(self):

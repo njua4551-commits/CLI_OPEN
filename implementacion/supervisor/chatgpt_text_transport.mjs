@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto"
 import { closeSync, openSync, readSync, unlinkSync, writeSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { frameReader, rejectStream, StreamRejection, textByteCounter } from "./sse_frames.mjs"
 
 export const ENDPOINT = "https://api.openai.com/v1/responses"
 const KiB = 1024
@@ -28,10 +29,6 @@ function limits(options) {
 // OpenCode's pinned Responses recording associates this published snapshot
 // with the requested slug. Other response identifiers require their own evidence.
 const responseSnapshots = new Map([["gpt-5.5", "gpt-5.5-2026-04-23"]])
-
-class StreamRejection extends Error {}
-
-function rejectStream(check) { throw new StreamRejection(check) }
 
 function fail() { throw new Error("ChatGPT text transport rejected") }
 
@@ -59,7 +56,7 @@ export function normalizeBody(body, model, prompt) {
 
 function streamValidator(model, budget, metrics) {
   let id, responseModel, completed = false, sentinel = false, usage = null
-  let trailingHigh = false
+  const countText = textByteCounter()
   const deltas = []
   function accept(frame) {
     const data = frame.split(/\r?\n/).filter(line => line.startsWith("data:"))
@@ -104,10 +101,7 @@ function streamValidator(model, budget, metrics) {
       if (typeof event.delta !== "string") rejectStream("invalid-text-delta")
       const delta = event.delta
       if (!delta.length) return
-      const first = delta.charCodeAt(0), last = delta.charCodeAt(delta.length - 1)
-      // JSON escapes can split a surrogate pair between separate text deltas.
-      metrics.textBytes += Buffer.byteLength(delta) - (trailingHigh && first >= 0xdc00 && first <= 0xdfff ? 2 : 0)
-      trailingHigh = last >= 0xd800 && last <= 0xdbff
+      metrics.textBytes = countText(delta)
       if (metrics.textBytes > budget.answerBytes) rejectStream("answer-too-large")
       deltas.push(delta)
     }
@@ -136,56 +130,6 @@ function streamValidator(model, budget, metrics) {
   return { accept, finish }
 }
 
-// A bounded frame buffer avoids rescanning incomplete events and defers UTF-8
-// decoding until a frame is complete. It handles both LF and CRLF byte by byte.
-function frameReader(validator, maximum) {
-  let buffer = Buffer.allocUnsafe(Math.min(maximum, 4096))
-  let used = 0, lineBytes = 0, previous = -1
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
-  function append(chunk) {
-    const target = used + chunk.byteLength
-    if (target > maximum) rejectStream("event-too-large")
-    if (target > buffer.length) {
-      const grown = Buffer.allocUnsafe(Math.min(maximum, Math.max(target, buffer.length * 2)))
-      buffer.copy(grown, 0, 0, used)
-      buffer = grown
-    }
-    buffer.set(chunk, used)
-    used = target
-  }
-  return {
-    push(chunk) {
-      let start = 0
-      for (let index = 0; index < chunk.byteLength; index++) {
-        const byte = chunk[index]
-        if (byte === 10) {
-          if (lineBytes === 0 || (lineBytes === 1 && previous === 13)) {
-            append(chunk.subarray(start, index + 1))
-            try { validator.accept(decoder.decode(buffer.subarray(0, used))) }
-            catch (error) {
-              if (error instanceof StreamRejection) throw error
-              rejectStream("invalid-stream-encoding")
-            }
-            used = 0
-            start = index + 1
-          }
-          lineBytes = 0
-        } else lineBytes++
-        previous = byte
-      }
-      append(chunk.subarray(start))
-    },
-    finish() {
-      if (used) {
-        try { decoder.decode(buffer.subarray(0, used)) }
-        catch { rejectStream("invalid-stream-encoding") }
-        rejectStream("unterminated-event")
-      }
-      return validator.finish()
-    },
-  }
-}
-
 function metricsForOperation(streamLimitBytes = 0) {
   return { requestBytes: 0, receivedBytes: 0, textBytes: 0, events: 0,
     elapsedMs: 0, rssBytes: 0, peakRssBytes: 0, streamLimitBytes }
@@ -199,7 +143,9 @@ export function validateStream(raw, model, options = {}) {
   return reader.finish()
 }
 
-function privateSpool(directory) {
+export const closeSpool = closeSync
+
+export function privateSpool(directory = tmpdir()) {
   // On Linux the file is anonymous after unlink and disappears even on SIGKILL.
   const path = join(directory, "cli-open-sse-" + randomUUID())
   const fd = openSync(path, "wx+", 0o600)
@@ -208,7 +154,18 @@ function privateSpool(directory) {
   return fd
 }
 
-function replaySpool(fd, size, signal, state) {
+export function writeSpool(fd, chunk) {
+  try {
+    let offset = 0
+    while (offset < chunk.byteLength) {
+      const count = writeSync(fd, chunk, offset, chunk.byteLength - offset)
+      if (count <= 0) rejectStream("spool-write-failed")
+      offset += count
+    }
+  } catch { rejectStream("spool-write-failed") }
+}
+
+export function replaySpool(fd, size, signal, state) {
   let offset = 0, closed = false, abort
   function close() {
     if (closed) return
@@ -373,14 +330,7 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch, opti
         metrics.receivedBytes += part.value.byteLength
         if (metrics.receivedBytes > budget.streamBytes) rejectStream("response-too-large")
         frames.push(part.value)
-        try {
-          let written = 0
-          while (written < part.value.byteLength) {
-            const count = writeSync(fd, part.value, written, part.value.byteLength - written)
-            if (count <= 0) rejectStream("spool-write-failed")
-            written += count
-          }
-        } catch { rejectStream("spool-write-failed") }
+        writeSpool(fd, part.value)
       }
       const report = frames.finish()
       // Transfer ownership to the SDK response stream; no full-body copy.

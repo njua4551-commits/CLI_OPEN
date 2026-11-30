@@ -8,7 +8,8 @@ from pathlib import Path
 import re
 import runpy
 
-MAX_CONTEXT_BYTES = 16384
+DEFAULT_CONTEXT_BYTES = 16 * 1024
+MAX_CONTEXT_BYTES = 96 * 1024
 
 POLICY = runpy.run_path(str(Path(__file__).resolve().parents[1] / "context_policy.py"))
 encode = POLICY["encode_context"]
@@ -27,7 +28,7 @@ class InvalidEnvelope(ValueError):
     pass
 
 
-def validate_envelope(envelope, max_bytes=MAX_CONTEXT_BYTES):
+def validate_envelope(envelope, max_bytes=DEFAULT_CONTEXT_BYTES):
     """Validate the memory envelope structure and security constraints."""
     if not isinstance(envelope, dict):
         raise InvalidEnvelope("The envelope must be a JSON object.")
@@ -39,7 +40,7 @@ def validate_envelope(envelope, max_bytes=MAX_CONTEXT_BYTES):
     if not isinstance(entries, list):
         raise InvalidEnvelope("Entries must be a list.")
     if not 128 <= max_bytes <= MAX_CONTEXT_BYTES:
-        raise InvalidEnvelope("Context budget out of range (128–16384 bytes).")
+        raise InvalidEnvelope(f"Context budget out of range (128–{MAX_CONTEXT_BYTES} bytes).")
     valid = {"authority": "none", "source": "project-memory", "entries": []}
     validated_entries = valid["entries"]
     used = len(encode(valid)) + 1  # Match the memory command's newline-inclusive ceiling.
@@ -85,7 +86,7 @@ def validate_envelope(envelope, max_bytes=MAX_CONTEXT_BYTES):
     return valid
 
 
-def incorporate_prompt(user_prompt, envelope, max_bytes=MAX_CONTEXT_BYTES):
+def incorporate_prompt(user_prompt, envelope, max_bytes=DEFAULT_CONTEXT_BYTES):
     """Wrap the memory envelope as untrusted data alongside the user prompt."""
     valid = validate_envelope(envelope, max_bytes)
     encoded = encode(valid)

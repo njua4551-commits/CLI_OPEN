@@ -233,6 +233,48 @@ class DevelopmentTests(unittest.TestCase):
             self.flow["develop"](self.options(), None, infer=infer)
         self.assertEqual(calls, [1])
 
+    def test_correction_timeout_returns_last_tested_candidate(self):
+        edits = [{"operation": "replace", "path": "example.py", "text": "VALUE = 2\n"}]
+        responses = iter(("first", None, "unused"))
+
+        def infer(*_):
+            answer = next(responses)
+            if answer is None:
+                raise TimeoutError("synthetic deadline")
+            return {"requests": 1, "answer": answer}
+
+        with tempfile.TemporaryDirectory() as private:
+            state = Path(private).resolve() / "candidate"
+            result = self.flow["develop"](self.options(attempts=3, candidate_state=state), None, infer=infer,
+                                          review=lambda *_args, **_kwargs: {
+                                              "approval": "reviewed", "proposal": {"edits": edits}},
+                                          validate=lambda *_: {"tree": "candidate", "exit_code": 1, "output": "failed"})
+            stored = state / "candidate.json"
+            self.assertEqual(stored.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(json.loads(stored.read_text())["proposal"]["edits"], edits)
+        self.assertEqual(result["stop_reason"], "correction_timeout")
+        self.assertEqual(result["proposal"]["edits"], edits)
+        self.assertEqual(result["requests"], 1)
+        self.assertIsNone(result["attempts"][-1]["requests"])
+        self.assertEqual(next(responses), "unused")
+
+    def test_partial_edits_and_candidate_amendment(self):
+        module = runpy.run_path(str(HERE / "task_proposal.py"))
+        files = {"example.py": b"VALUE = 1\n# keep\n", "other.py": b"LIMIT = 1\n"}
+        binding = {name: ["version", hashlib.sha256(data).hexdigest()] for name, data in files.items()}
+        edits = [{"path": name, "operation": "patch", "hunks": [{"old": text, "new": text.replace("1", "2")}]}
+                 for name, text in (("example.py", "VALUE = 1"), ("other.py", "LIMIT = 1"))]
+        candidate = module["expand_edits"]({"edits": edits}, files, binding, ())["edits"]
+        self.assertEqual(candidate[0]["text"], "VALUE = 2\n# keep\n")
+        corrected = module["expand_edits"]({"edits": [{"path": "example.py", "operation": "amend",
+            "hunks": [{"old": "VALUE = 2", "new": "VALUE = 3"}]}]}, files, binding, candidate)
+        self.assertEqual(corrected["edits"][0]["text"], "VALUE = 3\n# keep\n")
+        self.assertEqual(corrected["edits"][1], candidate[1])
+        for old in ("does not exist", " "):
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, "missing or ambiguous"):
+                module["expand_edits"]({"edits": [{"path": "example.py", "operation": "patch",
+                    "hunks": [{"old": old, "new": "X"}]}]}, files, binding, ())
+
     def test_dirty_source_rejected_before_inference(self):
         self.source.write_text("VALUE = 999\n")
         with self.assertRaises(ValueError):

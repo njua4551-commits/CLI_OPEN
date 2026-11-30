@@ -1,5 +1,56 @@
 # Pruebas y evidencia
 
+## Scalability stabilization evidence
+
+Baseline `8295aa4a8fc823db0f863f6d6702c90d7d547cb1`, Linux x86_64, OpenCode v2.3.2 at `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`. Use synthetic input and an isolated repository and validator.
+
+```sh
+python3 -I -B tests/run-suite.py portable --skip-oauth
+python3 -I -B tests/run-suite.py linux --skip-oauth
+python3 -I -B tests/run-suite.py opencode --skip-oauth
+python3 -I -B tests/cachyos-text-development.py --correct
+baseline_dir=$(mktemp -d)
+git archive 8295aa4 | tar -x -C "$baseline_dir"
+ln -s "$PWD/.fase1" "$baseline_dir/.fase1"
+python3 -I -B "$baseline_dir/tests/cachyos-text-development.py"
+python3 -I -B tests/cachyos-text-development.py
+node tests/lectura-web-unit.mjs "$baseline_dir/implementacion/lectura-web/index.mjs"
+python3 -I -B tests/measure-validation.py
+```
+
+| Budget | Previous | Effective policy |
+| --- | --- | --- |
+| Native task request / JSON response / SSE | 128 KiB / 64 KiB gateway / 256 KiB guard | Normal 256 KiB / 256 KiB / 16 MiB. Configurable to 1 MiB / 1 MiB / 64 MiB. Decoded text retains its own 256 KiB cap. |
+| Native history items | 24 | Normal 128, ceiling 256. |
+| SDK context / generation | 16,000 / 256 or 512 tokens | Normal up to 128,000 / 8,192 with model declarations. Legacy fallback for existing unqualified configs. Extended context ceiling 2,097,152 and generation ceiling 256,000. |
+| Native lifetime requests / input / output | 8 / 128 KiB / 4,096 tokens | Normal 16 / 2 MiB / 131,072 reserved output tokens. Extended 64 / 32 MiB / 4 Mi tokens. Per-dispatch byte cost includes replay. |
+| Validation snapshot / files / listing / tmpfs | 32 MiB / 4,096 / 2 MiB / 64 MiB | Normal 64 MiB / 16,384 / 4 MiB / 128 MiB before resource admission. Large 256 MiB / 65,536 / 16 MiB / 512 MiB. |
+| Retained test logs / correction feedback | 64 KiB / 4 KiB | Logs 64, 128 or 256 KiB, capture continues after retention limit. Feedback defaults 4 KiB and supports 512–131,072 bytes with authorization. |
+| Chat history | 4 pairs / 8 KiB / up to 12 requests | Default retained. Normal up to 16 pairs / 32 KiB / 32 requests. Large up to 64 pairs / 256 KiB / 128 requests. Explicit per-conversation request cap and per-turn disclosure approval remain required. |
+| Project memory store / context ceiling | 4 MiB / 16 KiB | Store defaults 4 MiB with opt-in up to 64 MiB. Context opt-in to 96 KiB. |
+
+The matched one-attempt three-file fixture completed in 25.271 s on the baseline and 27.317 s in the integrated suite, with the same 193,722-byte answer and 304,381-byte serialized child report. These single observations establish compatibility under the same workload, with different concurrent host load. The two-attempt correction took 49.108 s in a focused run. It dispatched 39,870 and 44,797 serialized input bytes, with 4,617 and 7 decoded SSE events (461,675 and 671 stream bytes). The first validator returned 1, and the corrected one returned 0. The 137-byte amendment replaced an equivalent approximately 194 KiB full proposal without changing the original worktree, refs or index. The input still contains the explicitly selected source and bounded correction context. A four-bytes-per-token comparison gives roughly 35 versus 48,400 output tokens for those two representations. The heuristic has no billing or tokenizer authority.
+
+Exact tree preparation, two fresh processes per fixture. The size of each synthetic file was 192 bytes. RSS is the benchmark interpreter's process high-water mark.
+
+| Files | Baseline elapsed / Git processes / peak RSS | Current elapsed / Git processes / peak RSS |
+| --- | --- | --- |
+| 16 | 80–108 ms / 17 / 22,316–22,388 KiB | 10–12 ms / 2 / 21,240–21,340 KiB |
+| 1,000 | 4,205–4,537 ms / 1,001 / 21,440–22,424 KiB | 186–209 ms / 2 / 21,676–21,696 KiB |
+| 4,100 | Rejected after 69 ms at the old file cap | 727–773 ms / 2 / 23,512–23,576 KiB |
+
+Startup import measurement ranged from 3.5 to 6.44 ms on baseline and 5.56 to 7.1 ms on the new implementation. Log fixtures verify malformed UTF-8, bounded retention, oversized output with real status, and deadline cleanup.
+
+Markdown repetitions with ten trials per variant. Baseline exits early above 256 KiB. Current compression uses source slices and retains code and unique paragraphs, with CPU cost proportional to input length.
+
+| Markdown input | Baseline output / median | Current output / median |
+| --- | --- | --- |
+| 7,198 B | 3,888 B / 0.090 ms | 3,888 B / 0.089 ms |
+| 614,448 B | 614,448 B / <0.001 ms | 318,888 B / 11.125 ms |
+| 6,344,448 B | 6,344,448 B / <0.001 ms | 3,228,888 B / 143.805 ms |
+
+The web benchmark emits the bytes-divided-by-four proxy. The SDK startup, model usage reports and broader runtime memory depend on the selected workload. A real model, OAuth inference and remote billing remain outside this checkpoint's evidence.
+
 ## Extended text transport qualification
 
 On CachyOS x86_64, these synthetic Bun 1.4.4 cases generated bounded SSE frames incrementally and compared the replay hash and byte count with the original. Timing ends at upstream terminal validation and spool preparation. RSS is the cumulative native process high-water mark in the test process, where all cases run in one process. It includes the test runtime and allocator behavior. It does not measure the remote service or establish a memory ceiling.

@@ -1,5 +1,11 @@
 # Project state
 
+## Scalability stabilization on chatgpt/dev
+
+The stabilization phase started from `8295aa4a8fc823db0f863f6d6702c90d7d547cb1` with OpenCode v2.3.2 at `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`. The native gateway, SDK, guard and ledger share operator-selected inference budgets. Proposal and correction flows support literal partial changes and keep the last verified candidate after a later failure. Exact Git snapshots use batch object reads, validators report bounded logs and real exit codes, and native reads verify coverage against the provider-visible transcript.
+
+The next gate is the published checkpoint's offline CI, followed by separate authorization for live qualification on a disposable project. The account text route remains subject to provider controls. External MCP and background execution remain outside the qualified boundary. The first real self-development task still owns the find-skills change. [Evidence](docs/PRUEBAS.md#scalability-stabilization-evidence)
+
 ## Extended text transport
 
 Stabilization base `2f7a1e8c9d25706627312549028594fe750352fd`. Runtime checkpoint `13e7411a390444981a639b6b4f43933edc55dd29` replaces buffered text SSE with frame validation and anonymous spool replay. Per-invocation defaults are 16 MiB wire, 256 KiB generated answer, 256 KiB request and 128 KiB selected source. Native tool read reports retain their complete admitted page. Portable, Linux and the focused native multi-file fixture passed locally during qualification. The published evidence checkpoint is subject to the three hosted profiles. Account inference remains pending fresh approval. Keep the self-development candidate isolated and reserve find-skills for CLI_OPEN. [Decisions](docs/DECISIONES.md#bounded-extended-text-transport) · [Evidence](docs/PRUEBAS.md#extended-text-transport-qualification) · [Retry gate](CONTINUAR.md#extended-text-transport-and-self-development-retry)

@@ -45,11 +45,12 @@ def capture(root, names, *, byte_limit=MAX_PROJECT_BYTES):
     return root, identity, files, manifest, digest
 
 
-def project_instruction(prompt, propose=False):
+def project_instruction(prompt, propose=False, *, structured=False):
     proposal = runpy.run_path(str(HERE / "task_proposal.py"))
     proposal["instruction"](prompt)
     result = (
-        'Return only {"edits":[{"operation":"replace","path":"relative/file","text":"full replacement"}]}. '
+        ('Return only {"edits":[{"operation":"replace","path":"relative/file","text":"full replacement"}]}. '
+         if structured else proposal["PATCH_INSTRUCTION"]) +
         "Read each file you intend to change. Preserve unrelated content, including trailing newlines. "
         "Use only selected relative paths and finish after obtaining the necessary file contents.\n"
         if propose else "Answer only from the authorized snapshot.\n"

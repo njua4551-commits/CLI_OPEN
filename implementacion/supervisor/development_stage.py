@@ -27,7 +27,7 @@ def main():
                 result = chat["invoke"](options, settings["prompt"])
             except chat["NativeOperationError"] as error:
                 if str(error) in chat["NATIVE_DIAGNOSTICS"]:
-                    print(json.dumps({"error": str(error)}, ensure_ascii=True))
+                    print(json.dumps({"error": str(error), "dispatches": error.dispatches}, ensure_ascii=True))
                     return 1
                 raise ValueError("unrecognized native diagnostic") from None
         else:
@@ -37,7 +37,13 @@ def main():
                                            settings["argv"], settings["seconds"], supervisor["bubblewrap_command"])
         print(json.dumps(result, ensure_ascii=True))
         return 0
-    except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError, RecursionError):
+    except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError, RecursionError) as error:
+        if sys.argv[1] == "validate":
+            validation = runpy.run_path(str(HERE / "workspace_validation.py"))
+            diagnostic = validation["validation_diagnostic"](error)
+            if diagnostic:
+                print(json.dumps({"validation_error": diagnostic, "timeout": isinstance(error, TimeoutError)}))
+                return 1
         print("Development stage failed; no automatic retry.", file=sys.stderr)
         return 1
 

@@ -12,10 +12,78 @@ import runpy
 HERE = Path(__file__).resolve().parent
 MAX_PROMPT_BYTES = 4096
 MAX_ANSWER_BYTES = 8192
+PATCH_INSTRUCTION = (
+    'Prefer small edits and return only JSON: {"edits":[{"operation":"patch","path":"selected/file",'
+    '"hunks":[{"old":"unique exact original fragment","new":"replacement fragment"}]}]}. '
+    "Copy whitespace and enough surrounding text to match once. Hunks must not overlap. "
+    'Full replacements also work with operation "replace" and field "text" instead of "hunks". '
+)
 
 
 class InvalidProposal(ValueError):
     """The model answer cannot be reviewed within the selected scope."""
+
+
+def expand_edits(proposal, originals, binding, previous):
+    """Resolve literal hunks against a single immutable version per file."""
+    if not isinstance(proposal, dict) or set(proposal) != {"edits"}:
+        raise InvalidProposal("invalid model proposal envelope")
+    edits = proposal["edits"]
+    if not isinstance(edits, list) or not 1 <= len(edits) <= 8:
+        raise InvalidProposal("invalid number of edits")
+    if not any(isinstance(edit, dict) and edit.get("operation") in ("patch", "amend") for edit in edits):
+        return proposal
+    prior = {edit["path"]: edit for edit in previous}
+    amend = any(isinstance(edit, dict) and edit.get("operation") == "amend" for edit in edits)
+    expanded = dict(prior) if amend else {}
+    seen = set()
+    for edit in edits:
+        if not isinstance(edit, dict) or not isinstance(edit.get("path"), str):
+            raise InvalidProposal("invalid partial edit path")
+        path = edit["path"]
+        operation = edit.get("operation")
+        if path not in binding or path in seen:
+            raise InvalidProposal("partial edit exceeds the selected files or duplicates a path")
+        seen.add(path)
+        if operation not in ("patch", "amend") and not amend:
+            expanded[path] = edit
+            continue
+        if operation != ("amend" if amend else "patch") or set(edit) != {"operation", "path", "hunks"}:
+            raise InvalidProposal("invalid partial edit schema")
+        if amend:
+            if path not in prior:
+                raise InvalidProposal("amendment must target a previous candidate edit")
+            original = prior[path]["text"]
+        else:
+            raw = originals.get(path)
+            if raw is None or hashlib.sha256(raw).hexdigest() != binding[path][1]:
+                raise InvalidProposal("patch requires a captured and hash-bound source")
+            original = raw.decode("utf-8")
+        hunks = edit["hunks"]
+        if not isinstance(hunks, list) or not 1 <= len(hunks) <= 128:
+            raise InvalidProposal("invalid number of partial edit hunks")
+        spans = []
+        for hunk in hunks:
+            if (not isinstance(hunk, dict) or set(hunk) != {"old", "new"}
+                    or not isinstance(hunk["old"], str) or not hunk["old"]
+                    or not isinstance(hunk["new"], str) or hunk["old"] == hunk["new"]):
+                raise InvalidProposal("invalid partial edit hunk")
+            old = hunk["old"]
+            start = original.find(old)
+            if start < 0 or original.find(old, start + 1) >= 0:
+                raise InvalidProposal("partial edit context is missing or ambiguous")
+            spans.append((start, start + len(old), hunk["new"]))
+        cursor = 0
+        parts = []
+        for start, end, replacement in sorted(spans):
+            if start < cursor:
+                raise InvalidProposal("partial edit contexts overlap")
+            parts.extend((original[cursor:start], replacement))
+            cursor = end
+        parts.append(original[cursor:])
+        expanded[path] = {"path": path, "operation": prior[path]["operation"] if amend else "replace",
+                          "text": "".join(parts)}
+    return {"edits": list(expanded.values())}
 
 
 def instruction(prompt, propose=False):
@@ -56,7 +124,8 @@ def prepare(source, project, *, project_scope=False):
     return project, name, base
 
 
-def review_answer(answer, target, binding, sandbox, *, read_paths=None, create_paths=(), answer_limit=MAX_ANSWER_BYTES):
+def review_answer(answer, target, binding, sandbox, *, read_paths=None, create_paths=(),
+                  answer_limit=MAX_ANSWER_BYTES, originals=None, previous=()):
     workspace = runpy.run_path(str(HERE / "workspace.py"))
     git = runpy.run_path(str(HERE / "workspace_git.py"))
     def unique(pairs):
@@ -82,8 +151,16 @@ def review_answer(answer, target, binding, sandbox, *, read_paths=None, create_p
         binding = {name: [binding["source_version"], binding["source_digest"]]}
         read_paths = [name]
     try:
+        partial_paths = {
+            edit.get("path") for edit in decoded.get("edits", ())
+            if isinstance(edit, dict) and edit.get("operation") in ("patch", "amend")
+            and isinstance(edit.get("path"), str)
+        } if isinstance(decoded, dict) and isinstance(decoded.get("edits"), list) else set()
+        decoded = expand_edits(decoded, originals or {}, binding, previous)
         edits = workspace["parse_request"](io.BytesIO(json.dumps(decoded).encode("ascii")))
-    except ValueError:
+    except InvalidProposal:
+        raise
+    except (ValueError, TypeError):
         raise InvalidProposal("invalid model proposal edits") from None
     allowed_create = set(create_paths)
     if (name is not None and allowed_create or not allowed_create <= set(binding)
@@ -92,7 +169,8 @@ def review_answer(answer, target, binding, sandbox, *, read_paths=None, create_p
     if any(edit["path"] not in binding or edit["operation"] !=
            ("create" if edit["path"] in allowed_create else "replace") for edit in edits):
         raise InvalidProposal("model proposal exceeds the selected files")
-    if not {edit["path"] for edit in edits if edit["operation"] == "replace"} <= set(read_paths or ()):
+    replacements = {edit["path"] for edit in edits if edit["operation"] == "replace"}
+    if not replacements - partial_paths <= set(read_paths or ()):
         raise InvalidProposal("model proposed a replacement without reading its complete source")
     if any(hashlib.sha256(edit["text"].encode("utf-8")).hexdigest() == binding[edit["path"]][1] for edit in edits):
         raise InvalidProposal("model proposed an unchanged replacement")

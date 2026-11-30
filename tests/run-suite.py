@@ -85,6 +85,7 @@ def preflight(skip_oauth=False):
               (ROOT / "tests", "/tests"), (ROOT / "implementacion", "/implementacion")]
     python("tests/fase5-review.py")
     python("tests/cachyos-text-development.py")
+    python("tests/cachyos-text-development.py", "--correct")
     run(bun, "test", "tests/chatgpt-text-transport.test.mjs")
     python("tests/fase5-supervisor-stop.py")
     python("tests/fase6-d07-restart.py")

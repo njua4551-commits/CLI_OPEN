@@ -122,6 +122,24 @@ class ChatTests(unittest.TestCase):
         self.assertNotIn('"old"', prompt)
         self.assertIn("latest", prompt)
 
+    def test_history_selects_relevant_older_turns_without_extra_inference(self):
+        with patch.dict(os.environ, {"CLI_OPEN_CHAT_HISTORY_PROFILE": "normal"}):
+            self.module["chat"](self.opts(max_requests=18, prompt="Protocol contract"), self.infer)
+            for index in range(6):
+                self.module["chat"](self.resume(prompt=f"Separate topic {index}."),
+                                    lambda *_: {"requests": 1, "answer": "x" * 6000})
+            result = self.module["chat"](self.resume(prompt="Explain the protocol contract."), self.infer)
+        data = json.loads(self.calls[-1][1].split("\n", 1)[1])
+        self.assertTrue(any(pair["user"] == "Protocol contract" for pair in data["history"]))
+        self.assertEqual(result["reserved_requests"], 8)
+        self.assertEqual(result["history_budget"]["history_bytes"], 32768)
+        self.assertGreater(result["history_pairs_sent"], 4)
+        self.assertGreater(result["history_pairs_omitted"], 0)
+        self.assertEqual(result["history_pairs_evicted"], 0)
+        self.assertEqual(result["request_limit"], 18)
+        # A lower current disclosure profile does not invalidate the saved reservation budget.
+        self.assertEqual(self.module["status"](self.resume())["request_limit"], 18)
+
     def test_invalid_reply_leaves_pending_reservation(self):
         with self.assertRaises(ValueError):
             self.module["chat"](self.opts(), lambda *_: {"answer": "bad", "requests": True})

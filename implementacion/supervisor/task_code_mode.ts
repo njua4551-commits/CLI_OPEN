@@ -5,7 +5,11 @@ import { Effect, Layer, Schema } from "effect"
 const name = "run_read_batch"
 const maxCodeBytes = 2048
 
-export function readBatch(settings: { session: string; permissions: Permission.Ruleset }) {
+export function readBatch(settings: { session: string; permissions: Permission.Ruleset; outputBytes?: number }) {
+  const outputBytes = settings.outputBytes ?? 4096
+  if (!Number.isSafeInteger(outputBytes) || outputBytes < 512 || outputBytes > 32768) {
+    throw new Error("Invalid read batch output byte budget")
+  }
   const layer = Tool.node.mapLayer(nativeLayer =>
     Layer.effect(Tool.Service, Effect.gen(function* () {
       const native = yield* Tool.Service
@@ -28,7 +32,7 @@ export function readBatch(settings: { session: string; permissions: Permission.R
           const check = native.check({
             code, tools: ["read"], permissions, bindings: {},
             context: { ...context, progress: () => Effect.void },
-            limits: { maxToolCalls: 2, timeoutMs: 1000, maxOutputBytes: 4096 },
+            limits: { maxToolCalls: 2, timeoutMs: 1000, maxOutputBytes: outputBytes },
           })
           const result = yield* (context.cancel
             ? Effect.raceFirst(check, context.cancel.pipe(Effect.andThen(
@@ -37,7 +41,7 @@ export function readBatch(settings: { session: string; permissions: Permission.R
             : check)
           if (!result.ok) return yield* new Tool.Error({ message: "Read batch failed or exceeded its limits." })
           const output = JSON.stringify(result.value ?? null)
-          if (Buffer.byteLength(output) > 8192) {
+          if (Buffer.byteLength(output) > 2 * outputBytes) {
             return yield* new Tool.Error({ message: "Read batch output too large." })
           }
           return { output }

@@ -1,5 +1,14 @@
 # Cambios
 
+## Scalability stabilization
+
+- Negotiate one effective native inference budget across SDK, Responses guard and authenticated gateway admission, with distinct generation and lifetime limits.
+- Reuse incremental SSE validation and anonymous spool replay in native Responses.
+- Support exact partial proposals and corrections, bounded diffs and logs, and an optional atomic private candidate checkpoint.
+- Verify actual provider-visible page coverage and batch exact Git snapshot reads. Retain bounded log excerpts while validators continue running.
+- Add opt-in history, memory, delegation, skill and read-batch output budgets. Scan large Markdown documents for adjacent repeats while preserving fences and unique content.
+- Exercise long synthetic streams, multi-file correction, accumulated budgets and large repository validation. Run hosted integration profiles with OAuth fixtures skipped.
+
 ## Extended text transport
 
 The native text bridge validates bounded SSE frames and replays a private anonymous spool after completion. The same configurable budgets cover ask, chat, propose and develop, including selected source, normalized requests, proposal parsing and bounded JSON handoffs. Full responses remain available when local conversation history is truncated. Native tool-session read reports now keep complete pages within their explicit byte bound. No account request or catalog feature change is part of this checkpoint.

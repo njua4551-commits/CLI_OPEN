@@ -28,7 +28,8 @@ MAX_TAGS = 16
 MAX_TAG = 32
 MAX_FILES = 16
 MAX_FILE_BYTES = 1_048_576
-MAX_STORE_BYTES = 4 * 1024 * 1024
+DEFAULT_STORE_BYTES = 4 * 1024 * 1024
+MAX_STORE_BYTES = 64 * 1024 * 1024
 TOKENS_PER_CHAR = 0.25
 POLICY = runpy.run_path(str(Path(__file__).resolve().parents[1] / "context_policy.py"))
 encode_context = POLICY["encode_context"]
@@ -175,41 +176,50 @@ def invalid_memory_constant(_):
 
 
 class Store:
-    def __init__(self, directory, name):
+    def __init__(self, directory, name, budget):
         self.directory = directory
         self.name = name
         self.size = 0
+        self.budget = budget
 
-    def read(self):
+    def iter_entries(self):
         try:
             descriptor = private_file(self.directory, self.name, os.O_RDONLY)
         except FileNotFoundError:
-            return []
+            return
         with os.fdopen(descriptor, "rb") as handle:
-            data = handle.read(MAX_STORE_BYTES + 1)
-        self.size = len(data)
-        if self.size > MAX_STORE_BYTES:
-            raise Rejected("memory store exceeds its size limit")
-        entries = []
-        for number, line in enumerate(data.splitlines(), 1):
-            try:
-                entry = json.loads(line, parse_constant=invalid_memory_constant)
-                if not valid_entry(entry):
-                    raise ValueError
-            except (ValueError, RecursionError):
-                raise Rejected(f"invalid memory record at line {number}") from None
-            entries.append(entry)
-        return entries
+            if os.fstat(handle.fileno()).st_size > self.budget:
+                raise Rejected("project memory store_bytes budget exceeded")
+            self.size = 0
+            number = 0
+            while line := handle.readline(self.budget - self.size + 1):
+                self.size += len(line)
+                if self.size > self.budget:
+                    raise Rejected("project memory store_bytes budget exceeded")
+                number += 1
+                try:
+                    entry = json.loads(line, parse_constant=invalid_memory_constant)
+                    if not valid_entry(entry):
+                        raise ValueError
+                except (ValueError, RecursionError):
+                    raise Rejected(f"invalid memory record at line {number}") from None
+                yield entry
+
+    def read(self):
+        return list(self.iter_entries())
 
     def write(self, entries):
-        data = "".join(json.dumps(entry, ensure_ascii=True) + "\n" for entry in entries).encode("ascii")
-        if len(data) > MAX_STORE_BYTES:
-            raise Rejected("memory store exceeds its size limit")
         temporary = f".{self.name}.{secrets.token_hex(16)}.tmp"
         descriptor = private_file(self.directory, temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
         try:
             with os.fdopen(descriptor, "wb") as handle:
-                handle.write(data)
+                size = 0
+                for entry in entries:
+                    row = (json.dumps(entry, ensure_ascii=True) + "\n").encode("ascii")
+                    size += len(row)
+                    if size > self.budget:
+                        raise Rejected("project memory store_bytes budget exceeded")
+                    handle.write(row)
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temporary, self.name, src_dir_fd=self.directory, dst_dir_fd=self.directory)
@@ -222,12 +232,14 @@ class Store:
 
 
 @contextmanager
-def open_store(path):
+def open_store(path, budget=DEFAULT_STORE_BYTES):
+    if type(budget) is not int or not 4096 <= budget <= MAX_STORE_BYTES:
+        raise Rejected(f"memory store_bytes budget must be between 4096 and {MAX_STORE_BYTES}")
     with private_directory(path.parent) as directory:
         descriptor = private_file(directory, path.with_suffix(".lock").name, os.O_RDWR | os.O_CREAT)
         with os.fdopen(descriptor, "rb") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            yield Store(directory, path.name)
+            yield Store(directory, path.name, budget)
 
 
 def stale(project, entry, cache):
@@ -244,7 +256,7 @@ def stale(project, entry, cache):
 
 
 def score(entry, terms):
-    text = entry["text"].lower()
+    text = entry["text"].casefold()
     tags = [str(tag).lower() for tag in entry.get("tags") or []]
     hits = 0
     for term in terms:
@@ -265,38 +277,42 @@ def add(args):
         raise Rejected("too many file references")
     digests = {value: file_digest(project, value) for value in files}
     path = store_path(args.store, project)
-    with open_store(path) as store:
-        entries = store.read()
-        created = datetime.now(timezone.utc).isoformat(timespec="microseconds")
-        entry = {
-            "id": hashlib.sha256((text + created).encode()).hexdigest()[:16],
-            "text": text,
-            "tags": sorted(set(tags)),
-            "files": digests,
-            "created": created,
-        }
-        entries.append(entry)
-        store.write(entries)
-    return {"stored": entry["id"], "entries": len(entries)}
+    created = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    entry = {
+        "id": hashlib.sha256((text + created).encode()).hexdigest()[:16],
+        "text": text,
+        "tags": sorted(set(tags)),
+        "files": digests,
+        "created": created,
+    }
+    count = 1
+    with open_store(path, args.store_bytes) as store:
+        def with_new_entry():
+            nonlocal count
+            for previous in store.iter_entries():
+                count += 1
+                yield previous
+            yield entry
+        store.write(with_new_entry())
+    return {"stored": entry["id"], "entries": count}
 
 
 def rank(args):
     project = resolve_project(args.project)
     path = store_path(args.store, project)
-    with open_store(path) as store:
-        entries = store.read()
-    terms = set(re.findall(r"[A-Za-z0-9_.:/-]{2,}", args.query.lower()))
+    terms = set(re.findall(r"[\w.:/-]{2,}", args.query.casefold()))
     if not terms:
         raise Rejected("empty query")
     ranked, expired = [], 0
     cache = {}
-    for entry in entries:
-        if stale(project, entry, cache):
-            expired += 1
-            continue
-        value = score(entry, terms)
-        if value:
-            ranked.append((value, entry.get("created") or "", entry))
+    with open_store(path, args.store_bytes) as store:
+        for entry in store.iter_entries():
+            if stale(project, entry, cache):
+                expired += 1
+                continue
+            value = score(entry, terms)
+            if value:
+                ranked.append((value, entry.get("created") or "", entry))
     ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
     return ranked, expired
 
@@ -367,12 +383,12 @@ def project_paths(project, query, safe_reference):
 
 
 def context(args):
-    if not 128 <= args.max_bytes <= 16384 or len(args.query) > 2048:
+    adapter = runpy.run_path(str(Path(__file__).resolve().parents[1] / "supervisor" / "context.py"))
+    if not 128 <= args.max_bytes <= adapter["MAX_CONTEXT_BYTES"] or len(args.query) > 2048:
         raise Rejected("invalid context budget or query")
     ranked, _ = rank(args)
     result = {"authority": "none", "source": "project-memory", "entries": []}
     if args.with_paths:
-        adapter = runpy.run_path(str(Path(__file__).resolve().parents[1] / "supervisor" / "context.py"))
         result["paths"] = project_paths(resolve_project(args.project), args.query, adapter["safe_reference"])
         result["entries"] = [entry for _, _, entry in ranked]
         return adapter["validate_envelope"](result, args.max_bytes)
@@ -398,14 +414,13 @@ def context(args):
 def invalidate(args):
     project = resolve_project(args.project)
     path = store_path(args.store, project)
-    with open_store(path) as store:
-        entries = store.read()
+    with open_store(path, args.store_bytes) as store:
         keep, invalid, cache = [], [], {}
-        for entry in entries:
+        for entry in store.iter_entries():
             (invalid if stale(project, entry, cache) else keep).append(entry)
         if args.purge and invalid:
             store.write(keep)
-        remaining = len(entries) - (len(invalid) if args.purge else 0)
+        remaining = len(keep) + (0 if args.purge else len(invalid))
     return {"invalid": [entry["id"] for entry in invalid], "purged": bool(args.purge and invalid),
             "entries": remaining}
 
@@ -413,18 +428,22 @@ def invalidate(args):
 def doctor(args):
     project = resolve_project(args.project)
     path = store_path(args.store, project)
-    with open_store(path) as store:
-        entries = store.read()
     cache = {}
-    return {"project": str(project), "store": str(path), "entries": len(entries),
-            "stale": sum(1 for entry in entries if stale(project, entry, cache)),
-            "bytes": store.size}
+    count = expired = 0
+    with open_store(path, args.store_bytes) as store:
+        for entry in store.iter_entries():
+            count += 1
+            expired += bool(stale(project, entry, cache))
+    return {"project": str(project), "store": str(path), "entries": count,
+            "stale": expired,
+            "bytes": store.size, "budget_bytes": store.budget}
 
 
 def main():
     parser = argparse.ArgumentParser(description="Persistent project memory without network access.")
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
     parser.add_argument("--store", default=state / "cli-open" / "memoria")
+    parser.add_argument("--store-bytes", type=int, default=DEFAULT_STORE_BYTES, help="Maximum private JSONL store size")
     commands = parser.add_subparsers(dest="command", required=True)
 
     add_parser = commands.add_parser("add")

@@ -2,21 +2,24 @@
 // No token extraction, provider registration, network destination selection,
 // tool execution, or OAuth admission is implemented here. The existing owner
 // and ledger retain permission, isolation, dispatch and budget authority.
-const encoder = new TextEncoder()
-const MAX_REQUEST = 131072
-const MAX_RESPONSE = 262144
+import { frameReader, StreamRejection, textByteCounter } from "./sse_frames.mjs"
+
+const defaults = { request_bytes: 128 * 1024, stream_bytes: 16 * 1024 * 1024, history_items: 128,
+  generation_tokens: 512, event_bytes: 2 * 1024 * 1024, max_events: 131072, answer_bytes: 256 * 1024 }
+const byteLength = value => Buffer.byteLength(value, "utf8")
 const MAX_CALLS = 32
 const MAX_ARGUMENTS = 8192
+const SMALL_STREAM = 64 * 1024
 class ContractRejected extends Error {}
 const fail = (check = "invalid-contract") => { throw new ContractRejected(check) }
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value)
-const text = value => typeof value === "string" && encoder.encode(value).length <= MAX_REQUEST
+const text = value => typeof value === "string"
 const identity = value => typeof value === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(value)
 const allowedFields = (value, fields) => object(value) && Object.keys(value).every(key => fields.includes(key))
 const keyOf = item => item.namespace ? item.namespace + "." + item.name : item.name
 
 function argumentsFor(value) {
-  if (!text(value) || encoder.encode(value).length > MAX_ARGUMENTS) fail()
+  if (!text(value) || byteLength(value) > MAX_ARGUMENTS) fail()
   let parsed
   try { parsed = JSON.parse(value) } catch { fail() }
   if (!object(parsed)) fail()
@@ -106,14 +109,17 @@ const requestFields = ["model", "input", "instructions", "tools", "tool_choice",
 // Verify the SDK's exact stateless conversation, including the calls previously
 // issued by verified responses and their corresponding native tool results.
 // This is independent of the workspace's resource/path permission checks.
-export function inspectRequest(body, model, allowed, history = new Map()) {
+export function inspectRequest(body, model, allowed, history = new Map(), budget = defaults) {
   if (!allowedFields(body, requestFields)) fail("request-fields")
   if (body.model !== model || body.stream !== true) fail("request-model-or-stream")
   // The existing gateway explicitly defaults an omitted store field to false.
   // Accept that same native SDK shape, never an explicit true/null value.
   if (body.store !== undefined && body.store !== false) fail("request-store")
-  if (!Array.isArray(body.input) || body.input.length < 1 || body.input.length > 128 ||
-      encoder.encode(JSON.stringify(body)).length > MAX_REQUEST) fail("request-size")
+  if (!Array.isArray(body.input) || body.input.length < 1) fail("request-input")
+  if (body.input.length > budget.history_items) fail("history_items")
+  if (byteLength(JSON.stringify(body)) > budget.request_bytes) fail("request_bytes")
+  const tokens = body.max_output_tokens === undefined ? budget.generation_tokens : body.max_output_tokens
+  if (!Number.isSafeInteger(tokens) || tokens < 1 || tokens > budget.generation_tokens) fail("generation_tokens")
   const declared = new Map(), count = { value: 0 }
   layout(body.tools === undefined ? [] : body.tools, allowed, declared, false, count)
   const seenCalls = new Set(), seenResults = new Set()
@@ -172,9 +178,10 @@ export function planBody(body, model, allowed, history = new Map()) {
 // Verify the complete bounded stream before native SDK tool dispatch. Compare
 // added/delta/done and final items; reject unadvertised, duplicate, orphan or
 // mismatched calls. A failure never authorizes a new local request.
-export function verifyToolStream(raw, model, advertised, previous = new Map()) {
-  if (typeof raw !== "string" || encoder.encode(raw).length > MAX_RESPONSE) fail()
+function toolStreamValidator(model, advertised, previous, budget, generationTokens) {
   let id, complete = false, sentinel = false, usage = null
+  let events = 0, answerBytes = 0
+  const countText = textByteCounter()
   const active = new Map(), finished = new Map(), calls = new Map()
   const passive = new Set(["response.in_progress", "response.content_part.added", "response.content_part.done",
     "response.output_text.delta", "response.output_text.done", "response.reasoning_summary_part.added",
@@ -184,14 +191,15 @@ export function verifyToolStream(raw, model, advertised, previous = new Map()) {
         (item.namespace !== undefined && !identity(item.namespace)) ||
         !advertised.has(keyOf(item)) || previous.has(item.call_id)) fail()
   }
-  for (const frame of raw.split(/\r?\n\r?\n/)) {
+  function accept(frame) {
     const lines = frame.split(/\r?\n/)
     const payload = lines.filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart()).join("\n")
-    if (!payload) continue
+    if (!payload) return
+    if (++events > budget.max_events) fail("max_events")
     if (payload === "[DONE]") {
       if (!complete || sentinel) fail()
       sentinel = true
-      continue
+      return
     }
     if (complete) fail()
     let event
@@ -202,7 +210,7 @@ export function verifyToolStream(raw, model, advertised, previous = new Map()) {
     if (event.type === "response.created") {
       if (id || !identity(event.response?.id) || event.response.model !== model) fail()
       id = event.response.id
-      continue
+      return
     }
     if (!id || (event.response?.id !== undefined && event.response.id !== id)) fail()
     if (event.type === "response.output_item.added" || event.type === "response.output_item.done") {
@@ -230,6 +238,15 @@ export function verifyToolStream(raw, model, advertised, previous = new Map()) {
           calls.set(item.call_id, { name: keyOf(item), args: argumentsFor(item.arguments) })
           if (calls.size + previous.size > MAX_CALLS) fail()
         }
+        if (item.type === "message") {
+          if (!Array.isArray(item.content)) fail()
+          for (const part of item.content) {
+            if (part?.type !== "output_text") continue
+            if (!text(part.text)) fail()
+            answerBytes += byteLength(part.text)
+            if (answerBytes > budget.answer_bytes) fail("answer_bytes")
+          }
+        }
         active.delete(index)
         finished.set(index, item)
       }
@@ -240,7 +257,7 @@ export function verifyToolStream(raw, model, advertised, previous = new Map()) {
       if (event.type.endsWith(".delta")) {
         if (typeof event.delta !== "string") fail()
         entry.delta += event.delta
-        if (encoder.encode(entry.delta).length > MAX_ARGUMENTS) fail()
+        if (byteLength(entry.delta) > MAX_ARGUMENTS) fail()
       } else {
         if (event.arguments !== entry.delta) fail()
         argumentsFor(entry.delta)
@@ -254,13 +271,28 @@ export function verifyToolStream(raw, model, advertised, previous = new Map()) {
       if (response.usage !== undefined) {
         const { input_tokens: input, output_tokens: output } = response.usage
         if (![input, output].every(n => Number.isSafeInteger(n) && n >= 0)) fail()
+        if (output > generationTokens) fail("generation_tokens")
         usage = { input, output }
       }
       complete = true
+    } else if (event.type === "response.output_text.delta") {
+      if (!text(event.delta)) fail()
+      if (countText(event.delta) > budget.answer_bytes) fail("answer_bytes")
     } else if (!passive.has(event.type)) fail()
   }
-  if (!complete || !finished.size) fail("stream-incomplete")
-  return { calls, usage }
+  return { accept, finish() {
+    if (!complete || !finished.size) fail("stream-incomplete")
+    return { calls, usage }
+  } }
+}
+
+export function verifyToolStream(raw, model, advertised, previous = new Map(), overrides = {}) {
+  const budget = { ...defaults, ...overrides }
+  if (!text(raw) || byteLength(raw) > budget.stream_bytes) fail("stream_bytes")
+  const reader = frameReader(toolStreamValidator(model, advertised, previous, budget, budget.generation_tokens),
+    budget.event_bytes)
+  reader.push(Buffer.from(raw))
+  return reader.finish()
 }
 
 async function boundedBody(body, limit, signal) {
@@ -276,7 +308,7 @@ async function boundedBody(body, limit, signal) {
       signal?.throwIfAborted()
       if (part.done) break
       size += part.value.byteLength
-      if (size > limit) fail()
+      if (size > limit) fail("request_bytes")
       raw += decoder.decode(part.value, { stream: true })
     }
     return raw + decoder.decode()
@@ -289,29 +321,32 @@ async function boundedBody(body, limit, signal) {
 
 // Local-only integration: the existing authenticated gateway owns the durable
 // reservations. The guard cannot route to an account endpoint or retry.
-export function localToolGuard(endpoint, model, names, send = globalThis.fetch, report = () => {}, journal = undefined) {
+export function localToolGuard(endpoint, model, names, send = globalThis.fetch, report = () => {}, journal = undefined,
+  overrides = {}) {
   const url = new URL(endpoint)
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" ||
       url.pathname !== "/v1/responses" || !url.port || url.search || url.hash || url.username || url.password) fail()
   const allowed = new Set(names), history = new Map()
+  const budget = { ...defaults, ...overrides }
   let busy = false, closed = false
   return async request => {
     if (closed || busy || request.url !== endpoint || request.method !== "POST") fail()
     busy = true
     let stage = "request-read"
+    let fd, reader, cancel, replay, spool
     try {
-      const raw = await boundedBody(request.body, MAX_REQUEST, request.signal)
+      const raw = await boundedBody(request.body, budget.request_bytes, request.signal)
       stage = "request-json"
       const native = JSON.parse(raw)
       stage = "request-tool-selection"
       const body = scopeNativeTools(native, allowed)
       stage = "request-validation"
-      const advertised = inspectRequest(body, model, allowed, history)
+      const advertised = inspectRequest(body, model, allowed, history, budget)
       // Match the gateway's documented default without forwarding arbitrary
       // provider-specific preview controls to the local provider.
-      const outgoing = { ...body, store: false }
+      const outgoing = { ...body, store: false, max_output_tokens: body.max_output_tokens ?? budget.generation_tokens }
       const payload = JSON.stringify(outgoing)
-      if (encoder.encode(payload).length > MAX_REQUEST) fail("request-size")
+      if (byteLength(payload) > budget.request_bytes) fail("request_bytes")
       const headers = new Headers(request.headers)
       headers.delete("content-length")
       stage = "journal-admission"
@@ -322,27 +357,72 @@ export function localToolGuard(endpoint, model, names, send = globalThis.fetch, 
         redirect: "error", signal: request.signal })
       stage = "gateway-response"
       if (response.status !== 200 || response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "text/event-stream") {
-        await response.body?.cancel().catch(() => {})
         // Preserve gateway HTTP budget denial for the existing SDK adapter.
-        if (response.status === 429) { closed = true; return new Response(null, { status: 429 }) }
+        if (response.status === 429 || response.headers.has("X-CLI-Open-Budget")) { closed = true; return response }
+        await response.body?.cancel().catch(() => {})
         fail()
       }
       stage = "stream-read"
-      const stream = await boundedBody(response.body, MAX_RESPONSE, request.signal)
+      if (!response.body) fail()
+      reader = response.body.getReader()
+      cancel = () => { void reader.cancel().catch(() => {}) }
+      request.signal.addEventListener("abort", cancel, { once: true })
+      let bytes = 0
+      let small = Buffer.allocUnsafe(Math.min(SMALL_STREAM, budget.stream_bytes))
+      const frames = frameReader(toolStreamValidator(model, advertised, history, budget, outgoing.max_output_tokens),
+        budget.event_bytes)
+      for (;;) {
+        request.signal.throwIfAborted()
+        const part = await reader.read()
+        request.signal.throwIfAborted()
+        if (part.done) break
+        const nextBytes = bytes + part.value.byteLength
+        if (nextBytes > budget.stream_bytes) fail("stream_bytes")
+        stage = "stream-validation"
+        frames.push(part.value)
+        if (small && nextBytes <= small.length) small.set(part.value, bytes)
+        else {
+          stage = "stream-spool"
+          if (small) {
+            spool = await import("./chatgpt_text_transport.mjs")
+            request.signal.throwIfAborted()
+            fd = spool.privateSpool()
+            spool.writeSpool(fd, small.subarray(0, bytes))
+            small = undefined
+          }
+          spool.writeSpool(fd, part.value)
+        }
+        bytes = nextBytes
+        stage = "stream-read"
+      }
       stage = "stream-validation"
-      const verified = verifyToolStream(stream, model, advertised, history)
+      const verified = frames.finish()
       stage = "journal-completion"
       request.signal.throwIfAborted()
       journal?.finish(round, verified)
       for (const [id, call] of verified.calls) history.set(id, call)
       if (!verified.calls.size) closed = true
-      return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } })
+      if (!small) {
+        replay = spool.replaySpool(fd, bytes, request.signal, { set streamCheck(check) { report("stream-replay", check) } })
+        fd = undefined
+      }
+      return new Response(small ? small.subarray(0, bytes) : replay,
+        { status: 200, headers: { "content-type": "text/event-stream" } })
     } catch (error) {
       closed = true
       // Fixed stage/check only. Never disclose request bodies, tool contents,
       // provider headers, error strings from the SDK, or credentials.
-      report(stage, error instanceof ContractRejected ? error.message : "operation-failed")
+      if (replay) void replay.cancel().catch(() => {})
+      report(stage, error instanceof ContractRejected || error instanceof StreamRejection ? error.message : "operation-failed")
       throw new Error("Native Responses tool contract rejected")
-    } finally { busy = false }
+    } finally {
+      if (fd !== undefined) spool.closeSpool(fd)
+      if (reader) {
+        request.signal.removeEventListener("abort", cancel)
+        cancel()
+        reader.releaseLock()
+      }
+      busy = false
+    }
   }
 }

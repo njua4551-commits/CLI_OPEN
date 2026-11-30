@@ -9,7 +9,6 @@ export type Delegation = {
 type Observation = { sessionID: Session.ID; observation: string }
 
 const encoder = new TextEncoder()
-const observationLimit = 1024
 const truncation = "\n[observation truncated]"
 
 export function selectDelegatedTasks({ mode, tasks }: Delegation): readonly string[] {
@@ -36,7 +35,11 @@ export function delegateTask(
   parent: Session.Info,
   model: Model.Ref,
   delegation: Delegation,
+  observationLimit = 1024,
 ) {
+  if (!Number.isSafeInteger(observationLimit) || observationLimit < 128 || observationLimit > 16384) {
+    throw new Error("Invalid delegated observation byte budget")
+  }
   return Effect.gen(function* () {
     const observations: Observation[] = []
     // A single native worker at a time shares the primary session's gateway.

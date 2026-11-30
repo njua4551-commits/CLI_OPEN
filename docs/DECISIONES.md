@@ -1,5 +1,20 @@
 # Technical decisions
 
+## Scalable supervised task contracts
+
+| Capability | Classification | Owning contract |
+| --- | --- | --- |
+| Native inference | EXTENSIBLE | `run --budget-profile small\|normal\|extended` selects request bytes, JSON response bytes, SSE bytes, history items, generation tokens and lifetime request, byte and output reservations. Use both model-limit flags for operator-declared capabilities. Extended requires those declarations. Existing runs without declarations retain the conservative 16,000 context and 256 or 512 output fallback, marked as legacy policy. |
+| Native Responses | EXTENSIBLE | The guard checks the same native wire budgets as the gateway and replays verified incremental SSE through the private anonymous spool. Durable gateway reservations count the greater of received and forwarded serialized bytes on every dispatch, including replayed history. Tool admissions remain journal-bound. |
+| Text proposals | EXTENSIBLE | Literal non-overlapping hunks require a unique match in the captured, hash-bound source. Candidate amendments resolve against the last reviewed content and preserve other reviewed edits. The existing native editor runs in the disposable review worker, with Git base, source hash, approval digest and scope checks around it. |
+| Candidate validation | EXTENSIBLE | Exact tree enumeration rejects links and submodules. A single Git batch child verifies blob framing, size and hash as it writes the read-only staging tree. The isolated worker gets a resource-admitted writable copy. The validator streams logs and retains bounded excerpts and a real exit code. [Git batch protocol](https://git-scm.com/docs/git-cat-file#_batch_output) |
+| Paged reads | EXTENSIBLE | The host compares complete native read-result lines in the delivered provider transcript to the captured snapshot's normalized digest. Internal filesystem reads alone provide no coverage. Existing glob, grep and native pages remain the navigation tools. |
+| Continuity | PARCIAL | Native OpenCode compaction requires an inference and has a separate disclosure surface. The text-only bridge uses deterministic relevance, deduplication, explicit omission counts and approved history forwarding. Project memory persists JSONL incrementally and has opt-in store and context ceilings. |
+| Skills, read batch and delegation | CONFIGURABLE | The trusted operator can raise byte limits through `CLI_OPEN_SKILL_BYTES` (4–32 KiB capacity by default and maximum), `CLI_OPEN_CODE_MODE_OUTPUT_BYTES` (512–32768, default 4096) and `CLI_OPEN_OBSERVATION_BYTES` (128–16384, default 1024). Skills retain scope and content screening. Read batch remains limited to two reads and a one-second native execution timeout. SDK workers share gateway reservations. |
+| Web compression | EXTENSIBLE | Scan adjacent Markdown blocks in source order. Preserve code fences and unique content. Allocate rewritten slices only when repetitions save space, and leave oversized individual blocks outside comparison. |
+
+The ChatGPT plan text transport applies local byte and attempt budgets. Its preview contract omits `max_output_tokens`, so this route cannot guarantee provider-side token limits or billing after local cancellation. [OpenAI preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+
 ## Bounded extended text transport
 
 **EXTENSIBLE.** Reuse OpenCode's pinned credential owner, model catalog, provider and text parser. CLI_OPEN owns byte admission, terminal validation, replay and report framing. A complete frame is decoded with strict UTF-8 after its delimiter. A reusable buffer scales with the largest admitted event. The transport counts UTF-8 text incrementally and joins bounded deltas once. An exclusive mode-0600 file is unlinked after opening, so the kernel reclaims it on close or process exit. Only the terminal-verified wire stream is replayed to OpenCode. The SDK answer must match the validated text. No tool execution or OAuth session admission is added.

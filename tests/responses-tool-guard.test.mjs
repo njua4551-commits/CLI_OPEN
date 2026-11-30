@@ -240,3 +240,46 @@ test("failed durable admission prevents any provider dispatch", async () => {
   await assert.rejects(guard(new Request(endpoint, { method: "POST", body: JSON.stringify(base) })))
   assert.equal(sends, 0)
 })
+
+test("guard spools thousands of fragmented Unicode events and applies independent boundaries", async () => {
+  const endpoint = "http://127.0.0.1:1234/v1/responses"
+  const chunk = 'á😀\\"\n'
+  const text = chunk.repeat(4000)
+  const large = { ...answer, content: [{ type: "output_text", text }] }
+  const events = [created, { type: "response.output_item.added", output_index: 0, item: { ...large, content: [] } },
+    ...Array.from({ length: 4000 }, () => ({ type: "response.output_text.delta", delta: chunk })),
+    { type: "response.output_item.done", output_index: 0, item: large }, completed(large)]
+  const wire = Buffer.from(sse(events).replaceAll("\n", "\r\n"))
+  assert(wire.byteLength > 256 * 1024)
+  function response() {
+    let offset = 0
+    return new Response(new ReadableStream({ pull(controller) {
+      if (offset === wire.length) return controller.close()
+      const part = wire.subarray(offset, offset + 997)
+      offset += part.length
+      controller.enqueue(part)
+    } }), { headers: { "content-type": "text/event-stream" } })
+  }
+  const makeRequest = body => new Request(endpoint, { method: "POST", body: JSON.stringify(body) })
+  const budget = { stream_bytes: wire.length, answer_bytes: Buffer.byteLength(text),
+    max_events: events.length, generation_tokens: 512 }
+  let commits = 0
+  const reports = []
+  const journal = { begin() { return 1 }, finish() { commits++ } }
+  for (const field of [null, "stream_bytes", "answer_bytes", "max_events"]) {
+    const limit = field ? { ...budget, [field]: budget[field] - 1 } : budget
+    const guard = localToolGuard(endpoint, "fixture", allowed, async () => response(),
+      (stage, check) => reports.push([stage, check]), journal, limit)
+    if (field) {
+      await assert.rejects(guard(makeRequest(base)))
+      assert.equal(reports.at(-1)[1], field)
+    } else {
+      assert.deepEqual(Buffer.from(await (await guard(makeRequest(base))).arrayBuffer()), wire)
+    }
+  }
+  assert.equal(commits, 1)
+  const admission = localToolGuard(endpoint, "fixture", allowed, async () => assert.fail("generation exceeded"),
+    (_, check) => reports.push(check), journal, budget)
+  await assert.rejects(admission(makeRequest({ ...base, max_output_tokens: 513 })))
+  assert.equal(reports.at(-1), "generation_tokens")
+})
