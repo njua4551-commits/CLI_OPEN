@@ -314,7 +314,9 @@ def main(argv=None):
     task.add_argument("--resource-limits", choices=("off", "advisory", "enforce"), default="enforce",
                       help="Bounded resource admission for the supervised task")
     run = commands.add_parser("run", help="Read authorized files or prepare a reviewed single-file replacement")
-    run.add_argument("source", type=Path)
+    run.add_argument("source", type=Path, nargs="?")
+    run.add_argument("--informational", action="store_true",
+                     help="Answer an identity, capability or diagnostic question without file access")
     run.add_argument("--include", action="append", default=[], metavar="RELATIVE_FILE",
                      help="Use source as the project root and select a local read-only snapshot file")
     prompt = run.add_mutually_exclusive_group(required=True)
@@ -433,6 +435,10 @@ def main(argv=None):
         print(json.dumps(result, ensure_ascii=True))
     elif options.command in ("run-read-task", "run"):
         if options.command == "run":
+            if options.informational and options.source is not None:
+                run.error("--informational does not accept a source")
+            if not options.informational and options.source is None:
+                run.error("source is required unless --informational is set")
             if options.local_profile is not None:
                 if options.model is not None or options.approve_remote:
                     run.error("--local-profile supplies the model and requires local execution")

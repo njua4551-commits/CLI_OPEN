@@ -22,8 +22,9 @@ const settings = await Bun.stdin.json() as {
   userInstruction?: string
   structuredProposal?: boolean
   responses?: boolean
+  informational?: boolean
   capabilities?: { profile: string; allowedTools: string[]; identity: string; singleFile: boolean
-    loopGuard?: { limit: number; rescue: boolean } }
+    informational?: boolean; loopGuard?: { limit: number; rescue: boolean } }
   budget: { context_tokens: number; generation_tokens: number; request_bytes: number; stream_bytes: number;
     event_bytes: number; max_events: number; history_items: number; answer_bytes: number }
   toolJournal?: { path: string; maxCalls: number }
@@ -46,7 +47,7 @@ const baseURL = `http://127.0.0.1:${settings.port}/v1`
 const endpoint = baseURL + (settings.responses ? "/responses" : "/chat/completions")
 const provider = "supervised"
 const model = Model.Ref.make({ providerID: Provider.ID.make(provider), id: Model.ID.make(settings.model) })
-const toolNames = settings.projectFiles ? ["read", "glob", "grep"] : ["read"]
+const toolNames = settings.informational ? [] : settings.projectFiles ? ["read", "glob", "grep"] : ["read"]
 if (settings.skills?.length) toolNames.push("skill")
 if (settings.codeMode) toolNames.push("run_read_batch")
 let guardedFetch: ReturnType<typeof localToolGuard> | undefined
@@ -152,15 +153,17 @@ try {
   const readCoverage = settings.readManifest ? await import("./task_read_coverage") : undefined
   const skill = settings.skills?.length ? (await import("./task_skills")).skillPlugin(settings.skills) : undefined
   if ((skill || settings.codeMode) && !settings.responses) throw new Error("invalid optional tool profile")
-  const permissions: Permission.Ruleset = [
-    { action: "*", resource: "*", effect: "deny" },
-    { action: "read", resource: project ? "*" : "input.txt", effect: "allow" },
-    ...(skill ? [{ action: "read", resource: "skill://*", effect: "deny" as const }] : []),
-    ...(project ? ["glob", "grep"].map((action) => ({ action, resource: "*", effect: "allow" as const })) : []),
-    ...(settings.skills ?? []).map(({ id }) => ({ action: "skill", resource: id, effect: "allow" as const })),
-    ...(settings.codeMode ? [{ action: "run_read_batch", resource: "*", effect: "allow" as const }] : []),
-    ...(settings.mcp && mcpModule ? [{ action: mcpModule.action, resource: "*", effect: settings.mcp.permission }] : []),
-  ]
+  const permissions: Permission.Ruleset = settings.informational
+    ? [{ action: "*", resource: "*", effect: "deny" }]
+    : [
+        { action: "*", resource: "*", effect: "deny" },
+        { action: "read", resource: project ? "*" : "input.txt", effect: "allow" },
+        ...(skill ? [{ action: "read", resource: "skill://*", effect: "deny" as const }] : []),
+        ...(project ? ["glob", "grep"].map((action) => ({ action, resource: "*", effect: "allow" as const })) : []),
+        ...(settings.skills ?? []).map(({ id }) => ({ action: "skill", resource: id, effect: "allow" as const })),
+        ...(settings.codeMode ? [{ action: "run_read_batch", resource: "*", effect: "allow" as const }] : []),
+        ...(settings.mcp && mcpModule ? [{ action: mcpModule.action, resource: "*", effect: settings.mcp.permission }] : []),
+      ]
   const batch = settings.codeMode
     ? (await import("./task_code_mode")).readBatch({ session: settings.session, permissions, outputBytes: settings.codeModeOutputBytes })
     : undefined
@@ -401,17 +404,20 @@ try {
     const complete = parts.findLast((part) => part.type === "tool" && part.name === "read" && part.state.status === "completed")
     if (mcp) yield* Effect.sync(mcp.reconcile)
     if (current.outcome !== "succeeded") throw new Error("native-host/result/session-outcome")
-    if ((!reads && !settings.resume) || !complete || complete.type !== "tool" || complete.state.status !== "completed")
-      throw new Error("native-host/result/read-not-completed")
-    const result = complete.state.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n")
-    // The pinned reader counts only source text against 50 KiB. Its line
-    // numbers, path, and continuation marker are additional wire bytes.
-    if (Buffer.byteLength(result) > 128 * 1024) throw new Error("native-host/result/read_page_bytes")
+    let result = ""
+    if (!settings.informational) {
+      if ((!reads && !settings.resume) || !complete || complete.type !== "tool" || complete.state.status !== "completed")
+        throw new Error("native-host/result/read-not-completed")
+      result = complete.state.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n")
+      // The pinned reader counts only source text against 50 KiB. Its line
+      // numbers, path, and continuation marker are additional wire bytes.
+      if (Buffer.byteLength(result) > 128 * 1024) throw new Error("native-host/result/read_page_bytes")
+    }
     if (settings.remoteRead || settings.userInstruction) {
-      const lastRead = parts.lastIndexOf(complete)
+      const lastRead = settings.informational || !complete ? -1 : parts.lastIndexOf(complete)
       const answer = parts.slice(lastRead + 1)
         .flatMap((part) => part.type === "text" ? [part.text] : []).join("\n").trim()
-      if (!answer) throw new Error("missing final model answer")
+      if (!answer) throw new Error(settings.informational ? "native-host/result/empty-answer" : "missing final model answer")
       if (Buffer.byteLength(answer) > settings.budget.answer_bytes) throw new Error("native-host/result/answer_bytes")
       mark("result_ready")
       if (settings.structuredProposal && !project && !completeFiles.includes("input.txt")) {
@@ -429,6 +435,7 @@ try {
   if (error instanceof Error && [
     "Native instance unavailable for MCP recovery.", "Current native MCP permission changed.", "native-host/result/answer_bytes",
     "native-host/result/read_page_bytes", "native-host/result/session-outcome", "native-host/result/read-not-completed",
+    "native-host/result/empty-answer",
   ].includes(error.message)) console.error(error.message)
   console.error("Supervised native task failed.")
   process.exitCode = 1

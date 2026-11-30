@@ -141,6 +141,25 @@ def numeric_operator_limit(name, default, minimum, maximum):
 
 def run(options, sandbox):
     target = None
+    if getattr(options, "informational", False):
+        if getattr(options, "prompt", None) is None:
+            raise ValueError("informational queries require a prompt")
+        if (options.include or options.propose_edit is not None or options.structured_proposal
+                or options.responses or getattr(options, "skill", []) or options.code_mode
+                or getattr(options, "delegation", "off") != "off" or options.synthetic_mcp
+                or getattr(options, "recover", False) or options.remote_url is not None
+                or options.approve_remote):
+            raise ValueError("informational queries accept no file, tool, remote or recovery options")
+        options.user_instruction = options.prompt
+        with tempfile.TemporaryDirectory(prefix="cli-open-inform-") as directory:
+            options.source = Path(directory) / "input.txt"
+            options.source.write_bytes(b"")
+            with ExitStack() as stack:
+                report = run_owned(options, sandbox, stack)
+        report["state"] = str(options.state.absolute())
+        report["mode"] = "informational"
+        print(json.dumps(report))
+        return
     if getattr(options, "prompt", None) is not None:
         if options.include and options.remote_url is not None:
             raise ValueError("project snapshots require a local provider")
@@ -197,6 +216,7 @@ def run_owned(options, sandbox, stack):
     if not 1 <= upstream_timeout <= 300:
         raise ValueError("invalid provider inactivity timeout")
     instruction = getattr(options, "user_instruction", None)
+    informational = getattr(options, "informational", False)
     responses = getattr(options, "responses", False)
     code_mode = getattr(options, "code_mode", False)
     if code_mode and not responses:
@@ -322,15 +342,16 @@ def run_owned(options, sandbox, stack):
     source_bytes = sum(map(len, files.values())) if project else len(data)
     skills = runpy.run_path(str(HERE / "task_skills.py"))["capture"](skill_paths) if skill_paths else []
     capability_profile = CAPABILITIES["profile_name"](
-        responses=responses, project=bool(project), skills=skills, code_mode=code_mode,
-        mcp=options.synthetic_mcp)
+        informational=informational, responses=responses, project=bool(project), skills=skills,
+        code_mode=code_mode, mcp=options.synthetic_mcp)
     allowed_tools = CAPABILITIES["authorized_tools"](
-        project=bool(project), responses=responses, skills=skills, code_mode=code_mode,
-        mcp=options.synthetic_mcp)
+        informational=informational, project=bool(project), responses=responses, skills=skills,
+        code_mode=code_mode, mcp=options.synthetic_mcp)
     identity_block = CAPABILITIES["identity"](
         model=options.model, provider="supervised", engine=f"OpenCode SDK {PIN_REVISION[:7]}",
         system=platform.system(), machine=platform.machine(), profile=capability_profile,
-        scope="selected project snapshot" if project else "only input.txt",
+        scope=("no file authority (informational)" if informational
+               else "selected project snapshot" if project else "only input.txt"),
         tools=allowed_tools,
         budgets=(f"{budget['context_tokens']} context, {budget['generation_tokens']} output, "
                  f"{budget['task_requests']} requests, {budget['task_input_bytes']} request bytes"),
@@ -474,9 +495,10 @@ def run_owned(options, sandbox, stack):
                     database=str(native_db), worker=worker, size=len(data),
                     port=int(ready[1]), model=options.model, bearer=bearer, recover=options.recover, resume=resume,
                     startupTrace=options.startup_trace, remoteRead=options.remote_url is not None,
-                    responses=responses, budget=budget,
+                    responses=responses, informational=informational, budget=budget,
                     capabilities={"profile": capability_profile, "allowedTools": allowed_tools,
                                   "identity": identity_block, "singleFile": not project,
+                                  "informational": informational,
                                   "loopGuard": {"limit": loop_limit, "rescue": loop_rescue}})
     if responses:
         settings["toolJournal"] = {"path": str(ledger), "maxCalls": max_tool_calls}

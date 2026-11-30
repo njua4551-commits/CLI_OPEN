@@ -1,0 +1,54 @@
+"""Exercise an informational query with no file staging, tools or read requirement."""
+from http.server import ThreadingHTTPServer
+import json
+from pathlib import Path
+import runpy
+import sqlite3
+import subprocess
+import tempfile
+from threading import Thread
+
+ROOT = Path(__file__).resolve().parents[1]
+fixture = runpy.run_path(str(ROOT / "tests/d0710-task.py"))
+
+
+class Provider(fixture["Provider"]):
+    def next_chunk(self, body):
+        assert "tools" not in body, body.get("tools")
+        systems = [message["content"] for message in body["messages"] if message["role"] == "system"]
+        assert any("[CLI_OPEN supervisor context]" in content for content in systems)
+        users = [message["content"] for message in body["messages"] if message["role"] == "user"]
+        assert users and "What are you?" in users[-1]
+        assert "The only authorized file is input.txt" not in users[-1]
+        return {"content": "I am CLI_OPEN's supervised local agent."}, "stop"
+
+
+def main():
+    with tempfile.TemporaryDirectory() as directory, ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
+        server.observed = False
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            root = Path(directory)
+            result = subprocess.run(
+                [str(ROOT / "bin/cli-open"), "run", "--informational", "--state", str(root / "state"),
+                 "--port", str(server.server_port), "--model", "fixture", "--seconds", "60",
+                 "--prompt", "What are you?"],
+                capture_output=True, text=True, timeout=90,
+            )
+            assert result.returncode == 0, result.stderr
+            report = json.loads(result.stdout)
+            assert report["reads"] == 0 and report["result"] == ""
+            assert report["mode"] == "informational"
+            assert "CLI_OPEN" in report["answer"]
+            assert "read-not-completed" not in result.stderr
+            with sqlite3.connect(root / "state/task.sqlite") as db:
+                assert db.execute("SELECT status FROM operation").fetchall() == [("complete",)]
+        finally:
+            server.shutdown()
+            thread.join()
+    print("PASS informational query: identity context, zero tools, zero reads and a terminal answer")
+
+
+if __name__ == "__main__":
+    main()
