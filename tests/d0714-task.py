@@ -177,7 +177,7 @@ def main():
                 ledger = state / "task.sqlite"
                 native = state / "native.sqlite"
                 effects = state / "effects/effects.sqlite"
-                run = command(label)
+                run = [*command(label), "--max-mcp-calls", "2"]
                 pending, original, task = checked_interrupt(run, env, state, after_effect, server)
                 recover = [*run, "--recover"]
 
@@ -201,6 +201,9 @@ def main():
                 denied = recover.copy()
                 denied[denied.index("--synthetic-mcp") + 1] = "deny"
                 reject(denied)
+                changed_cap = recover.copy()
+                changed_cap[changed_cap.index("--max-mcp-calls") + 1] = "3"
+                reject(changed_cap)
                 with closing(sqlite3.connect(native)) as db, db:
                     db.execute("UPDATE session_v2 SET permission = ?", (json.dumps(
                         [{"action": "probe_append", "resource": "*", "effect": "deny"}]),))
