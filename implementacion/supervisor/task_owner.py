@@ -26,6 +26,8 @@ ROOT = HERE.parents[1]
 BUN_SHA = json.loads((HERE.parent / "pins.json").read_text(encoding="utf-8"))["bun"]["executable_sha"]
 RESOURCE_LIMITS = runpy.run_path(str(HERE / "resource_limits.py"))
 TEXT_BUDGETS = runpy.run_path(str(HERE / "text_budgets.py"))
+CAPABILITIES = runpy.run_path(str(HERE / "capabilities.py"))
+PIN_REVISION = json.loads((HERE.parent / "pins.json").read_text(encoding="utf-8"))["sdk_revision"]
 ResourceAdmissionError = RESOURCE_LIMITS["ResourceAdmissionError"]
 
 
@@ -110,6 +112,7 @@ def policy_files(mcp=False):
              HERE / "responses_tool_guard.mjs", HERE / "chatgpt_text_transport.mjs", HERE / "sse_frames.mjs",
              HERE / "task_tool_journal.ts",
              HERE / "resource_limits.py", HERE / "task_limits.py", HERE / "text_budgets.py",
+             HERE / "capabilities.py", HERE / "task_request_policy.mjs",
              HERE.parent / "context_policy.py", HERE.parent / "pins.json", HERE.parent / "gateway" / "__main__.py",
              HERE.parent / "gateway" / "task_ledger.py", HERE.parent / "gateway" / "remote_transport.py",
              HERE.parent / "gateway" / "responses.py", HERE.parent / "gateway" / "strict_json.py",
@@ -314,6 +317,21 @@ def run_owned(options, sandbox, stack):
         digest = hashlib.sha256(data).hexdigest()
     source_bytes = sum(map(len, files.values())) if project else len(data)
     skills = runpy.run_path(str(HERE / "task_skills.py"))["capture"](skill_paths) if skill_paths else []
+    capability_profile = CAPABILITIES["profile_name"](
+        responses=responses, project=bool(project), skills=skills, code_mode=code_mode,
+        mcp=options.synthetic_mcp)
+    allowed_tools = CAPABILITIES["authorized_tools"](
+        project=bool(project), responses=responses, skills=skills, code_mode=code_mode,
+        mcp=options.synthetic_mcp)
+    identity_block = CAPABILITIES["identity"](
+        model=options.model, provider="supervised", engine=f"OpenCode SDK {PIN_REVISION[:7]}",
+        system=platform.system(), machine=platform.machine(), profile=capability_profile,
+        scope="selected project snapshot" if project else "only input.txt",
+        tools=allowed_tools,
+        budgets=(f"{budget['context_tokens']} context, {budget['generation_tokens']} output, "
+                 f"{budget['task_requests']} requests, {budget['task_input_bytes']} request bytes"),
+        isolation=(f"read worker in Bubblewrap; host governor {options.resource_limits}"),
+    )
     if (getattr(options, "propose_edit", None) is not None and source_bytes > 4096
             and (not project or options.structured_proposal)):
         raise ValueError("replacement proposals are limited to 4096 selected input bytes")
@@ -401,7 +419,7 @@ def run_owned(options, sandbox, stack):
     for name, target in {"@opencode/sdk": sdk, "@opencode/core": sdk.parent / "core",
                          "effect": sdk / "node_modules/effect"}.items():
         (stage / "node_modules" / name).symlink_to(target)
-    modules = ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_project.ts")
+    modules = ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_project.ts", "task_request_policy.mjs")
     if responses:
         modules += ("responses_tool_guard.mjs", "chatgpt_text_transport.mjs", "sse_frames.mjs", "task_tool_journal.ts")
     if project or getattr(options, "structured_proposal", False):
@@ -451,7 +469,9 @@ def run_owned(options, sandbox, stack):
                     database=str(native_db), worker=worker, size=len(data),
                     port=int(ready[1]), model=options.model, bearer=bearer, recover=options.recover, resume=resume,
                     startupTrace=options.startup_trace, remoteRead=options.remote_url is not None,
-                    responses=responses, budget=budget)
+                    responses=responses, budget=budget,
+                    capabilities={"profile": capability_profile, "allowedTools": allowed_tools,
+                                  "identity": identity_block, "singleFile": not project})
     if responses:
         settings["toolJournal"] = {"path": str(ledger), "maxCalls": max_tool_calls}
     if delegation != "off":

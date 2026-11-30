@@ -6,6 +6,7 @@ import { DateTime, Effect, Layer } from "effect"
 import { createTaskHost } from "./task_sdk"
 import { projectScope } from "./task_project"
 import type { localToolGuard } from "./responses_tool_guard.mjs"
+import { prepareRequest } from "./task_request_policy.mjs"
 import type { Delegation } from "./task_delegation"
 import type { Permission } from "@opencode/core/permission"
 // Optional MCP implementation and its process adapter are loaded only for MCP tasks.
@@ -21,6 +22,7 @@ const settings = await Bun.stdin.json() as {
   userInstruction?: string
   structuredProposal?: boolean
   responses?: boolean
+  capabilities?: { profile: string; allowedTools: string[]; identity: string; singleFile: boolean }
   budget: { context_tokens: number; generation_tokens: number; request_bytes: number; stream_bytes: number;
     event_bytes: number; max_events: number; history_items: number; answer_bytes: number }
   toolJournal?: { path: string; maxCalls: number }
@@ -215,6 +217,31 @@ try {
         const signal = AbortSignal.any([request.signal, cancellation.signal])
         signal.throwIfAborted()
         request = new Request(request, { signal })
+        if (settings.capabilities) {
+          const raw = await request.text()
+          if (Buffer.byteLength(raw) > settings.budget.request_bytes) {
+            console.error("Native request policy rejected: request_bytes")
+            return Response.json({ error: { message: "Native provider request rejected" } }, { status: 400 })
+          }
+          let parsed: Record<string, unknown>
+          try {
+            const value = JSON.parse(raw)
+            if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("invalid")
+            parsed = value
+          } catch {
+            console.error("Native request policy rejected: invalid-json")
+            return Response.json({ error: { message: "Native provider request rejected" } }, { status: 400 })
+          }
+          const prepared = prepareRequest(parsed, settings.capabilities)
+          if (prepared.removed.length) {
+            console.error("Native tool exposure filtered: " + prepared.removed.join(","))
+          }
+          const headers = new Headers(request.headers)
+          headers.delete("content-length")
+          headers.set("content-type", "application/json")
+          request = new Request(request.url, { method: request.method, headers,
+            body: JSON.stringify(prepared.body), signal })
+        }
         if (firstProvider) {
           firstProvider = false
           mark("first_provider")

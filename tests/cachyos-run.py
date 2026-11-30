@@ -16,6 +16,13 @@ PROMPT = "Replace the marker with the word revised."
 
 class Provider(fixture["Provider"]):
     def next_chunk(self, body):
+        systems = [message["content"] for message in body["messages"] if message["role"] == "system"]
+        assert any("[CLI_OPEN supervisor context]" in content for content in systems)
+        names = [tool["function"]["name"] for tool in body.get("tools", [])]
+        assert names == ["read"], names
+        scoped = body["tools"][0]["function"]
+        assert "input.txt" in scoped["description"]
+        assert scoped["parameters"]["properties"]["path"]["enum"] == ["input.txt"]
         update = super().next_chunk(body)
         if self.server.observed:
             assert body["tool_choice"] == "none"
