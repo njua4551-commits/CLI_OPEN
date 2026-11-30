@@ -1,5 +1,9 @@
 # Cambios
 
+## CachyOS Responses tool guard checkpoint validation
+
+Recorded focused local and account-backed validation for `20f609294a80b968e5aadf7c241ef859ef3a6dcb`. Validation required zero runtime fixes.
+
 ## CachyOS x86_64 · Responses and ChatGPT release validation
 
 Recorded the CachyOS qualification of the existing local Responses and ChatGPT paths. This checkpoint contains evidence and reproducibility notes. [Evidence](PRUEBAS.md#cachyos-responses-and-chatgpt-release-validation)

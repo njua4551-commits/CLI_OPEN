@@ -1,5 +1,9 @@
 # Technical decisions
 
+## CachyOS Responses tool guard checkpoint validation
+
+The qualified OAuth path remains text-only. Native Code Mode permission and call-budget evidence comes from the local SDK fixture. Live development used one reviewed text proposal with an operator-selected Bubblewrap test.
+
 ## CachyOS x86_64 · Responses and ChatGPT release validation
 
 Keep the loopback Responses tool path and the account-backed text path under their existing admission rules. The ChatGPT lifetime budget rejected a third chat turn before transport. A separately authorized development request validated a candidate with the operator-selected test in the isolated workspace. [Evidence](PRUEBAS.md#cachyos-responses-and-chatgpt-release-validation)

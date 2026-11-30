@@ -1,5 +1,9 @@
 # Continue CLI_OPEN
 
+## CachyOS Responses tool guard checkpoint validation
+
+The focused CachyOS validation and three authorized dispatches are complete. The evidence commit is gated on green CI on `chatgpt/dev` before fast-forwarding `main`. Confirm the workflow on `main` and compare both remote refs. The next development mission awaits operator instructions.
+
 ## CachyOS x86_64 · Responses and ChatGPT release validation
 
 The requested three real dispatches are complete. Use the recorded offline commands and fixture to reproduce the checks. Verify the evidence checkpoint on `chatgpt/dev` before fast-forwarding `main`, then confirm the two remote refs and the `main` workflow. Any further real inference requires separate authorization. [Evidence](docs/PRUEBAS.md#cachyos-responses-and-chatgpt-release-validation)

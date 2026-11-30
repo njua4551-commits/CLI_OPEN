@@ -1,5 +1,9 @@
 # Project state
 
+## CachyOS Responses tool guard checkpoint validation
+
+The runtime at `20f609294a80b968e5aadf7c241ef859ef3a6dcb` passed all six focused local checks and the hosted CI on `chatgpt/dev`. Three authorized OAuth text dispatches passed with 440 input and 80 output tokens. [Evidence](docs/PRUEBAS.md#cachyos-responses-tool-guard-checkpoint-validation)
+
 ## CachyOS x86_64 · Responses and ChatGPT release validation
 
 Runtime `2531efe75c1d261dbc0d41add7eb60a1b67575ca` passed the four focused local checks and the three hosted profiles. Three live ChatGPT requests passed using the existing Brave OAuth profile: 454 input tokens and 100 output tokens. Local Responses remained loopback-only and supervised development passed isolated validation. The evidence commit requires green CI on both branches. No native OAuth tools were enabled. [Evidence](docs/PRUEBAS.md#cachyos-responses-and-chatgpt-release-validation)

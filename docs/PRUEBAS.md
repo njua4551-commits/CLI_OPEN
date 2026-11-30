@@ -1,5 +1,29 @@
 # Pruebas y evidencia
 
+## CachyOS Responses tool guard checkpoint validation
+
+Runtime `20f609294a80b968e5aadf7c241ef859ef3a6dcb` on CachyOS Linux x86_64. [Runtime CI](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46329237952)
+
+| Command | Result |
+|---|---|
+| `node --test tests/responses-tool-guard.test.mjs` | PASS. Authorized catalog, argument and result correlation, unauthorized tool rejection. |
+| `node --test tests/chatgpt-text-transport.test.mjs` | PASS. Text transport and single-dispatch behavior. |
+| `python3 -I -B -m unittest discover -s tests -p "test_responses.py"` | PASS, 6 tests. |
+| `python3 -I -B -m unittest discover -s tests -p "test_chatgpt*.py"` | PASS, 32 tests. |
+| `python3 -I -B tests/d079-sdk-admission.py` | PASS. Startup admission, native Code Mode tool selection, deny policy, nested call budget and unavailable fetch. |
+| `python3 -I -B tests/cachyos-responses-project.py` | PASS. Allowed and denied native reads, call correlation, durable usage and no remote access. |
+
+The existing OAuth profile and `gpt-5.6-luna-fast` completed the three authorized requests with native tools disabled.
+
+| Live case | Result | Input | Output |
+|---|---|---:|---:|
+| Start persistent chat with a two-request limit | PASS. Saved the first turn with `AZUL-9517`. | 124 | 6 |
+| Resume in a fresh process | PASS. Returned `AZUL-9517`, saved the second turn and exhausted the reservation budget. | 150 | 9 |
+| One-attempt development | PASS. Changed the synthetic function to `return value * 2`. | 166 | 65 |
+| Total | 3 requests, zero retries | 440 | 80 |
+
+A further chat turn exited locally with `Conversation request budget exhausted.` and consumed zero inference. The synthetic baseline failed its unit test as expected. In candidate tree `954ceb0b5a79a59cbb2bf948bdfc5202768842cd`, the same test passed under Bubblewrap using `python3 -B -m unittest test_example` from `/tmp/work`. The source repository retained its original HEAD and clean worktree, and the candidate remained unpublished.
+
 ## CachyOS Responses and ChatGPT release validation
 
 Runtime `2531efe75c1d261dbc0d41add7eb60a1b67575ca` on CachyOS x86_64. Portable, Linux and OpenCode passed on that exact SHA. The OpenCode profile includes the default Chat Completions task fixture and its cancellation and cleanup checks. [Hosted run](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46324604114)
