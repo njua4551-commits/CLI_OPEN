@@ -1,5 +1,15 @@
 # Project state
 
+## Capability awareness phase · design baseline (not implemented)
+
+Baseline `c4b2b8a6e8465bd35916efd2819257e391d0b377` on `main` and `chatgpt/dev`. This section records the agreed objective and boundaries for the independent audit follow-up. It is documentation only: no identity block, capability registry, tool filter, loop guard, informational path, activation broker or authorization change is implemented or validated yet. Do not treat any item below as a delivered capability.
+
+The independent audit of the supervised local profile with Qwen3-1.7B Q4_K_M recorded 22/100 overall, 6 of 9 completed executions, seven tools falsely claimed as available, no recognition of CLI_OPEN or its architecture, a `skill` schema exposed without authorization, no dynamic discovery, repeated tool loops without a final answer, 21,204 of 33,649 tokens spent on failed attempts, a mandatory `input.txt` read for identity questions, a 256-token output ceiling, and no local conversational continuity. The phase addresses integration defects independently of model quality.
+
+The planned sequence is: (1) one deterministic capability registry in the supervisor; (2) a compact identity block generated from real settings and injected as supervisor-authoritative context at the provider boundary; (3) provider-visible tools filtered to the authorized profile while execution permissions remain authoritative; (4) a bounded anti-loop guard with one reserved final textual answer; (5) an informational path that does not require a file read and does not weaken real-task checks; (6) token and latency measurements; (7) comparative validation A–E with the same model, runtime and settings. Dynamic activation, TUI authorization and the privileged broker are later gates and require their own review.
+
+Fixed boundaries: keep OpenCode as the engine and preserve its TUI; do not duplicate the supervisor, gateway, ledger, governor or permission system; do not modify `find-skills`; do not use OAuth or paid providers for initial validation; keep `main` reviewable until the phase is validated. Discovery must never grant execution authority. No capability is complete until a deterministic fixture and, where required, observed real-model evidence exist. [Decisions](docs/DECISIONES.md#capability-awareness-and-execution-reliability) · [Next gate](CONTINUAR.md#capability-awareness-phase-gate)
+
 ## Scalability stabilization on chatgpt/dev
 
 The stabilization phase started from `8295aa4a8fc823db0f863f6d6702c90d7d547cb1` with OpenCode v2.3.2 at `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`. The native gateway, SDK, guard and ledger share operator-selected inference budgets. Proposal and correction flows support literal partial changes and keep the last verified candidate after a later failure. Exact Git snapshots use batch object reads, validators report bounded logs and real exit codes, and native reads verify coverage against the provider-visible transcript.

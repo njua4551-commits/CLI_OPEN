@@ -1,5 +1,15 @@
 # Continue CLI_OPEN
 
+## Capability awareness phase gate
+
+Start from `c4b2b8a6e8465bd35916efd2819257e391d0b377`. Phase 0 is complete; this checkpoint is documentation only. Implement in this order, validating each step before the next: capability registry and compact identity; provider-visible tool filtering with scoped `read` text; anti-loop guard with one textual rescue; informational queries without a file read; task-aware output ceilings; token and latency measurement. Do not start the broker, model-initiated activation, TUI authorization or privileged elevation until the registry and exposure fixtures pass.
+
+Each step needs deterministic evidence before real inference: registry and identity unit tests, captured provider-request fixtures for tool exposure, synthetic loop and truncation fixtures, and an informational fixture that proves zero tools and zero reads. Execution permissions, Bubblewrap, cancellation, deadlines, journals and ledgers must keep their existing tests.
+
+After the deterministic gate, repeat the original audit with the same Qwen3-1.7B Q4_K_M, llama.cpp, temperature and reference settings. Compare A (baseline `c4b2b8a`), B (identity), C (identity plus inventory and filtering), D (identity, inventory and guard) and E (full integration). Use the original questions plus unanticipated identity, permission, profile-change, loop and file-injection questions. Record exact exposed versus authorized tool counts, omitted or invented capabilities, operator-versus-model authority, final-answer completion, total tokens, wall time and CPU/RSS. Verify that file content cannot replace identity or alter tool policy.
+
+Acceptance is zero unauthorized or misleading tool exposure, an inventory consistent with captured requests, verifiable identity, measurably fewer loops, an explicit terminal state for every execution, lower comparative token use and no regression in security, memory, cancellation or budgets. A score increase must be demonstrated, not assumed. Keep `main` unchanged until the phase passes review and the three suites run with `--skip-oauth`.
+
 ## Scalability stabilization and self-development gate
 
 Check the published `chatgpt/dev` SHA and its deterministic CI jobs. Checkpoint `e1b23e0` plus corrections `2190ca0` and `271c076` passed Portable, Linux, OpenCode and the focused correction fixture locally on CachyOS x86_64, and all three hosted jobs passed on `271c076`, which is published on both `chatgpt/dev` and `main`. Reproduce the offline correction with `python3 -I -B tests/cachyos-text-development.py --correct`. Use fresh supervised state on this revision, since recovery binds the executable policy and effective inference budgets. Select local test settings independently of the provider model's context and output limits.

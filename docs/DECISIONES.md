@@ -1,5 +1,24 @@
 # Technical decisions
 
+## Capability awareness and execution reliability
+
+**Design baseline.** This section fixes the contracts for the phase that follows audit `c4b2b8a`. It does not claim implementation. The audit measured model behavior; the phase fixes the integration surface around the model.
+
+| Capability | Classification | Planned contract |
+| --- | --- | --- |
+| Dynamic identity | EXTENSIBLE | The supervisor generates a compact block from effective settings (engine revision, model/provider, OS and architecture, profile, scope, budgets, isolation, memory state, supervisor authority) and appends it as an additional system-level message at the provider boundary. It is not user content, so selected files cannot replace it. It contains no credentials or private state paths. |
+| Capability registry | EXTENSIBLE | One deterministic inventory built from existing supervisor options, native permissions and the provider-visible tool list. Categories: exposed and authorized, exposed but denied, conditional, indirect, operator-only, disabled, unverified, not implemented. `plan`, `doctor` and any read-only `capabilities` report should share this source instead of growing separate lists. |
+| Tool exposure | CONFIGURABLE | The provider request is filtered to the profile's authorized tool names and scope-specific `read` description. Engine permissions remain the execution authority; filtering is presentation, not a second permission system. A hidden tool is never treated as authorized, and a visible tool is not proof of authorization. |
+| Execution guard | EXTENSIBLE | Detect consecutive identical tool calls, repeated denials, repeated identical requests, empty final answers and terminal budget exhaustion. Different arguments and paginated reads are legitimate progress. On a detected loop, reserve at most one textual answer with tools removed; never raise budgets or relax permissions. Otherwise fail explicitly and preserve the existing cancellation, deadline and ledger guarantees. |
+| Informational queries | EXTENSIBLE | Identity, capability and diagnostic questions use the existing gateway, task, ledger and cancellation path with no file staging, no tools and no read-completion requirement. Real read tasks keep every existing check; a classification error must not weaken them. |
+| Output limits | CONFIGURABLE | Task-aware ceilings in the existing profile bounds (for example 256, 512 or 768 tokens) rather than a global increase. Record provider `finish_reason` when supplied and treat truncation as an explicit diagnostic. |
+| Local continuity | PARCIAL | Reuse native sessions and compaction before adding a new conversation store. The audited `run` channel opens a fresh session per invocation; continuity remains unqualified and is not silently emulated. |
+| Capability broker | NO IMPLEMENTADA | A broker would connect the model, registry, supervisor, permissions, TUI, tools, skills, subagents, Code Mode, memory, MCP and providers. It must not own an independent policy. It is deferred until the registry and exposure contracts are validated. |
+| Activation and authorization | NO IMPLEMENTADA | Discovery, activation and execution authorization are separate decisions. Model-initiated activation is deny-by-default and must be checked against the effective policy. Temporary, operation-scoped grants and revocation reuse native TUI dialogs when a trusted channel exists. Rejections are not retried automatically. |
+| Privileged broker | BLOQUEADA | Linux Polkit/Askpass, Windows UAC and macOS Authorization Services require an OS-owned trusted channel, operation binding and credential isolation. The model must never receive, read, store or log credentials or reuse a grant outside its scope. Cross-platform evidence is absent, so real administrative elevation stays with the user. |
+
+Resolved contradictions: a capability appearing in an inventory or prompt is not implemented or authorized; discovery is read-only; activation never implies execution permission; the broker is not a new supervisor; and no new session system is created before the pinned native one is evaluated. The phase keeps `find-skills` untouched and does not replace OpenCode, duplicate the supervisor or weaken Bubblewrap.
+
 ## Scalable supervised task contracts
 
 | Capability | Classification | Owning contract |

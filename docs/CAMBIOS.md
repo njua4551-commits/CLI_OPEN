@@ -1,5 +1,11 @@
 # Cambios
 
+## Capability awareness phase plan (documentation only)
+
+- Record the independent audit baseline and the unified objective for identity, capability inventory, tool exposure, anti-loop execution, informational queries, token efficiency and comparative validation.
+- Fix the contracts that prevent drift: one registry source, supervisor-authoritative identity, presentation filtering separate from execution permission, one reserved final textual answer, and explicit failure instead of automatic budget or permission changes.
+- Defer the capability broker, model-initiated activation, TUI authorization and privileged elevation to later gates with their own review. No runtime behavior is changed by this checkpoint.
+
 ## Scalability stabilization
 
 - Negotiate one effective native inference budget across SDK, Responses guard and authenticated gateway admission, with distinct generation and lifetime limits.
