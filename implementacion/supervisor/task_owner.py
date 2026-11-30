@@ -301,6 +301,13 @@ def run_owned(options, sandbox, stack):
                       or options.recover or options.synthetic_mcp or options.resource_limits != "enforce"
                       or getattr(options, "structured_proposal", False)):
         raise EnvironmentUnavailable("Responses requires a fresh enforced local read task without structured proposals.")
+    json_answer_after = getattr(options, "json_answer_after", None)
+    if json_answer_after is not None:
+        selected = getattr(options, "include", []) or ["input.txt"]
+        if (json_answer_after not in selected or instruction is None or informational or responses
+                or options.recover or options.remote_url is not None or options.synthetic_mcp
+                or options.propose_edit is not None or options.structured_proposal or delegation != "off"):
+            raise EnvironmentUnavailable("JSON answer requires an explicitly selected file in a fresh local read task.")
     if instruction is not None and (options.recover or options.synthetic_mcp or options.resource_limits != "enforce"):
         raise ValueError("user instruction requires fresh enforced read profile")
     try:
@@ -494,7 +501,7 @@ def run_owned(options, sandbox, stack):
     modules = ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_project.ts", "task_request_policy.mjs", "sse_frames.mjs")
     if responses:
         modules += ("responses_tool_guard.mjs", "chatgpt_text_transport.mjs", "task_tool_journal.ts")
-    if project or getattr(options, "structured_proposal", False):
+    if project or getattr(options, "structured_proposal", False) or json_answer_after is not None:
         modules += ("task_read_coverage.ts",)
     if delegation != "off":
         modules += ("task_delegation.ts",)
@@ -561,8 +568,10 @@ def run_owned(options, sandbox, stack):
         settings["structuredProposal"] = options.structured_proposal
     if project:
         settings["projectFiles"] = {name: len(content) for name, content in files.items()}
-    if project or getattr(options, "structured_proposal", False):
+    if project or getattr(options, "structured_proposal", False) or json_answer_after is not None:
         settings["readManifest"] = read_manifest(files if project else {"input.txt": data})
+    if json_answer_after is not None:
+        settings["jsonAnswerAfter"] = json_answer_after
     if mcp:
         command = sandbox(backend, [(HERE / "task_mcp_service.py", "/service.py")],
                           [sys.executable, "-I", "-B", "/service.py", str(state),

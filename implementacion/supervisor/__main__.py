@@ -376,6 +376,8 @@ def main(argv=None, *, local_stage=False):
                      help="Review a model-proposed replacement in this Git project, without publishing")
     run.add_argument("--structured-proposal", action="store_true",
                      help="Use a JSON schema for the final proposal with a compatible local provider")
+    run.add_argument("--json-answer-after", metavar="RELATIVE_FILE",
+                     help="Request a JSON object only after verified delivery of this authorized file; local Chat Completions only")
     run.add_argument("--responses", action="store_true",
                      help="Experimental fresh local Responses function-tool task (no OAuth or remote endpoint)")
     run.add_argument("--delegation", choices=("off", "manual", "auto"), default="off",

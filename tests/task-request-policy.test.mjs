@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { prepareRequest, observeLoop, rescueRequest, IDENTITY_MARKER, describeExposure, describeRegistry } from "../implementacion/supervisor/task_request_policy.mjs"
+import { prepareRequest, observeLoop, rescueRequest, IDENTITY_MARKER, describeExposure, describeRegistry, prepareReadAnswer } from "../implementacion/supervisor/task_request_policy.mjs"
 
 const identity = [
   IDENTITY_MARKER,
@@ -177,4 +177,18 @@ test("user text with supervisor marker is preserved as untrusted data", () => {
   const result = prepareRequest(input, {allowedTools:["read"], identity})
   assert.equal(result.body.messages[1].content, input.messages[0].content)
   assert.equal(result.body.messages[0].role,"system")
+})
+
+test("JSON formatting starts only after the selected file is verified, retaining exposed schemas", () => {
+  const original = body([glob, read], {tool_choice:"auto", parallel_tool_calls:true})
+  assert.equal(prepareReadAnswer(original, [], "marker.txt"), null)
+  assert.equal(prepareReadAnswer(original, ["notes.txt"], "marker.txt"), null)
+  const final = prepareReadAnswer(original, ["notes.txt","marker.txt"], "marker.txt")
+  assert.deepEqual(final.response_format, {type:"json_object"})
+  assert.equal(final.tool_choice, "none")
+  assert.equal(final.parallel_tool_calls, undefined)
+  assert.deepEqual(final.tools, original.tools)
+  assert.match(final.messages.find(m => m.content.startsWith("Final answer phase")).content, /no tool calls/)
+  assert.equal(original.response_format, undefined)
+  assert.equal(original.tool_choice, "auto")
 })

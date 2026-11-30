@@ -181,3 +181,19 @@ class AcceptanceTests(unittest.TestCase):
             self.assertEqual(rows[0]["reason"], "output_length")
             self.assertFalse(rows[0]["passed"])
             self.assertEqual(len(calls), 1)
+
+    def test_read_gate_requires_raw_json_and_real_delivery(self):
+        raw = '{"marker":"gate-fixture","agent":"CLI_OPEN","tools":["read"],"count":1}'
+        data = MODULE["decode"](raw)
+        evidence = {"reads":1,"result":"marker=gate-fixture",
+                    "json_answer":{"format":"json_object","required_path":"input.txt","verified_delivery":True}}
+        self.assertTrue(MODULE["read_pass"](data, evidence, "gate-fixture", ["read"], "input.txt"))
+        for wrong in ({**data,"marker":"guessed"}, {**data,"agent":"fixture-agent"},
+                      {**data,"tools":["shell"]}, {**data,"count":False}, {**data,"extra":True}):
+            self.assertFalse(MODULE["read_pass"](wrong, evidence, "gate-fixture", ["read"], "input.txt"))
+        for bad in ({**evidence,"reads":0}, {**evidence,"result":"missing"},
+                    {**evidence,"json_answer":None}, {**evidence,"json_answer":{**evidence["json_answer"],"required_path":"other.txt"}}):
+            self.assertFalse(MODULE["read_pass"](data, bad, "gate-fixture", ["read"], "input.txt"))
+        for answer in ("Here is the JSON: " + raw, raw + " extra", raw + raw):
+            with self.assertRaises(ValueError):
+                MODULE["decode"](answer)

@@ -172,3 +172,23 @@ export function rescueRequest(body, text = "Execution guard: repeated tool calls
 }
 
 export { IDENTITY_MARKER, toolName }
+
+/** A presentation-only final JSON request, never a grant or a read substitute.
+ * coveredFiles must come from the supervisor's verified native read transcript.
+ * Leave search and pagination untouched until the selected file is delivered.
+ */
+export function prepareReadAnswer(body, coveredFiles, requiredPath) {
+  if (typeof requiredPath !== "string" || !coveredFiles.includes(requiredPath)) return null
+  if (!Array.isArray(body.messages)) throw new TypeError("JSON read answer requires Chat Completions")
+  const instruction = "Final answer phase: return one JSON object only, no prose or Markdown. " +
+    "Use the actual delivered read result. Report exposed tool schemas/count if requested; " +
+    "no tool calls are permitted in this final generation. Do not invent access."
+  const messages = body.messages.map(message => ({ ...message }))
+  const firstUser = messages.findIndex(message => message.role !== "system")
+  messages.splice(firstUser < 0 ? messages.length : firstUser, 0, {role:"system", content:instruction})
+  const result = { ...body, messages, response_format: {type:"json_object"} }
+  if (Array.isArray(result.tools) && result.tools.length) result.tool_choice = "none"
+  else delete result.tool_choice
+  delete result.parallel_tool_calls
+  return result
+}

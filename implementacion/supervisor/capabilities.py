@@ -128,7 +128,7 @@ def identity(*, model, provider, engine, system, machine, profile, scope,
             "- skill: selected skill, local Responses",
             "- run_read_batch: local Responses Code Mode",
             "- subagent: indirect read-only worker",
-            "The guided TUI can request a fresh approved profile. External MCP is unverified; shell/write are not authorized here.",
+            "The guided TUI can request a fresh approved profile. No shell, write, web, network, or arbitrary programs here; external MCP unverified.",
         )
     visible = ", ".join(_field(name) for name in tools) or "none"
     block = "\n".join((

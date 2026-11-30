@@ -1,3 +1,9 @@
+# Follow-up: structured read answers
+
+958c6e0 passed all deterministic suites in CachyOS and CI. Qwen identity/optional PASS; file read found the marker but failed raw JSON; project, OAuth and self-improvement not run. A reusable read-only JSON mode now applies provider response_format=json_object only after verified delivery of the explicitly selected file, leaves search/read available until then, and stops further dispatch after the final generation. No extraction of JSON from prose, guessed markers, new permission, local correction, or automatic retries. Test both native read gates and a project reading notes before marker. Preserve the actual Qwen response, raw-format result, verified-delivery receipt, actual exposed/callable inventory and usage. Provider support and actual model pass remain unverified. The open interview remains separate; report invented capabilities as failures, not evidence of actual access.
+
+---
+
 # Follow-up: terminal recovery admission
 
 22b88ec local audit: incomplete ledger rejected in 0.217/0.666 s; exhausted-budget recovery timed out at the old 5s watchdog. Centralize the existing persisted ledger validation and call it in an authenticated read-only preflight. Test requests, bytes, output tokens, inconsistency, expiry/closure and unresolved operations without SDK setup; repeat full gateway admission for any valid recovery. Native owner/binding checks now occur before SDK verification and resource reservation on recovery. No relaxed production limits. The synthetic multi-case fixture lifetime is 180s (was 75s); assert it remains live before the exhaustion test, explicitly expire for the expiry case, record >5s and use bounded 20s watchdog for measured cases. Run focused tests then full d0710 before the three suites. Actual CachyOS delays remain unmeasured for this SHA.

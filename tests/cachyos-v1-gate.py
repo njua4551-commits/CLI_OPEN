@@ -45,13 +45,23 @@ class Provider(PROVIDER):
             path = "source.py" if development else "marker.txt" if project else "input.txt"
             if not results:
                 self.server.stages.append("develop" if development else "project" if project else "file")
+                assert body.get("response_format", {}).get("type") != "json_object"
+                first_path = "notes.txt" if project and not development else path
                 return {"tool_calls": [{"index": 0, "id": "call_gate", "type": "function",
+                         "function": {"name": "read", "arguments": json.dumps({"path": first_path})}}]}, "tool_calls"
+            if project and not development and not any("gate-" in result for result in results):
+                assert body.get("response_format", {}).get("type") != "json_object"
+                assert body.get("tool_choice") != "none"
+                return {"tool_calls": [{"index": 0, "id": "call_marker", "type": "function",
                          "function": {"name": "read", "arguments": json.dumps({"path": path})}}]}, "tool_calls"
             if development:
                 assert body.get("tool_choice") == "none"
                 assert "value = 1" in results[-1]
                 data = {"edits": [{"operation": "replace", "path": path, "text": "value = 2\n"}]}
             else:
+                assert body.get("response_format") == {"type": "json_object"}
+                assert body.get("tool_choice") == "none"
+                assert "Final answer phase" in systems
                 marker = re.search(r"gate-[0-9a-f]{10}", results[-1])
                 assert marker is not None
                 data = dict(marker=marker.group(), agent="CLI_OPEN", tools=sorted(names), count=len(names))
@@ -83,6 +93,9 @@ def main():
             report = json.loads(result.stdout)
             assert report["passed"] and len(report["checks"]) == 4
             assert all(check["passed"] for check in report["checks"])
+            for row, required in zip(report["checks"][2:], ("input.txt", "marker.txt")):
+                assert row["json_answer"] == {"format":"json_object","required_path":required,"verified_delivery":True}
+                assert row["native_capabilities"]["last_request"]["callable"] == []
             assert server.stages == ["identity", "optional", "file", "project"], server.stages
             assert report["self_improvement"]["status"] == "not_requested"
             assert Path(report["evidence"]).is_file()

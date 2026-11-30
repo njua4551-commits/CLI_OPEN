@@ -1,3 +1,9 @@
+# Latest local qualification
+
+958c6e0: CI and all three local deterministic suites PASS; Qwen identity and optional-capabilities PASS; file-read retrieved marker but invalid JSON; project/OAuth/self-improvement blocked. Next candidate adds an explicit verified-delivery final JSON request for read tasks; no real-model qualification yet.
+
+---
+
 # Latest recovery audit
 
 22b88ec: local incomplete-state regression PASS, exhausted recovery timed out at 5 seconds; deterministic and real-model qualification remains blocked. New candidate shares terminal ledger validation before expensive recovery setup; no new inference or release qualification claimed.

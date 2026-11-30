@@ -6,7 +6,7 @@ import { DateTime, Effect, Layer } from "effect"
 import { createTaskHost } from "./task_sdk"
 import { projectScope } from "./task_project"
 import type { localToolGuard } from "./responses_tool_guard.mjs"
-import { observeLoop, prepareRequest, rescueRequest, describeExposure, describeRegistry } from "./task_request_policy.mjs"
+import { observeLoop, prepareRequest, rescueRequest, describeExposure, describeRegistry, prepareReadAnswer } from "./task_request_policy.mjs"
 import { observeChatFinish } from "./sse_frames.mjs"
 import type { Delegation } from "./task_delegation"
 import type { Permission } from "@opencode/core/permission"
@@ -22,6 +22,7 @@ const settings = await Bun.stdin.json() as {
   remoteRead?: boolean
   userInstruction?: string
   structuredProposal?: boolean
+  jsonAnswerAfter?: string
   responses?: boolean
   informational?: boolean
   capabilities?: { profile: string; allowedTools: string[]; identity: string; singleFile: boolean
@@ -148,6 +149,8 @@ let firstExposure: ReturnType<typeof describeExposure> | undefined
 let lastExposure: ReturnType<typeof describeExposure> | undefined
 let exposureRequests = 0
 let outputTruncated = false
+let jsonAnswerSent = false
+let jsonAnswerAccepted = false
 let terminalFinish: string | null = null
 const stop = () => cancellation.abort()
 process.once("SIGTERM", stop)
@@ -234,6 +237,7 @@ try {
         // Native OpenCode may request a continuation after a length finish.
         // Reject it here, before any new gateway reservation or network call.
         if (outputTruncated) return truncated()
+        if (jsonAnswerSent) return Response.json({ error: { message: "Final JSON generation already dispatched" } }, { status: 400 })
         const signal = AbortSignal.any([request.signal, cancellation.signal])
         signal.throwIfAborted()
         request = new Request(request, { signal })
@@ -294,6 +298,7 @@ try {
         // Consider only read results in this request, since earlier pages may have
         // been compacted out of the provider transcript.
         let delivered: string[] | undefined
+        let finalJson = false
         if (readCoverage && settings.readManifest) {
           let raw: string
           let body: Record<string, unknown>
@@ -333,14 +338,23 @@ try {
               },
             }
           }
+          if (settings.jsonAnswerAfter) {
+            const structured = prepareReadAnswer(body, delivered, settings.jsonAnswerAfter)
+            if (structured) {
+              body = structured
+              finalJson = true
+            }
+          }
           finalRequest = body
           const headers = new Headers(request.headers)
           headers.delete("content-length")
           request = new Request(request.url, {
-            method: request.method, headers, body: completeProposal ? JSON.stringify(body) : raw, signal: request.signal,
+            method: request.method, headers, body: completeProposal || finalJson ? JSON.stringify(body) : raw, signal: request.signal,
           })
         }
         if (outputTruncated) return truncated()
+        if (jsonAnswerSent) return Response.json({ error: { message: "Final JSON generation already dispatched" } }, { status: 400 })
+        if (finalJson) jsonAnswerSent = true
         let response: Response
         if (guardedFetch) {
           try { response = await guardedFetch(request) }
@@ -372,6 +386,7 @@ try {
           exposureRequests++
         }
         if (response.ok && delivered) completeFiles = delivered
+        if (response.ok && finalJson) jsonAnswerAccepted = true
         return response
       },
     }, provider, driver(spawner), ({ get }) => Effect.gen(function* () {
@@ -474,7 +489,12 @@ try {
       if (settings.structuredProposal && !project && !completeFiles.includes("input.txt")) {
         throw new Error("the complete selected file was not sent to the provider")
       }
-      return { reads, result, answer, ...(project ? { _read_paths: completeFiles, internal_read_bytes: readBytes } : {}),
+      if (settings.jsonAnswerAfter && (!jsonAnswerAccepted || !completeFiles.includes(settings.jsonAnswerAfter))) {
+        throw new Error("native-host/result/json-read-not-delivered")
+      }
+      return { reads, result, answer, ...(settings.jsonAnswerAfter ? {
+        json_answer: { format: "json_object", required_path: settings.jsonAnswerAfter, verified_delivery: true },
+      } : {}), ...(project ? { _read_paths: completeFiles, internal_read_bytes: readBytes } : {}),
         ...(settings.delegation ? { delegation: { mode: settings.delegation.mode, completed: delegated } } : {}) }
     }
     mark("result_ready")
@@ -497,7 +517,7 @@ try {
   if (error instanceof Error && [
     "Native instance unavailable for MCP recovery.", "Current native MCP permission changed.", "native-host/result/answer_bytes",
     "native-host/result/read_page_bytes", "native-host/result/session-outcome", "native-host/result/read-not-completed",
-    "native-host/result/empty-answer",
+    "native-host/result/empty-answer", "native-host/result/json-read-not-delivered",
   ].includes(error.message)) console.error(error.message)
   console.error("Supervised native task failed.")
   process.exitCode = 1
