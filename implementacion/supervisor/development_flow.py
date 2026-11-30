@@ -192,6 +192,7 @@ def develop(options, sandbox, *, infer=None, review=None, validate=None):
     seen = set()
     feedback = None
     last = None
+    stop_reason = "attempt_budget"
     for attempt in range(1, options.attempts + 1):
         verify()
         prompt = chat["prompt_for"](options.prompt, files, feedback=feedback, create_paths=create)
@@ -211,8 +212,12 @@ def develop(options, sandbox, *, infer=None, review=None, validate=None):
         identity = hashlib.sha256(json.dumps(
             sorted(report["proposal"]["edits"], key=lambda edit: edit["path"]),
             sort_keys=True).encode("ascii")).hexdigest()
+        receipt = {"attempt": attempt, "requests": 1, "usage": result.get("usage"),
+                   "approval": report["approval"]}
         if identity in seen:
-            raise ValueError("model repeated a failed proposal; no automatic retry")
+            attempts.append({**receipt, "tree": None, "exit_code": None})
+            stop_reason = "repeated_proposal"
+            break
         seen.add(identity)
         remaining = int(deadline - time.monotonic())
         if remaining < 1:
@@ -224,18 +229,20 @@ def develop(options, sandbox, *, infer=None, review=None, validate=None):
             raise TimeoutError("development deadline exceeded")
         if type(tested.get("exit_code")) is not int:
             raise ValueError("validation outcome uncertain; no automatic retry")
-        attempts.append({"attempt": attempt, "requests": 1, "usage": result.get("usage"),
-                         "approval": report["approval"], "tree": tested["tree"],
+        attempts.append({**receipt, "tree": tested["tree"],
                          "exit_code": tested["exit_code"]})
         last = {**report, "validation": tested}
         if tested["exit_code"] == 0:
+            stop_reason = "tests_passed"
             break
         # A killed process, missing executable or sandbox setup failure must
         # not drive a correction. The worker's setup failure has its own code.
         if tested["exit_code"] < 1 or tested["exit_code"] >= 125:
+            stop_reason = "validation_interrupted"
             break
         if attempt < options.attempts:
             feedback = feedback_for(report, tested)
     return {**last, "mode": "tested-proposal" if last["validation"]["exit_code"] == 0 else "failed-proposal",
-            "attempts": attempts, "requests": len(attempts), "snapshot_digest": manifest,
+            "attempts": attempts, "requests": len(attempts), "stop_reason": stop_reason,
+            "snapshot_digest": manifest,
             "published": False, "native_tools": False, "strict_output_token_cap": False}

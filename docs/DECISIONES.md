@@ -1,5 +1,19 @@
 # Technical decisions
 
+## Supervised native integration checkpoint
+
+| Capability | Classification | Verified interface and remaining gate |
+|---|---|---|
+| Session and workspace | EXISTENTE | Pinned Effect SDK `OpenCode.create` exposes session create/get/move and registers trusted `workspaceProviders`. Reuse the supervisor, local Responses guard and durable ledger for selected reads. |
+| Candidate editing and correction | PARCIAL | Reuse the native text route and supervisor's Git candidate and fixed test command. Programmatic edit is qualified only through the reviewed proposal path. The three-attempt coordinator has an invocation budget. Its OAuth correction state has no durable restart. |
+| ChatGPT tool transport | PARCIAL | Official account Responses supports function and custom tools grouped in namespaces or added through `additional_tools`. HTTP uses complete stateless input, streaming and disabled storage. The preview omits server-side output-token and tool-call limits and hosted MCP. SDK text generation has no tool session. A credential-preserving interface with durable supervised admission remains unqualified. |
+| Code Mode | EXISTENTE / CONFIGURABLE | Native `Tool.check` accepts a tool list, permissions and per-program timeout, call and output limits. It has no task-wide aggregate memory quota. Production activation still requires shared admission, cancellation and resource qualification. |
+| Skills and MCP | EXISTENTE / PARCIAL | Native skill permission filtering and MCP lifecycle exist. Production recovery covers the scoped synthetic MCP effect. Selective production activation needs authorization, input/result validation and context bounds. |
+| Child sessions | EXISTENTE / PARCIAL | Native delegation exists. Shared budget, recursion limits, permission inheritance, concurrency and coordinated cancellation still need supervisor qualification. |
+| Text continuity | PARCIAL | The approved local transcript and the native SDK session interfaces solve different parts of continuity. Reuse native sessions when a credential-preserving supervised route qualifies. |
+
+[OpenAI preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) · [OpenCode provider documentation](https://opencode.ai/docs/providers/#chatgpt)
+
 ## CachyOS Responses tool guard checkpoint validation
 
 The qualified OAuth path remains text-only. Native Code Mode permission and call-budget evidence comes from the local SDK fixture. Live development used one reviewed text proposal with an operator-selected Bubblewrap test.

@@ -1,5 +1,10 @@
 # Cambios
 
+## Supervised native integration checkpoint
+
+- Preserve the prior failed candidate and validation evidence when a correction repeats an earlier proposal. Count the completed model dispatch and report the stop reason.
+- Extend the pinned native Code Mode fixture with a deterministic loop timeout and an output truncation check.
+
 ## CachyOS Responses tool guard checkpoint validation
 
 Recorded focused local and account-backed validation for `20f609294a80b968e5aadf7c241ef859ef3a6dcb`. Validation required zero runtime fixes.

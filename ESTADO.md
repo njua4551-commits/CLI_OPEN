@@ -1,5 +1,9 @@
 # Project state
 
+## Supervised native integration checkpoint
+
+Base `dfdc390fc738ac340f7499c7892b0cceabf9870e`, SDK `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`. Repeated correction proposals retain the last tested candidate and account for the second dispatch. The native Code Mode fixture probes execution time and returned output. The local Responses profile retains its existing read/glob/grep scope and durable budgets. The independent audit and an explicitly authorized real validation remain gates for promotion to main. [Evidence](docs/PRUEBAS.md#supervised-native-integration-checkpoint) · [Audit](docs/DECISIONES.md#supervised-native-integration-checkpoint)
+
 ## CachyOS Responses tool guard checkpoint validation
 
 The runtime at `20f609294a80b968e5aadf7c241ef859ef3a6dcb` passed all six focused local checks and the hosted CI on `chatgpt/dev`. Three authorized OAuth text dispatches passed with 440 input and 80 output tokens. [Evidence](docs/PRUEBAS.md#cachyos-responses-tool-guard-checkpoint-validation)

@@ -151,5 +151,19 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   if (!network.ok) throw new Error("native Code Mode global probe failed")
   assert.equal(network.value, "undefined")
   assert.equal(hidden, 0)
+  const timed = yield* tools.check({
+    ...common, limits: { ...common.limits, timeoutMs: 20 }, code: "while (true) {}",
+  })
+  assert.equal(timed.ok, false)
+  if (timed.ok) throw new Error("Code Mode time limit was not enforced")
+  assert.equal(timed.error.kind, "TimeoutExceeded")
+  const oversized = yield* tools.check({
+    ...common, limits: { ...common.limits, maxOutputBytes: 16 },
+    bindings: { payload: "fixture data ".repeat(30) }, code: "return payload",
+  })
+  assert.equal(oversized.ok, true)
+  if (!oversized.ok) throw new Error("Code Mode output probe failed")
+  assert.equal(typeof oversized.value, "string")
+  assert.match(String(oversized.value), /result truncated/)
 }).pipe(Effect.provide(codeModeNode))))
-console.log("PASS native Code Mode check: selection, deny policy, nested call budget and absent fetch (no model)")
+console.log("PASS native Code Mode check: tool selection, denial, nested call, time and output limits, and absent fetch (no model)")

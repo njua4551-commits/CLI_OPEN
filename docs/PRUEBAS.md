@@ -1,5 +1,11 @@
 # Pruebas y evidencia
 
+## Supervised native integration checkpoint
+
+Base `dfdc390`. Portable passed with 115 discovered Python tests, including two skips, plus its auxiliary fixtures. Linux passed its synthetic isolation, gateway, concurrency, cancellation and recovery checks. The repeated-proposal regression submits the same two edits in reverse order and verifies two model receipts, one validation and no third dispatch or source write. The pinned Code Mode fixture passed tool selection, denied nested calls, call budget, time limit, output truncation and absence of fetch. OAuth account traffic was zero.
+
+Run `python3 -I -B tests/f8-measure.py context --runs 2` to reproduce the selective-context fixture. Two runs measured 2.233 and 2.786 seconds, with median sampled process-tree RSS of 38,604,800 bytes. This fixture checks the byte budget, stale entry exclusion and untrusted context envelope. The experiment has no provider token telemetry or Code Mode comparison.
+
 ## CachyOS Responses tool guard checkpoint validation
 
 Runtime `20f609294a80b968e5aadf7c241ef859ef3a6dcb` on CachyOS Linux x86_64. [Runtime CI](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46329237952)

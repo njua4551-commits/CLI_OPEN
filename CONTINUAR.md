@@ -1,5 +1,9 @@
 # Continue CLI_OPEN
 
+## Supervised native integration checkpoint
+
+Use the synthetic OpenCode profile with `--skip-oauth` for regressions. The next production gate is a supported credential-preserving admission interface with persistent accounting for native account tools. After independent review, authorize a separate text and correction qualification against a disposable project and the existing private OAuth profile. Use two approved stateless text dispatches at most, a fixed isolated test, and record account-reported usage, candidate integrity and the stop reason. A tool-session trial requires its own offline qualification first. Promote to main after the independent audit and relevant real validation. The find-skills mission remains deferred.
+
 ## CachyOS Responses tool guard checkpoint validation
 
 The focused CachyOS validation and three authorized dispatches are complete. The evidence commit is gated on green CI on `chatgpt/dev` before fast-forwarding `main`. Confirm the workflow on `main` and compare both remote refs. The next development mission awaits operator instructions.

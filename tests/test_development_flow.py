@@ -84,11 +84,43 @@ class DevelopmentTests(unittest.TestCase):
 
         result = self.flow["develop"](self.options(), None, infer=infer, review=review, validate=validate)
         self.assertEqual(result["mode"], "tested-proposal")
+        self.assertEqual(result["stop_reason"], "tests_passed")
         self.assertEqual(result["requests"], 2)
         self.assertFalse(result["published"])
         self.assertIn("expected 3", prompts[1])
         self.assertIn("untrusted data", prompts[1])
         self.assertEqual(self.source.read_text(), "VALUE = 1\n")
+
+    def test_repeated_proposal_keeps_failed_validation_and_counts_dispatch(self):
+        answers = iter(("first", "reordered", "unused"))
+        validations = []
+        edits = [{"operation": "replace", "path": "example.py", "text": "VALUE = 2\n"},
+                 {"operation": "create", "path": "new.py", "text": "pass\n"}]
+
+        def infer(*_):
+            return {"requests": 1, "answer": next(answers), "usage": {"input_tokens": 12}}
+
+        def review(answer, *_args, **_kwargs):
+            return {"approval": "reviewed", "proposal": {
+                "edits": edits if answer == "first" else edits[::-1]}}
+
+        def validate(*_):
+            validations.append(1)
+            return {"tree": "candidate", "exit_code": 1, "output": "expected 3"}
+
+        result = self.flow["develop"](self.options(attempts=3, create=["new.py"]), None,
+                                      infer=infer, review=review, validate=validate)
+        self.assertEqual(result["stop_reason"], "repeated_proposal")
+        self.assertEqual(result["mode"], "failed-proposal")
+        self.assertEqual(result["validation"]["tree"], "candidate")
+        self.assertEqual(result["requests"], 2)
+        self.assertEqual(result["attempts"][1], {
+            "attempt": 2, "requests": 1, "usage": {"input_tokens": 12},
+            "approval": "reviewed", "tree": None, "exit_code": None,
+        })
+        self.assertEqual(validations, [1])
+        self.assertEqual(next(answers), "unused")
+        self.assertFalse((self.root / "new.py").exists())
 
     def test_inference_failure_never_retried(self):
         calls = []
