@@ -82,7 +82,7 @@ def main():
             state = root / "private"
             command = [sys.executable, "-I", "-B", str(ROOT / "implementacion/supervisor"), "run-read-task",
                        str(source), "--state", str(state), "--identity", "read_fixture",
-                       "--port", str(server.server_port), "--model", "fixture", "--seconds", "75"]
+                       "--port", str(server.server_port), "--model", "fixture", "--seconds", "180"]
             token = secrets.token_urlsafe(32)
             env = {**os.environ, "CLI_OPEN_TASK_RECOVERY_TOKEN": token}
             report = json.loads(subprocess.check_output(command, timeout=55, env=env))
@@ -205,16 +205,32 @@ def main():
                                [()] * (limit - len(updated)))
                 exhausted_operations = db.execute("SELECT * FROM operation ORDER BY id").fetchall()
                 assert len(exhausted_operations) == limit
-            exhausted = subprocess.run(recover, capture_output=True, timeout=5, env=env)
+            with sqlite3.connect(state / "task.sqlite") as db:
+                assert db.execute("SELECT expires FROM task").fetchone()[0] > time.time(), "fixture expired before exhaustion check"
+            before_requests = server.provider_requests
+            started = time.monotonic()
+            exhausted = subprocess.run(recover, capture_output=True, timeout=20, env=env)
+            elapsed = time.monotonic() - started
+            print(json.dumps({"recovery_rejection": "exhausted", "seconds": round(elapsed, 3),
+                              "over_previous_5s": elapsed > 5}), flush=True)
             assert exhausted.returncode == 1 and not exhausted.stdout
+            assert b"budget exhausted" in exhausted.stderr, exhausted.stderr
+            assert server.provider_requests == before_requests
             with sqlite3.connect(state / "task.sqlite") as db:
                 assert db.execute("SELECT * FROM operation ORDER BY id").fetchall() == exhausted_operations
                 assert db.execute("SELECT count(*) FROM listener_credential").fetchone() == (original_credentials[0] + 1,)
                 db.execute("DELETE FROM operation WHERE id > ?", (updated[-1][0],))
-                db.execute("UPDATE task SET started = started - 120, expires = expires - 120")
+                db.execute("UPDATE task SET started = started - 300, expires = expires - 300")
                 expired_task = db.execute("SELECT * FROM task").fetchone()
-            expired = subprocess.run(recover, capture_output=True, timeout=5, env=env)
+            before_requests = server.provider_requests
+            started = time.monotonic()
+            expired = subprocess.run(recover, capture_output=True, timeout=20, env=env)
+            elapsed = time.monotonic() - started
+            print(json.dumps({"recovery_rejection": "expired", "seconds": round(elapsed, 3),
+                              "over_previous_5s": elapsed > 5}), flush=True)
             assert expired.returncode == 1 and not expired.stdout
+            assert b"closed or expired" in expired.stderr, expired.stderr
+            assert server.provider_requests == before_requests
             with sqlite3.connect(state / "task.sqlite") as db:
                 assert db.execute("SELECT * FROM task").fetchone() == expired_task
                 assert db.execute("SELECT * FROM operation ORDER BY id").fetchall() == updated

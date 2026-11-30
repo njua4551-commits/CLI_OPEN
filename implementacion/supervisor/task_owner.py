@@ -83,29 +83,37 @@ def check_recovery_shape(state, ledger):
         raise EnvironmentUnavailable("Incomplete supervised recovery state; no task started.")
 
 
-def reopen_binding(ledger, identity, recovery_key):
+def reopen_binding(ledger, identity, recovery_key, ledger_type, settings, seconds):
     private_info(ledger)
-    with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
+    # Read-only consistent snapshot, with a short busy timeout. A busy or
+    # invalid database rejects; nothing is repaired, reserved or refunded.
+    with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True, timeout=0.5)) as db:
+        db.execute("BEGIN")
         if (db.execute("PRAGMA user_version").fetchone() != (2,)
                 or db.execute("SELECT identity FROM task LIMIT 2").fetchall() != [(identity,)]):
             raise ValueError("supervised task identity mismatch")
         rows = db.execute("SELECT session, workspace, binding FROM task_owner LIMIT 2").fetchall()
-    if len(rows) != 1:
-        raise ValueError("invalid supervised task owner")
-    session, workspace, raw = rows[0]
-    if not isinstance(raw, str) or len(raw) > 8192:
-        raise ValueError("invalid supervised task owner")
-    saved = json.loads(raw)
-    if (not isinstance(saved, dict) or not isinstance(saved.get("recovery_key"), str)
-            or not hmac.compare_digest(saved["recovery_key"], recovery_key)):
-        raise ValueError("supervised recovery authentication failed")
-    if "prompt_sha256" in saved:
-        raise EnvironmentUnavailable("Supervised user-instruction tasks require fresh state.")
+        if len(rows) != 1:
+            raise ValueError("invalid supervised task owner")
+        session, workspace, raw = rows[0]
+        if not isinstance(raw, str) or len(raw) > 8192:
+            raise ValueError("invalid supervised task owner")
+        saved = json.loads(raw)
+        if (not isinstance(saved, dict) or not isinstance(saved.get("recovery_key"), str)
+                or not hmac.compare_digest(saved["recovery_key"], recovery_key)):
+            raise ValueError("supervised recovery authentication failed")
+        if "prompt_sha256" in saved:
+            raise EnvironmentUnavailable("Supervised user-instruction tasks require fresh state.")
+        try:
+            ledger_type.validate_persisted(db, identity, settings, seconds, recovery=True)
+        except ValueError as error:
+            # Only fixed messages from the shared ledger predicate.
+            raise EnvironmentUnavailable("Recovery rejected: " + str(error)) from None
     return session, workspace, saved
 
 
 def check_native_scope(database, session, workspace, directory):
-    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.5)) as db:
         sessions = db.execute("""SELECT id, workspace_id, directory, parent_id, permission, fork_session_id,
                                          revert, time_archived, time_suspended
                                   FROM session_v2 LIMIT 2""").fetchall()
@@ -218,6 +226,34 @@ def read_manifest(files):
     return manifest
 
 
+def prepare_runtime(options, stack):
+    # Verify the actual pinned checkout, not an unrelated doctor invocation.
+    pins = json.loads((HERE.parent / "pins.json").read_text(encoding="utf-8"))
+    reason = runpy.run_path(str(HERE / "runtime_integrity.py"))["sdk_source_reason"](
+        ROOT / ".fase1/opencode", pins)
+    if reason is not None:
+        raise EnvironmentUnavailable(reason)
+    # One admission point, before any gateway or native process inherits limits.
+    governor = RESOURCE_LIMITS["admit"](
+        options.seconds, mode=options.resource_limits,
+        wait_seconds=min(options.admission_wait, max(0, options.seconds - 1)))
+    stack.callback(governor.close)
+    backend = shutil.which("bwrap", path="/usr/bin:/bin")
+    artifacts = ROOT / ".fase1"
+    bun = artifacts / "tools/bun-linux-x64-baseline/bun"
+    sdk = artifacts / "opencode/packages/sdk"
+    if not backend:
+        raise EnvironmentUnavailable("Bubblewrap missing from system PATH.")
+    if not (sdk / "node_modules/effect").is_dir():
+        raise EnvironmentUnavailable("Pinned SDK dependencies missing; run scripts/setup-cachyos.sh.")
+    if not bun.is_file():
+        raise EnvironmentUnavailable("Pinned Bun missing; run scripts/setup-cachyos.sh.")
+    with bun.open("rb") as binary:
+        if hashlib.file_digest(binary, "sha256").hexdigest() != BUN_SHA:
+            raise EnvironmentUnavailable("Pinned Bun checksum mismatch; refusing execution.")
+    return governor, backend, bun, sdk
+
+
 def run_owned(options, sandbox, stack):
     begun = time.monotonic()
     if platform.system() != "Linux" or platform.machine() != "x86_64":
@@ -308,35 +344,14 @@ def run_owned(options, sandbox, stack):
     # Git checkout verification, binary hashing and resource admission.
     if options.recover:
         check_recovery_shape(state, ledger)
-    # Verify the actual pinned checkout, not an unrelated doctor invocation.
-    pins = json.loads((HERE.parent / "pins.json").read_text(encoding="utf-8"))
-    reason = runpy.run_path(str(HERE / "runtime_integrity.py"))["sdk_source_reason"](
-        ROOT / ".fase1/opencode", pins)
-    if reason is not None:
-        raise EnvironmentUnavailable(reason)
-    # One admission point, before any gateway or native process inherits limits.
-    governor = RESOURCE_LIMITS["admit"](
-        options.seconds, mode=options.resource_limits,
-        wait_seconds=min(options.admission_wait, max(0, options.seconds - 1)))
-    stack.callback(governor.close)
-    backend = shutil.which("bwrap", path="/usr/bin:/bin")
-    artifacts = ROOT / ".fase1"
-    bun = artifacts / "tools/bun-linux-x64-baseline/bun"
-    sdk = artifacts / "opencode/packages/sdk"
-    if not backend:
-        raise EnvironmentUnavailable("Bubblewrap missing from system PATH.")
-    if not (sdk / "node_modules/effect").is_dir():
-        raise EnvironmentUnavailable("Pinned SDK dependencies missing; run scripts/setup-cachyos.sh.")
-    if not bun.is_file():
-        raise EnvironmentUnavailable("Pinned Bun missing; run scripts/setup-cachyos.sh.")
-    with bun.open("rb") as binary:
-        if hashlib.file_digest(binary, "sha256").hexdigest() != BUN_SHA:
-            raise EnvironmentUnavailable("Pinned Bun checksum mismatch; refusing execution.")
     if options.recover:
-        # Recheck after admission. All existing binding, credential, scope,
-        # policy, budget and native database checks still apply.
-        check_recovery_shape(state, ledger)
-        session, workspace, saved = reopen_binding(ledger, options.identity, recovery_key)
+        session, workspace, saved = reopen_binding(
+            ledger, options.identity, recovery_key, ledger_module["Ledger"],
+            (*limits, options.model, options.port), options.seconds)
+    else:
+        if os.path.lexists(state):
+            raise ValueError("supervised task state already exists")
+        governor, backend, bun, sdk = prepare_runtime(options, stack)
     source = options.source.absolute()
     if options.recover and saved.get("source") != str(source):
         raise ValueError("supervised source is outside the original authorization")
@@ -456,6 +471,11 @@ def run_owned(options, sandbox, stack):
             if not os.path.samestat(receipt_info, os.fstat(receipt_fd)):
                 raise ValueError("synthetic receipt store identity changed")
             fcntl.flock(receipt_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if options.recover:
+        # All rejection-only checks and native identity/scope checks are now
+        # complete under the native owner lock. A valid recovery still must
+        # verify the SDK and enter resource admission before any execution.
+        governor, backend, bun, sdk = prepare_runtime(options, stack)
     bearer = secrets.token_urlsafe(32)
     stage = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="cli-open-task-", dir="/tmp")))
     if project:

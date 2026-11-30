@@ -1,3 +1,9 @@
+# Follow-up: terminal recovery admission
+
+22b88ec local audit: incomplete ledger rejected in 0.217/0.666 s; exhausted-budget recovery timed out at the old 5s watchdog. Centralize the existing persisted ledger validation and call it in an authenticated read-only preflight. Test requests, bytes, output tokens, inconsistency, expiry/closure and unresolved operations without SDK setup; repeat full gateway admission for any valid recovery. Native owner/binding checks now occur before SDK verification and resource reservation on recovery. No relaxed production limits. The synthetic multi-case fixture lifetime is 180s (was 75s); assert it remains live before the exhaustion test, explicitly expire for the expiry case, record >5s and use bounded 20s watchdog for measured cases. Run focused tests then full d0710 before the three suites. Actual CachyOS delays remain unmeasured for this SHA.
+
+---
+
 # Follow-up: incomplete recovery state
 
 CachyOS audit of 39cfd31 passed the truncation, OAuth identity and synthetic correction fixtures plus Portable/Linux. OpenCode stopped on the 5s outer watchdog in d0710-task.py for incomplete initialization; precise delay cause was not measured. Reject impossible recovery state (missing or shorter than SQLite header) before SDK source verification, Bun hash or resource admission, then repeat the check after admission and retain all original binding/authentication/native checks. New focused test and integration assertions: no provider call, no state changes, exact rejection. Record elapsed time and flag >5s; the invalid-state test has a bounded 20s watchdog, never treats a timeout as success. The recovery fixture runs early before heavy synthetic development. No real model or OAuth qualification claimed.

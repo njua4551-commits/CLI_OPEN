@@ -1,3 +1,9 @@
+# Latest recovery audit
+
+22b88ec: local incomplete-state regression PASS, exhausted recovery timed out at 5 seconds; deterministic and real-model qualification remains blocked. New candidate shares terminal ledger validation before expensive recovery setup; no new inference or release qualification claimed.
+
+---
+
 # Latest local audit follow-up
 
 39cfd31: all three CI suites PASS, local Portable/Linux PASS, truncation (1 and 3 slots), OAuth identity and synthetic correction PASS; local OpenCode stopped on incomplete recovery timeout. Release qualification remains blocked. The next candidate addresses fail-fast recovery preflight and fixture diagnostics; local reproduction and real inference gates remain pending.

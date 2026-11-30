@@ -192,20 +192,8 @@ class Ledger:
                 db.execute("CREATE TABLE listener_credential (digest BLOB NOT NULL PRIMARY KEY)")
         if db.execute("PRAGMA user_version").fetchone() != (version,):
             raise ValueError("task ownership mode mismatch")
-        rows = db.execute("SELECT * FROM task").fetchall()
-        if len(rows) != 1:
-            raise ValueError("invalid task state")
-        *saved, started, expires, closed = rows[0]
-        if (tuple(saved) != (identity, *settings, seconds)
-                or closed != 0 or expires != started + seconds or not started <= time.time() < expires):
-            raise ValueError("task profile mismatch, closed or expired")
-        if any(used > limit for used, limit in zip(self.reserved(db), settings[:3])):
-            raise ValueError("inconsistent persisted budget")
-        if binding is not None and not create:
-            if any(used >= limit for used, limit in zip(self.reserved(db), settings[:3])):
-                raise ValueError("supervised task budget exhausted")
-            if db.execute("SELECT 1 FROM operation WHERE status != 'complete' LIMIT 1").fetchone():
-                raise ValueError("supervised task has an unresolved operation")
+        expires = self.validate_persisted(db, identity, settings, seconds,
+                                          recovery=binding is not None and not create)
         self.expires = expires
         with db:
             if owner is not None:
@@ -216,6 +204,29 @@ class Ledger:
                 if db.execute("INSERT OR IGNORE INTO listener_credential VALUES (?)", (digest,)).rowcount != 1:
                     raise ValueError("task listener credential was already used")
             db.execute("UPDATE operation SET status = 'uncertain' WHERE status = 'reserved'")
+
+    @classmethod
+    def validate_persisted(cls, db, identity, settings, seconds, *, recovery=False):
+        """Read-only predicate shared with supervisor preflight.
+
+        A positive result is not admission: Ledger.open still performs its
+        integrity, ownership and listener transaction under the existing lock.
+        """
+        rows = db.execute("SELECT * FROM task").fetchall()
+        if len(rows) != 1:
+            raise ValueError("invalid task state")
+        *saved, started, expires, closed = rows[0]
+        if (tuple(saved) != (identity, *settings, seconds)
+                or closed != 0 or expires != started + seconds or not started <= time.time() < expires):
+            raise ValueError("task profile mismatch, closed or expired")
+        if any(used > limit for used, limit in zip(cls.reserved(db), settings[:3])):
+            raise ValueError("inconsistent persisted budget")
+        if recovery:
+            if any(used >= limit for used, limit in zip(cls.reserved(db), settings[:3])):
+                raise ValueError("supervised task budget exhausted")
+            if db.execute("SELECT 1 FROM operation WHERE status != 'complete' LIMIT 1").fetchone():
+                raise ValueError("supervised task has an unresolved operation")
+        return expires
 
     @staticmethod
     def reserved(db):
