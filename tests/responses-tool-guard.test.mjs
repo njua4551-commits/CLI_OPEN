@@ -109,3 +109,33 @@ test("malformed provider stream closes admission and never retries", async () =>
   await assert.rejects(guard(request()))
   assert.equal(sends, 1)
 })
+
+
+test("native omitted store defaults to false; explicit storage is never allowed", async () => {
+  const { store, ...native } = base
+  assert.deepEqual(inspectRequest(native, "fixture", allowed), new Set(["read"]))
+  assert.equal(planBody(native, "fixture", allowed).store, false)
+  for (const store of [true, null, "false"]) assert.throws(() => inspectRequest({ ...base, store }, "fixture", allowed))
+  const endpoint = "http://127.0.0.1:1234/v1/responses"
+  let sends = 0
+  const guard = localToolGuard(endpoint, "fixture", allowed, async (_url, init) => {
+    sends++
+    assert.equal(JSON.parse(init.body).store, false)
+    return new Response(answerStream, { headers: { "content-type": "text/event-stream" } })
+  })
+  await guard(new Request(endpoint, { method: "POST", body: JSON.stringify(native) }))
+  assert.equal(sends, 1)
+})
+
+test("contract failure reports a fixed stage and check without tool data and closes before dispatch", async () => {
+  const endpoint = "http://127.0.0.1:1234/v1/responses"
+  const reports = []
+  let sends = 0
+  const guard = localToolGuard(endpoint, "fixture", allowed, async () => { sends++; throw Error("unexpected") },
+    (stage, check) => reports.push([stage, check]))
+  const body = { ...base, store: true, input: [{ ...message, content: "private fixture marker" }] }
+  await assert.rejects(guard(new Request(endpoint, { method: "POST", body: JSON.stringify(body) })))
+  assert.deepEqual(reports, [["request-validation", "request-store"]])
+  await assert.rejects(guard(new Request(endpoint, { method: "POST", body: JSON.stringify(base) })))
+  assert.equal(sends, 0)
+})

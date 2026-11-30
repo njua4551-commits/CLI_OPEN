@@ -34,7 +34,8 @@ const endpoint = baseURL + (settings.responses ? "/responses" : "/chat/completio
 const provider = "supervised"
 const model = Model.Ref.make({ providerID: Provider.ID.make(provider), id: Model.ID.make(settings.model) })
 const guardedFetch = settings.responses ? localToolGuard(endpoint, settings.model,
-  settings.projectFiles ? ["read", "glob", "grep"] : ["read"]) : undefined
+  settings.projectFiles ? ["read", "glob", "grep"] : ["read"], globalThis.fetch,
+  (stage: string, check: string) => console.error("Native Responses rejected: " + stage + "/" + check)) : undefined
 const info = { type: "file" as const, size: settings.size, mtimeMs: 0 }
 const project = settings.projectFiles ? projectScope(settings.directory, settings.projectFiles) : undefined
 const stat = (path: string) => project
@@ -203,7 +204,15 @@ try {
             method: request.method, headers, body: JSON.stringify(body), signal: request.signal,
           })
         }
-        const response = guardedFetch ? await guardedFetch(request) : await fetch(request, { redirect: "error" })
+        let response: Response
+        if (guardedFetch) {
+          try { response = await guardedFetch(request) }
+          catch {
+            // A closed local contract is terminal, not a transient network
+            // error. Do not let the native provider retry with backoff.
+            return Response.json({ error: { message: "Native Responses contract rejected" } }, { status: 400 })
+          }
+        } else response = await fetch(request, { redirect: "error" })
         // The authenticated gateway reserves 429 for a terminal task budget denial.
         // Translate it at the SDK boundary so provider backoff does not retry it.
         if (response.status === 429) {

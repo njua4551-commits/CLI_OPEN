@@ -907,3 +907,8 @@ Base `0fdf9de` qualified local native Responses and the independent account-back
 ## Offline native Code Mode qualification candidate
 
 The existing Bubblewrap SDK fixture now exercises the pinned native `Tool.check` API, not a new interpreter or a production model capability. It tests explicit tool selection, permission-filtered denial, nested-call limits and the absence of a fetch global. No model, external MCP, account or repository modification is involved. Production `execute`, background jobs and cross-session budgets remain disabled until independently qualified. This fixture is registered through the existing OpenCode suite; execution pending.
+
+
+## Native Responses CI regression follow-up
+
+At `a403671`, Portable and Linux passed; OpenCode failed the existing `cachyos-responses-project.py` integration after adding the guard. The preceding native SDK Code Mode fixture passed in that same job. The failing run exposed only a generic native task error, so its exact rejected condition was not observed. The pinned Responses schema permits an omitted store value and the qualified gateway normalizes it to false; the new guard incorrectly required an explicit false even before gateway normalization. Align admission with that existing contract and explicitly send false; explicit storage remains denied. Native SDK reasoning replay also permits null encrypted content. Add fixed stage/check diagnostics without payloads and terminal HTTP 400 on guard rejection to prevent provider retry/backoff. Eliminate redundant preview projection during local dispatch. Add focused regression tests and a synthetic fixture request count on failure. CI on the correction is required before further audit or integration. No account-backed requests or credential access.

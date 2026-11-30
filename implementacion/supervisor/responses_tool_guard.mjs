@@ -7,7 +7,8 @@ const MAX_REQUEST = 131072
 const MAX_RESPONSE = 262144
 const MAX_CALLS = 32
 const MAX_ARGUMENTS = 8192
-const fail = () => { throw new Error("Native Responses tool contract rejected") }
+class ContractRejected extends Error {}
+const fail = (check = "invalid-contract") => { throw new ContractRejected(check) }
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value)
 const text = value => typeof value === "string" && encoder.encode(value).length <= MAX_REQUEST
 const identity = value => typeof value === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(value)
@@ -71,46 +72,52 @@ const requestFields = ["model", "input", "instructions", "tools", "tool_choice",
 // issued by verified responses and their corresponding native tool results.
 // This is independent of the workspace's resource/path permission checks.
 export function inspectRequest(body, model, allowed, history = new Map()) {
-  if (!allowedFields(body, requestFields) || body.model !== model ||
-      body.stream !== true || body.store !== false ||
-      !Array.isArray(body.input) || body.input.length < 1 || body.input.length > 128 ||
-      encoder.encode(JSON.stringify(body)).length > MAX_REQUEST) fail()
+  if (!allowedFields(body, requestFields)) fail("request-fields")
+  if (body.model !== model || body.stream !== true) fail("request-model-or-stream")
+  // The existing gateway explicitly defaults an omitted store field to false.
+  // Accept that same native SDK shape, never an explicit true/null value.
+  if (body.store !== undefined && body.store !== false) fail("request-store")
+  if (!Array.isArray(body.input) || body.input.length < 1 || body.input.length > 128 ||
+      encoder.encode(JSON.stringify(body)).length > MAX_REQUEST) fail("request-size")
   const declared = new Map(), count = { value: 0 }
-  layout(body.tools ?? [], allowed, declared, false, count)
+  try { layout(body.tools ?? [], allowed, declared, false, count) }
+  catch { fail("request-tool-layout") }
   const seenCalls = new Set(), seenResults = new Set()
   let users = 0
   for (const item of body.input) {
     if (!object(item)) fail()
     if (item.type === "additional_tools") {
       if (!allowedFields(item, ["type", "role", "tools"]) || item.role !== "developer" || !item.tools?.length) fail()
-      layout(item.tools, allowed, declared, true, count)
+      try { layout(item.tools, allowed, declared, true, count) }
+      catch { fail("request-tool-update") }
     } else if (item.type === "message") {
       if (!allowedFields(item, ["type", "role", "content", "id", "status", "phase"]) ||
           !["system", "developer", "user", "assistant"].includes(item.role) ||
-          !messageContent(item.content)) fail()
+          !messageContent(item.content)) fail("request-message")
       if (item.role === "user") users++
     } else if (item.type === "function_call") {
       if (!allowedFields(item, ["type", "id", "call_id", "name", "namespace", "arguments", "status"]) ||
           !identity(item.call_id) || !identity(item.name) ||
           (item.namespace !== undefined && !identity(item.namespace)) ||
-          seenCalls.has(item.call_id) || !history.has(item.call_id)) fail()
+          seenCalls.has(item.call_id) || !history.has(item.call_id)) fail("request-call-identity")
       const prior = history.get(item.call_id)
-      if (prior.name !== keyOf(item) || !equal(prior.args, argumentsFor(item.arguments))) fail()
+      if (prior.name !== keyOf(item) || !equal(prior.args, argumentsFor(item.arguments))) fail("request-call-arguments")
       seenCalls.add(item.call_id)
     } else if (item.type === "function_call_output") {
       if (!allowedFields(item, ["type", "call_id", "output", "id", "status"]) ||
-          !seenCalls.has(item.call_id) || seenResults.has(item.call_id) || !messageContent(item.output)) fail()
+          !seenCalls.has(item.call_id) || seenResults.has(item.call_id) || !messageContent(item.output)) fail("request-call-result")
       seenResults.add(item.call_id)
     } else if (item.type === "reasoning") {
       if (!allowedFields(item, ["type", "id", "summary", "encrypted_content", "status"]) ||
-          (item.encrypted_content !== undefined && !text(item.encrypted_content))) fail()
-    } else fail()
+          (item.encrypted_content !== undefined && item.encrypted_content !== null && !text(item.encrypted_content))) fail("request-reasoning")
+    } else fail("request-item")
   }
-  if (users !== 1 || seenCalls.size !== history.size || seenResults.size !== history.size) fail()
+  if (users !== 1) fail("request-user-count")
+  if (seenCalls.size !== history.size || seenResults.size !== history.size) fail("request-history")
   const choice = body.tool_choice ?? "auto"
   if (!["auto", "none", "required"].includes(choice) &&
       (!allowedFields(choice, ["type", "name", "namespace"]) || choice.type !== "function" ||
-       !declared.has(keyOf(choice)))) fail()
+       !declared.has(keyOf(choice)))) fail("request-tool-choice")
   return new Set(choice === "none" ? [] : typeof choice === "object" ? [keyOf(choice)] : declared.keys())
 }
 
@@ -219,7 +226,7 @@ export function verifyToolStream(raw, model, advertised, previous = new Map()) {
       complete = true
     } else if (!passive.has(event.type)) fail()
   }
-  if (!complete || !finished.size) fail()
+  if (!complete || !finished.size) fail("stream-incomplete")
   return { calls, usage }
 }
 
@@ -249,7 +256,7 @@ async function boundedBody(body, limit, signal) {
 
 // Local-only integration: the existing authenticated gateway owns the durable
 // reservations. The guard cannot route to an account endpoint or retry.
-export function localToolGuard(endpoint, model, names, send = globalThis.fetch) {
+export function localToolGuard(endpoint, model, names, send = globalThis.fetch, report = () => {}) {
   const url = new URL(endpoint)
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" ||
       url.pathname !== "/v1/responses" || !url.port || url.search || url.hash || url.username || url.password) fail()
@@ -258,31 +265,42 @@ export function localToolGuard(endpoint, model, names, send = globalThis.fetch) 
   return async request => {
     if (closed || busy || request.url !== endpoint || request.method !== "POST") fail()
     busy = true
+    let stage = "request-read"
     try {
       const raw = await boundedBody(request.body, MAX_REQUEST, request.signal)
+      stage = "request-json"
       const body = JSON.parse(raw)
+      stage = "request-validation"
       const advertised = inspectRequest(body, model, allowed, history)
-      // Exercise the same pure preview projection without sending it: local
-      // providers still require their own explicit output budget.
-      planBody(body, model, allowed, history)
+      // Match the gateway's documented default without forwarding arbitrary
+      // provider-specific preview controls to the local provider.
+      const payload = JSON.stringify({ ...body, store: false })
+      if (encoder.encode(payload).length > MAX_REQUEST) fail("request-size")
       const headers = new Headers(request.headers)
       headers.delete("content-length")
-      const response = await send(endpoint, { method: "POST", headers, body: raw,
+      stage = "gateway-dispatch"
+      const response = await send(endpoint, { method: "POST", headers, body: payload,
         redirect: "error", signal: request.signal })
+      stage = "gateway-response"
       if (response.status !== 200 || response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "text/event-stream") {
         await response.body?.cancel().catch(() => {})
         // Preserve gateway HTTP budget denial for the existing SDK adapter.
         if (response.status === 429) { closed = true; return new Response(null, { status: 429 }) }
         fail()
       }
+      stage = "stream-read"
       const stream = await boundedBody(response.body, MAX_RESPONSE, request.signal)
+      stage = "stream-validation"
       const verified = verifyToolStream(stream, model, advertised, history)
       for (const [id, call] of verified.calls) history.set(id, call)
       if (!verified.calls.size) closed = true
       return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } })
     } catch (error) {
       closed = true
-      throw error
+      // Fixed stage/check only. Never disclose request bodies, tool contents,
+      // provider headers, error strings from the SDK, or credentials.
+      report(stage, error instanceof ContractRejected ? error.message : "operation-failed")
+      throw new Error("Native Responses tool contract rejected")
     } finally { busy = false }
   }
 }

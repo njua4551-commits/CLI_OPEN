@@ -108,7 +108,7 @@ def main():
                    "--max-requests", "3", "--seconds", "90"]
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=100)
-            assert result.returncode == 0, (result.stderr, server.failures)
+            assert result.returncode == 0, (result.stderr, server.failures, len(server.requests))
             report = json.loads(result.stdout)
             assert report["reads"] == 1 and report["answer"] == MARKER
             assert len(server.requests) == 3 and not server.failures
