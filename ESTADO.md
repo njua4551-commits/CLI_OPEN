@@ -2,7 +2,7 @@
 
 ## Native Responses journal consistency
 
-Base `37cc144041948bbe5896696362bf1c137dd9479f` passed hosted CI. The gateway now binds each supervised Responses reservation to the pending round and the SHA-256 of the exact request bytes. The host checks durable provider completion before releasing verified tool calls. Malformed corrections retain the last tested candidate. The synthetic MCP profile starts a server only for an allow policy and normalizes tool failures. Account-backed tools and production Code Mode remain gated. [Evidence](docs/PRUEBAS.md#native-responses-journal-consistency)
+Runtime `5c84fbe` follows the hosted-green base `37cc144041948bbe5896696362bf1c137dd9479f`. The gateway now binds each supervised Responses reservation to the pending round and the SHA-256 of the exact request bytes. The host checks durable provider completion before releasing verified tool calls. Malformed corrections retain the last tested candidate. The synthetic MCP profile starts a server only for an allow policy and normalizes tool failures. Account-backed tools and production Code Mode remain gated. [Evidence](docs/PRUEBAS.md#native-responses-journal-consistency)
 
 ## Supervised native integration checkpoint
 

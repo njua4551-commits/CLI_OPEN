@@ -2,11 +2,13 @@
 
 ## Native Responses journal consistency
 
-Base `37cc144` passed all hosted profiles. Focused regressions cover mismatched and repeated wire payloads, missing provider completion, journal transaction rollback, immutable result replay, cancellation before tool release, and the real SDK synthetic read with a one-call budget. The correction test checks that an invalid second answer retains the first validation and consumes no third dispatch. Portable discovered 117 Python tests with two skips. Linux passed. [Base CI](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46334331044)
+Base `37cc144` and runtime `5c84fbe` passed all hosted profiles. Focused regressions cover mismatched and repeated wire payloads, missing provider completion, journal transaction rollback, immutable result replay, cancellation before tool release, and the real SDK synthetic read with a one-call budget. The correction test checks that an invalid second answer retains the first validation and consumes no third dispatch. Portable discovered 117 Python tests with two skips. Linux passed. [Base CI](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46334331044) · [Runtime CI](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46335277398)
 
 The native comparison checked two tool invocations in each path and identical 13-byte result JSON. One focused synthetic sample measured 2.49 ms direct and 11.23 ms bundled. The fixture made zero provider requests, so it cannot measure model token savings. Reproduce with `python3 -I -B tests/d079-sdk-admission.py`.
 
 Two traced synthetic read pairs on the checkpoint worktree reported 1,631 native and 1,674 supervised estimated request JSON tokens. Median supervised SDK imports took 1.185 s and the synchronous prompt dispatch stage took 3.659 s. The measurements overlapped local verification and quantify stage timings for that run. They do not establish a startup improvement. Reproduce with `python3 -I -B tests/f8-measure.py matched-read --startup-trace --runs 2`. No account inference was used.
+
+A separate before-and-after comparison ran two supervised reads on each revision with the same pinned artifacts. Base `37cc144` ran from a temporary checkout with a local artifact symlink; `5c84fbe` ran from the clean development checkout. Median wall time was 8.643 s before and 9.099 s after. Median SDK import time was 0.599 s before and 0.688 s after; prompt dispatch took 2.399 s before and 2.899 s after. The new code skips staging and importing the two Responses modules on the legacy task path. These samples show no startup speedup. Reproduce with `python3 -I -B tests/f8-measure.py supervised-read --startup-trace --runs 2` on both revisions.
 
 ## Supervised native integration checkpoint
 
