@@ -1,5 +1,9 @@
 # Pruebas y evidencia
 
+## Native TUI control center preview
+
+Added focused portable tests for command registration, cancelled approval, selected files, stdin prompt framing, local Code Mode, candidate correction scope, relative path rejection and private native launcher configuration. The OpenCode profile includes a pinned native plugin resolution/registration fixture. Reproduce with `node --test tests/tui-panel.test.mjs`, `python3 -I -B -m unittest discover -s tests -p test_tui.py`, and `python3 -I -B tests/run-suite.py opencode --skip-oauth`. These tests are pending execution at publication. The resolver fixture does not render a terminal; a real CachyOS terminal smoke test remains required. No OAuth traffic is authorized by this checkpoint.
+
 ## Scalability stabilization evidence
 
 Baseline `8295aa4a8fc823db0f863f6d6702c90d7d547cb1`, Linux x86_64, OpenCode v2.3.2 at `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`. Use synthetic input and an isolated repository and validator.

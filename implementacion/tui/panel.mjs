@@ -1,0 +1,304 @@
+// Native TUI command palette adapter; no replacement renderer or model tool.
+import { spawn } from "node:child_process"
+import { randomUUID } from "node:crypto"
+import { lstatSync, realpathSync, writeFileSync } from "node:fs"
+import { isAbsolute, join } from "node:path"
+
+const MAX_REPORT = 8 * 1024 * 1024
+const bytes = value => Buffer.byteLength(value, "utf8")
+const clean = value => String(value).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, "")
+const clipped = (value, count = 2400) => {
+  const text = clean(value)
+  return text.length <= count ? text : text.slice(0, count) + "\n[Preview shortened; full report is private.]"
+}
+const cancelled = Symbol("cancelled")
+
+function absolute(value) {
+  if (typeof value !== "string" || !isAbsolute(value) || value.includes("\0")) throw new Error("Use an absolute path.")
+  return value
+}
+
+function field(value, limit = 4096) {
+  if (typeof value !== "string" || !value.trim() || value.includes("\0") || bytes(value) > limit) {
+    throw new Error("Invalid or oversized input.")
+  }
+  return value
+}
+
+function relativeFiles(value, optional = false) {
+  if (optional && !value.trim()) return []
+  const paths = field(value).split(",").map(item => item.trim())
+  if (paths.length > 8 || new Set(paths).size !== paths.length ||
+      paths.some(path => !path || isAbsolute(path) || path.split("/").some(part => !part || part === "." || part === ".." || part.toLowerCase() === ".git"))) {
+    throw new Error("Select up to eight distinct project-relative files, separated by commas.")
+  }
+  return paths
+}
+
+function positive(value, max) {
+  if (!/^[1-9][0-9]*$/.test(value) || Number(value) > max) throw new Error("Invalid numeric budget.")
+  return value
+}
+
+function privateDirectory(path) {
+  absolute(path)
+  const info = lstatSync(path)
+  if (!info.isDirectory() || info.isSymbolicLink() || (info.mode & 0o077) !== 0 ||
+      (process.getuid && info.uid !== process.getuid()) || realpathSync(path) !== path) {
+    throw new Error("The report directory must be private and canonical.")
+  }
+  return path
+}
+
+// Only trusted menu callbacks construct argv. No shell, no model callbacks,
+// no arbitrary executable supplied by the project. The supervisor retains
+// all authorization, resource admission, protocol and review checks.
+export function startSupervisor(config, argv, input = "", memory = false) {
+  const runtime = absolute(config.runtime)
+  const reports = privateDirectory(config.reports)
+  const executable = memory ? "/usr/bin/python3" : join(runtime, "bin/cli-open")
+  const args = memory ? ["-I", "-B", join(runtime, "implementacion/memoria"), ...argv] : argv
+  const child = spawn(executable, args, {
+    cwd: absolute(config.project),
+    env: { PATH: "/usr/bin:/bin", HOME: absolute(config.home), XDG_STATE_HOME: absolute(config.memoryState) },
+    shell: false, stdio: ["pipe", "pipe", "pipe"],
+  })
+  let stopped = false, size = 0, diagnostic = ""
+  const chunks = []
+  const cancel = () => {
+    if (!stopped) {
+      stopped = true
+      child.kill("SIGTERM")
+    }
+  }
+  child.stdout.on("data", chunk => {
+    size += chunk.length
+    if (size > MAX_REPORT) cancel()
+    else chunks.push(chunk)
+  })
+  child.stderr.on("data", chunk => {
+    // Never retain unbounded stderr, and never send it back to a model.
+    if (diagnostic.length < 2048) diagnostic += chunk.toString("utf8").slice(0, 2048 - diagnostic.length)
+  })
+  child.stdin.on("error", () => {})
+  child.stdin.end(input)
+  const done = new Promise((resolve, reject) => {
+    child.once("error", () => reject(new Error("Supervisor could not start.")))
+    child.once("close", code => {
+      if (stopped) return reject(new Error(size > MAX_REPORT ? "UI report exceeded its display storage budget." : "Operation cancelled; no automatic retry."))
+      if (code !== 0) return reject(new Error("Supervisor stopped (" + String(code) + "). No automatic retry.\n" + clipped(diagnostic, 800)))
+      try {
+        const raw = Buffer.concat(chunks, size)
+        const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw))
+        if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("invalid report")
+        const path = join(reports, "report-" + randomUUID() + ".json")
+        writeFileSync(path, raw, { flag: "wx", mode: 0o600 })
+        resolve({ data, path })
+      } catch {
+        reject(new Error("Supervisor result could not be decoded or saved. Inspect task state; do not retry automatically."))
+      }
+    })
+  })
+  return { cancel, done }
+}
+
+export function registerPanel(context, execute = startSupervisor) {
+  const config = context.options
+  const dialog = context.ui.dialog
+  let busy = false, active, disposed = false
+  const notify = (message, variant = "info") => context.ui.toast.show({ title: "CLI_OPEN", message, variant })
+  const ask = async (title, description, value, optional = false) => {
+    const answer = await dialog.prompt({ title, description, value })
+    if (disposed || answer === undefined) throw cancelled
+    return optional && !answer.trim() ? "" : field(answer)
+  }
+  const select = async (title, options) => {
+    const selected = await dialog.select({ title, options })
+    if (disposed || selected === undefined) throw cancelled
+    return selected
+  }
+  const confirm = async message => {
+    if ((await dialog.confirm({ title: "Authorize CLI_OPEN action", message })) !== true || disposed) throw cancelled
+  }
+  const run = async (argv, input = "", memory = false) => {
+    if (disposed || active) throw cancelled
+    active = execute(config, argv, input, memory)
+    notify("Supervisor running. Cancel with Ctrl+P > CLI_OPEN cancel.")
+    try { return await active.done }
+    finally { active = undefined }
+  }
+  const show = async (title, result) => {
+    if (disposed) return
+    const data = result.data
+    const summary = typeof data.answer === "string" ? data.answer :
+      JSON.stringify(data, null, 2)
+    const usage = data.usage ? "\nUsage: " + JSON.stringify(data.usage) : ""
+    await dialog.alert({ title, message: clipped(summary) + usage + "\n\nPrivate report: " + result.path })
+  }
+  const model = async () => {
+    if (!config.profile) throw new Error("Relaunch with --profile pointing to the existing private OAuth profile.")
+    const report = await run(["chatgpt-models", "--profile=" + absolute(config.profile)])
+    const rows = report.data.models
+    if (!Array.isArray(rows) || !rows.length) throw new Error("No model catalog; connect the profile using chatgpt-login in a terminal.")
+    const options = rows.filter(row => typeof row.id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(row.id))
+      .map(row => ({ title: clean(row.id), value: row.id, description: clean(row.upstream ?? "") }))
+    if (!options.length) throw new Error("No supported model aliases in the catalog.")
+    return select("Choose ChatGPT model (catalog, not live entitlement)", options)
+  }
+  const profileArgs = selected => ["--profile=" + absolute(config.profile), "--model=" + selected]
+  const filesArgs = files => files.map(path => "--include=" + path)
+  const accountFlags = ["--approve-chatgpt", "--accept-plan-output"]
+  const actions = {
+    async doctor() { await show("Supervisor diagnostics", await run(["doctor", "--check"])) },
+    async plan() { await show("Active supervisor profile", await run(["plan"])) },
+    async catalog() {
+      if (!config.profile) throw new Error("Relaunch with --profile.")
+      await show("ChatGPT model catalog", await run(["chatgpt-models", "--profile=" + absolute(config.profile)]))
+    },
+    async skills() {
+      const query = await ask("Find skills", "Public search topic only; never enter private data.")
+      await confirm("Send this public topic to skills.sh: " + query + "\nSearch only. No installation.")
+      await show("Skill search", await run(["find-skills", query]))
+    },
+    async memory() {
+      const query = await ask("Project memory", "Search local project memory. No model or network.")
+      await show("Memory context", await run(["context", "--project=" + absolute(config.project),
+        "--query=" + query, "--with-paths"], "", true))
+    },
+    async ask() {
+      const selected = await model()
+      const prompt = await ask("ChatGPT text question", "No secrets. This is the supervised text route, not native chat.")
+      const files = relativeFiles(await ask("Optional selected files", "Comma-separated paths; leave blank for no files.", "", true), true)
+      await confirm("One account-backed request to ChatGPT using " + selected + ".\nSelected files: " +
+        (files.join(", ") || "none") + "\nThe provider has no strict upstream output-token cap.")
+      const argv = ["chatgpt-ask", ...profileArgs(selected), "--prompt-stdin", ...accountFlags]
+      if (files.length) argv.push("--source=" + absolute(config.project), ...filesArgs(files))
+      await show("ChatGPT answer", await run(argv, prompt))
+    },
+    async chat() {
+      const selected = await model()
+      const mode = await select("Bounded local text conversation", [
+        { title: "New conversation", value: "new" },
+        { title: "Continue existing conversation", value: "continue" },
+        { title: "Inspect existing conversation", value: "status" },
+      ])
+      const state = absolute(await ask("Private conversation directory",
+        "Outside the project and OAuth profile. New conversations require an absent path.",
+        mode === "new" ? join(config.reports, "chat-" + randomUUID()) : undefined))
+      const common = [...profileArgs(selected), "--state=" + state]
+      if (mode === "status") return show("Conversation status", await run(["chatgpt-chat-status", ...common]))
+      const count = mode === "new" ? positive(await ask("Lifetime request limit", "Immutable budget; 1–12.", "4"), 12) : null
+      const prompt = await ask("ChatGPT turn", "No secrets. Previous approved history may be included.")
+      await confirm("Authorize one account-backed request using " + selected +
+        (mode === "continue" ? ", including the bounded previous conversation history." : ". New conversation budget: " + count + ".") +
+        "\nNo strict provider output-token cap.")
+      const argv = ["chatgpt-chat", ...common, "--prompt-stdin", ...accountFlags,
+        ...(mode === "new" ? ["--new-session", "--max-requests=" + count] : ["--approve-history"])]
+      await show("ChatGPT conversation", await run(argv, prompt))
+    },
+    async local() {
+      const project = absolute(config.project)
+      const localProfile = absolute(config.localProfile || await ask("Local provider JSON profile",
+        "Absolute path to the existing loopback port/model profile."))
+      const files = relativeFiles(await ask("Authorized project files", "Comma-separated project-relative paths."))
+      const mode = await select("Local supervised tool profile", [
+        { title: "Chat Completions — read only", value: "chat" },
+        { title: "Responses — read only", value: "responses" },
+        { title: "Responses — bounded Code Mode", value: "batch" },
+        { title: "Chat Completions — serial delegated reads", value: "delegate" },
+      ])
+      const argv = ["run", project, "--local-profile=" + localProfile, ...filesArgs(files), "--prompt-stdin",
+        "--state=" + join(config.reports, "task-" + randomUUID())]
+      const scope = []
+      if (mode === "responses" || mode === "batch") {
+        argv.push("--responses")
+        if (mode === "batch") argv.push("--code-mode")
+        const skill = await ask("Optional local SKILL.md", "Absolute path; empty means no skill.", "", true)
+        if (skill) { argv.push("--skill=" + absolute(skill)); scope.push("Skill: " + skill) }
+      }
+      if (mode === "delegate") {
+        const first = await ask("First read-only worker instruction", "A worker shares the task budget.")
+        const second = await ask("Optional second worker", "Leave blank for one serial worker.", "", true)
+        argv.push("--delegation=manual", "--delegate=" + first)
+        if (second) argv.push("--delegate=" + second)
+        scope.push(second ? "Two serial workers" : "One serial worker")
+      }
+      const budget = await select("Inference budget profile", ["small", "normal", "extended"].map(value => ({ title: value, value })))
+      argv.push("--budget-profile=" + budget)
+      if (budget === "extended") {
+        argv.push("--model-context-tokens=" + positive(await ask("Declared model context", "Verify against your local model."), 2097152))
+        argv.push("--model-output-tokens=" + positive(await ask("Declared model output", "Verify against your local model."), 256000))
+      }
+      const prompt = await ask("Supervised local instruction", "Only authorized files are readable. No host writes.")
+      await confirm("Use the loopback provider in " + localProfile + ".\nProject: " + project +
+        "\nFiles: " + files.join(", ") + "\nMode: " + mode + "; budget: " + budget + "\n" + scope.join("\n"))
+      await show("Local supervised result", await run(argv, prompt))
+    },
+    async develop() {
+      const selected = await model()
+      const project = absolute(config.project)
+      const files = relativeFiles(await ask("Existing candidate files", "Comma-separated tracked project-relative paths."))
+      const create = relativeFiles(await ask("Optional new files", "Explicit absent paths; leave blank for none.", "", true), true)
+      if (files.length + create.length > 8 || create.some(path => files.includes(path))) throw new Error("Select at most eight distinct existing/new paths.")
+      const prompt = await ask("Development mission", "Proposal and isolated test only. No application or push.")
+      const module = await ask("Python unittest module", "Fixed isolated test; use a dotted module name.", "tests.test_example")
+      if (!/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(module)) throw new Error("Invalid unittest module.")
+      const attempts = await select("Authorized dispatches", [
+        { title: "One proposal", value: "1" },
+        { title: "One proposal + one conditional correction (test feedback)", value: "2" },
+      ])
+      const state = join(config.reports, "candidate-" + randomUUID())
+      await confirm("Authorize " + attempts + " account-backed request(s) using " + selected +
+        ".\nProject: " + project + "\nExisting: " + files.join(", ") +
+        "\nCreate: " + (create.join(", ") || "none") +
+        "\nTest: python3 -B -m unittest " + module +
+        (attempts === "2" ? "\nAuthorize bounded feedback (up to 4096 bytes) after a definite correctable test failure." : "") +
+        "\nNo strict provider output-token cap. No application or publication.")
+      const argv = ["chatgpt-develop", ...profileArgs(selected), ...filesArgs(files),
+        ...create.map(path => "--create=" + path), "--prompt-stdin", ...accountFlags,
+        "--attempts=" + attempts, "--seconds=300", "--test-seconds=45", "--candidate-state=" + state,
+        ...(attempts === "2" ? ["--approve-test-feedback"] : []),
+        project, "--", "python3", "-B", "-m", "unittest", module]
+      await show("Reviewed development candidate", await run(argv, prompt))
+    },
+  }
+  const entries = [
+    ["doctor", "Diagnostics", "Read-only readiness and environment"],
+    ["plan", "Active profile", "Current supervisor capabilities"],
+    ["catalog", "ChatGPT models", "Existing private OAuth profile"],
+    ["ask", "ChatGPT text question", "Explicit approval; optional selected files"],
+    ["chat", "ChatGPT conversation", "Bounded local continuity"],
+    ["local", "Local supervised tools", "Read, search, Code Mode, selected skills or workers"],
+    ["develop", "Develop and test candidate", "Reviewed edits; isolated Python test; no push"],
+    ["memory", "Project memory", "Local selective context and path lookup"],
+    ["skills", "Find skills", "Public catalog search only"],
+  ]
+  async function open() {
+    if (disposed || busy) return
+    busy = true
+    try {
+      const choice = await select("CLI_OPEN — supervised control center", entries.map(([value, title, description]) => ({ value, title, description })))
+      await actions[choice]()
+    } catch (error) {
+      if (error !== cancelled && !disposed) notify(clipped(error instanceof Error ? error.message : "Operation failed.", 1000), "error")
+    } finally { busy = false }
+  }
+  context.keymap.layer(() => ({
+    mode: "global",
+    commands: [
+      { id: "cli-open.control", title: "CLI_OPEN control center", group: "CLI_OPEN", palette: true,
+        slash: { name: "cli-open" }, run: open },
+      { id: "cli-open.cancel", title: "CLI_OPEN cancel", group: "CLI_OPEN", palette: true,
+        slash: { name: "cli-open-cancel" }, enabled: () => Boolean(active), run: () => active?.cancel() },
+    ],
+  }))
+  notify("Open /cli-open or Ctrl+P. Only CLI_OPEN menu actions are supervised.")
+  return async () => {
+    disposed = true
+    const operation = active
+    operation?.cancel()
+    if (operation) await operation.done.catch(() => {})
+  }
+}
+
+export default { id: "cli-open.control-center", setup: context => registerPanel(context) }

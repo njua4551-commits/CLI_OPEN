@@ -1,0 +1,31 @@
+"""Launcher configuration tests; do not start a native TUI or use credentials."""
+import json
+from pathlib import Path
+import runpy
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+TUI = runpy.run_path(str(ROOT / "implementacion/supervisor/tui.py"))
+
+
+class NativeTuiConfig(unittest.TestCase):
+    def test_private_config_and_no_inherited_credentials(self):
+        env = TUI["launch_config"](ROOT, Path("/project"), Path("/private-ui"),
+                                   Path("/reports"), Path("/oauth"), Path("/local.json"),
+                                   {"HOME": "/home/operator", "TERM": "xterm",
+                                    "OPENAI_API_KEY": "not-forwarded",
+                                    "OPENCODE_PASSWORD": "not-forwarded"})
+        self.assertEqual(env["HOME"], "/private-ui")
+        self.assertEqual(env["XDG_CONFIG_HOME"], "/private-ui/config")
+        self.assertNotIn("OPENAI_API_KEY", env)
+        self.assertNotIn("OPENCODE_PASSWORD", env)
+        options = json.loads(env["OPENCODE_CLI_CONFIG_CONTENT"])["plugins"][0]["options"]
+        self.assertEqual(options["profile"], "/oauth")
+        self.assertEqual(options["project"], "/project")
+        self.assertEqual(options["reports"], "/reports")
+        self.assertEqual(json.loads(env["OPENCODE_CONFIG_CONTENT"])["permissions"],
+                         [{"action": "*", "resource": "*", "effect": "deny"}])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -6,6 +6,13 @@
 - Fix the contracts that prevent drift: one registry source, supervisor-authoritative identity, presentation filtering separate from execution permission, one reserved final textual answer, and explicit failure instead of automatic budget or permission changes.
 - Defer the capability broker, model-initiated activation, TUI authorization and privileged elevation to later gates with their own review. No runtime behavior is changed by this checkpoint.
 
+## Native TUI control center preview
+
+- Add a local TUI-only plugin with native command palette and dialog actions for existing supervisor capabilities.
+- Add `cli-open tui` launcher and stdin support for development instructions.
+- Save bounded successful JSON reports with private permissions; do not auto-apply or publish proposals.
+- Add portable adapter and configuration tests plus pinned native plugin resolver fixture. Interactive rendering and real inference are not asserted.
+
 ## Scalability stabilization
 
 - Negotiate one effective native inference budget across SDK, Responses guard and authenticated gateway admission, with distinct generation and lifetime limits.
