@@ -91,6 +91,12 @@ Type `/cli-open-chat your question` in the native OpenCode composer. The native 
 
 Local development is single-attempt only. Automatic correction is exclusive to the explicitly authorized `chatgpt-develop` OAuth route, with at most three bounded attempts and separate feedback approval. Local inference and validation each run in a fresh managed child so hard CPU limits cannot leak into later stages. No application, fallback to OAuth, or publication occurs automatically.
 
+### Native capability observation
+
+The supervisor observes the private pinned SDK tool registry and its permission-filtered snapshot for fresh supervised tasks. It never imports the ordinary user's global OpenCode configuration or starts external MCP servers for inventory. Every successful provider request is also inspected at the existing filter boundary. Reports contain bounded names, first/last accepted exposure, counts, filtered names, and authorized names not advertised; a final structured answer with tool_choice=none reports no callable tools. Registry entries and configured profile policy are not effective per-resource permission grants. The native execution checks remain authoritative. A registry unavailable result is explicit, not a fabricated inventory. Recovery continues to use its existing admission path. `capabilities` without a task is still a deterministic profile template. Local chat reports forward the observation and the TUI displays its last exposure. No credentials, raw prompts, schemas, paths or MCP server configuration are recorded by this inspector.
+
+The compact system identity is refreshed with actual filtered names and count; tool definitions remain native. External MCP lifecycle, full native Code Mode catalog activation, ordinary composer routing, saved per-resource permission inspection and administrative authentication remain separate qualification gates. This change does not upgrade OpenCode or authorize tools.
+
 ## Develop and test
 
 Use Git and Python 3.11 or later. The portable profile also uses Node.js 18 or later and ripgrep for its JavaScript and path-discovery fixtures. The full Linux and OpenCode profiles require an unprivileged Linux x86-64 user, working Bubblewrap namespaces, loopback sockets, and the tools reported by the supervisor. The suspended-restart fixture uses Linux PID file descriptors to signal only the synthetic native process it owns.

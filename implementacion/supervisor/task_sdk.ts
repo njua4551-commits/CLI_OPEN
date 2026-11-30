@@ -1,6 +1,7 @@
 import { SessionRestart } from "@opencode/core/session/execution/restart"
 import { Instance } from "@opencode/core/instance/service"
 import { Permission } from "@opencode/core/permission"
+import { Tool } from "@opencode/core/tool"
 import type { Agent } from "@opencode/core/agent"
 import { Plugin } from "@opencode/core/plugin"
 import { OpenCode, Session, WorkspaceDriver } from "@opencode/sdk/effect"
@@ -84,7 +85,27 @@ export const createTaskHost = <E, R>(
       mark("recovery_checks_done")
       yield* Deferred.succeed(admitted, undefined)
       mark("barrier_open")
-      return { ...host, awaitRecovery: sweep ? Deferred.await(swept) : Effect.void }
+      // Introspection uses the same private SDK instance, not a second host,
+      // the user's global config, or a model request. Never grant a capability.
+      const inspectRegistry = (sessionID: Session.ID, rules: Permission.Ruleset) =>
+        Effect.gen(function* () {
+          if (!instance) return { status: "unavailable" as const, registered: [], snapshot: [] }
+          const owner = yield* host.sessions.get({ sessionID })
+          const observed = yield* Effect.exit(Effect.gen(function* () {
+            yield* (yield* Plugin.Service).awaitActivation
+            const registry = yield* Tool.Service
+            const tools = yield* registry.list()
+            const snapshot = yield* registry.snapshot(rules)
+            return {
+              status: "observed" as const,
+              registered: tools.map(tool => tool.id),
+              snapshot: snapshot.definitions.map(tool => tool.name),
+            }
+          }).pipe(instance.provide(owner)))
+          if (Exit.isSuccess(observed)) return observed.value
+          return { status: "unavailable" as const, registered: [], snapshot: [] }
+        })
+      return { ...host, inspectRegistry, awaitRecovery: sweep ? Deferred.await(swept) : Effect.void }
     }).pipe(
       Scope.provide(scope),
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),

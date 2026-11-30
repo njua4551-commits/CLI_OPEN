@@ -40,6 +40,15 @@ def main():
             report = json.loads(result.stdout)
             assert report["reads"] == 0 and report["result"] == ""
             assert report["mode"] == "informational"
+            native = report["native_capabilities"]
+            assert native["requests_observed"] == 1
+            assert native["last_request"]["count"] == 0
+            assert native["last_request"]["exposed"] == []
+            assert native["last_request"]["authorized"] == []
+            assert native["registry"]["status"] in ("observed", "unavailable")
+            if native["registry"]["status"] == "observed":
+                assert native["registry"]["registered_count"] == len(native["registry"]["registered"])
+                assert "read" in native["registry"]["registered"]
             assert "CLI_OPEN" in report["answer"]
             assert "read-not-completed" not in result.stderr
             with sqlite3.connect(root / "state/task.sqlite") as db:

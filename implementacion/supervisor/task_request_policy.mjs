@@ -3,6 +3,45 @@
 // advertised surface match the authorized profile.
 
 const IDENTITY_MARKER = "[CLI_OPEN supervisor context]"
+const IDENTITY_END = "[end CLI_OPEN supervisor context]"
+const NAME = /^[A-Za-z0-9_.:-]{1,128}$/
+const MAX_NAMES = 128
+
+// Never retain schemas, descriptions, resource paths, credentials or payloads.
+export function boundedNames(values) {
+  if (!Array.isArray(values)) return []
+  return [...new Set(values.filter(value => typeof value === "string" && NAME.test(value)))]
+    .sort().slice(0, MAX_NAMES)
+}
+
+export function describeExposure(original, finalBody, allowedTools) {
+  const offered = boundedNames((Array.isArray(original?.tools) ? original.tools : []).map(toolName))
+  const exposed = boundedNames((Array.isArray(finalBody?.tools) ? finalBody.tools : []).map(toolName))
+  const authorized = boundedNames(allowedTools)
+  return {
+    source: "native-provider-request",
+    offered, authorized, exposed,
+    filtered: offered.filter(name => !exposed.includes(name)),
+    authorized_not_exposed: authorized.filter(name => !exposed.includes(name)),
+    count: exposed.length,
+    callable: finalBody?.tool_choice === "none" ? [] : exposed,
+    tool_selection: finalBody?.tool_choice === "none" ? "none" : exposed.length ? "schema-exposed" : "none",
+  }
+}
+
+export function describeRegistry(observed) {
+  const registered = boundedNames(observed?.registered)
+  const snapshot = boundedNames(observed?.snapshot)
+  return {
+    source: "native-tool-service",
+    status: observed?.status === "observed" ? "observed" : "unavailable",
+    registered, snapshot,
+    registered_count: registered.length,
+    snapshot_count: snapshot.length,
+    truncated: (observed?.registered?.length ?? 0) > MAX_NAMES || (observed?.snapshot?.length ?? 0) > MAX_NAMES,
+    note: "Registry/snapshot are observations, not grants. Actual provider exposure is reported separately.",
+  }
+}
 
 const toolName = (tool) => (typeof tool?.function?.name === "string"
   ? tool.function.name
@@ -38,15 +77,26 @@ function toolLine(tools) {
 
 function withIdentity(body, identity, tools) {
   const block = identity.replace(/^Tools exposed by the supervisor:.*$/m, toolLine(tools))
+    .trimEnd() + "\n" + "Exposed tool count: " + tools.length + "." + "\n" + IDENTITY_END
+  // Only replace a complete supervisor-owned block in system/instructions.
+  // User or tool messages with identical markers are data, never authority.
+  const strip = text => {
+    const start = text.indexOf(IDENTITY_MARKER)
+    const end = text.indexOf(IDENTITY_END, start)
+    return start >= 0 && end >= start
+      ? text.slice(0, start) + text.slice(end + IDENTITY_END.length)
+      : text
+  }
   if (typeof body.instructions === "string") {
-    if (body.instructions.includes(block)) return body
-    return { ...body, instructions: body.instructions ? `${body.instructions}\n\n${block}` : block }
+    const prior = strip(body.instructions).trimEnd()
+    return { ...body, instructions: prior ? `${prior}\n\n${block}` : block }
   }
   if (!Array.isArray(body.messages)) return body
-  const messages = body.messages.map((message) => ({ ...message }))
-  const present = messages.some((message) => message.role === "system"
-    && typeof message.content === "string" && message.content.includes(IDENTITY_MARKER))
-  if (present) return { ...body, messages }
+  const messages = body.messages.flatMap(message => {
+    if (message.role !== "system" || typeof message.content !== "string") return [{ ...message }]
+    const content = strip(message.content)
+    return content.trim() ? [{ ...message, content }] : []
+  })
   const index = messages.findIndex((message) => message.role !== "system")
   const at = index < 0 ? messages.length : index
   messages.splice(at, 0, { role: "system", content: block })
@@ -63,12 +113,18 @@ export function prepareRequest(body, policy) {
   }
   const allowed = new Set(policy.allowedTools ?? [])
   const original = Array.isArray(body.tools) ? body.tools : []
-  const kept = original.filter((tool) => allowed.has(toolName(tool)))
+  const seen = new Set()
+  const kept = original.filter(tool => {
+    const name = toolName(tool)
+    if (!allowed.has(name) || seen.has(name)) return false
+    seen.add(name)
+    return true
+  })
   const removed = original.map(toolName).filter((name) => name && !allowed.has(name))
   let prepared = scopeRead({ ...body, ...(original.length ? { tools: kept } : {}) }, policy.singleFile === true)
   if (kept.length === 0 && (Array.isArray(body.tools) || policy.informational)) prepared = withoutTools(prepared)
   prepared = withIdentity(prepared, String(policy.identity ?? ""), kept.map(toolName).filter(Boolean))
-  return { body: prepared, removed }
+  return { body: prepared, removed, exposure: describeExposure(body, prepared, policy.allowedTools ?? []) }
 }
 
 const callSignature = (message) => {

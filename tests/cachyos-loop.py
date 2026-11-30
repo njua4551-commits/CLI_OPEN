@@ -40,6 +40,10 @@ def main():
             assert result.returncode == 0, result.stderr
             report = json.loads(result.stdout)
             assert report["reads"] == 3, report
+            native = report["native_capabilities"]
+            assert native["requests_observed"] == 4
+            assert native["first_request"]["exposed"] == ["read"]
+            assert native["last_request"]["exposed"] == []
             assert "Final answer after the guard." in report["answer"]
             assert "Native execution guard: reserving a final textual answer" in result.stderr
             with sqlite3.connect(root / "state/task.sqlite") as db:

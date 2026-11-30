@@ -452,7 +452,8 @@ def main(argv=None):
                           "authorized": module["authorized_tools"](informational=informational,
                                                                     project=project, responses=responses),
                           "inventory": rows,
-                          "note": "Presentation only; execution permissions remain with the supervisor and OpenCode."},
+                          "source": "profile-template",
+                          "note": "Not a live native inventory. Successful supervised tasks report native_capabilities with registry and provider exposure; no execution grant."},
                          indent=2))
     elif options.command == "find-skills":
         catalog = runpy.run_path(str(Path(__file__).with_name("skill_catalog.py")))

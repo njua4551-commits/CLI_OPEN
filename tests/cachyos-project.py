@@ -80,6 +80,11 @@ def main():
             assert result.returncode == 0, result.stderr
             report = json.loads(result.stdout)
             assert report["reads"] == 1 and report["answer"] == MARKER
+            native = report["native_capabilities"]
+            assert native["first_request"]["exposed"] == ["glob", "grep", "read"]
+            assert native["registry"]["status"] in ("observed", "unavailable")
+            if native["registry"]["status"] == "observed":
+                assert {"glob", "grep", "read"} <= set(native["registry"]["registered"])
             git = ["git", "-c", "user.name=CLI Open Fixture", "-c", "user.email=fixture@example.invalid",
                    "-C", str(project)]
             for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "Fixture"]):
@@ -93,6 +98,7 @@ def main():
             assert result.returncode == 0, result.stderr
             report = json.loads(result.stdout)
             assert report["reads"] == 3 and len(report["changes"]) == 2
+            assert report["native_capabilities"]["last_request"]["callable"] == []
             assert (project / "overview.txt").read_text() == OVERVIEW
             candidate = subprocess.run(
                 [launch, "validate-proposal", "--approve", report["approval"], str(project), "--",

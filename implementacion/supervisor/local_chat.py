@@ -106,7 +106,8 @@ def chat(options, dispatch):
                 "history_pairs_sent": count, "history_pairs_saved": len(data["history"]),
                 "scope_expires": True, "file_turn_retained": False,
                 "reserved_turns": data["reserved"], "turn_limit": data["limit"],
-                "state": str(options.state.absolute()), "usage": ACCEPT["usage"](task)}
+                "state": str(options.state.absolute()), "usage": ACCEPT["usage"](task),
+                "native_capabilities": report.get("native_capabilities")}
 
 
 def revoke(options):

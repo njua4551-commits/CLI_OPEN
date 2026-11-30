@@ -157,7 +157,15 @@ export function registerPanel(context, execute = startSupervisor) {
     const summary = typeof data.answer === "string" ? data.answer :
       JSON.stringify(data, null, 2)
     const usage = data.usage ? "\nUsage: " + JSON.stringify(data.usage) : ""
-    await dialog.alert({ title, message: clipped(summary) + usage + "\n\nPrivate report: " + result.path })
+    const native = data.native_capabilities
+    const exposure = native?.last_request
+    const observation = exposure && Array.isArray(exposure.exposed)
+      ? "\nNative exposure (last request): " + exposure.exposed.length + " — " +
+        (exposure.exposed.map(name => clean(String(name))).join(", ") || "none") +
+        "\nRegistry: " + clean(String(native.registry?.status ?? "unavailable")) +
+        "; registration is not permission."
+      : ""
+    await dialog.alert({ title, message: clipped(summary) + usage + clipped(observation, 600) + "\n\nPrivate report: " + result.path })
   }
   const model = async () => {
     if (!config.profile) throw new Error("Relaunch with --profile pointing to the existing private OAuth profile.")

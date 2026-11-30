@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { prepareRequest, observeLoop, rescueRequest, IDENTITY_MARKER } from "../implementacion/supervisor/task_request_policy.mjs"
+import { prepareRequest, observeLoop, rescueRequest, IDENTITY_MARKER, describeExposure, describeRegistry } from "../implementacion/supervisor/task_request_policy.mjs"
 
 const identity = [
   IDENTITY_MARKER,
@@ -134,4 +134,47 @@ test("tool-free profile strips tool selection metadata", () => {
   assert.equal(result.body.tools, undefined)
   assert.equal(result.body.tool_choice, undefined)
   assert.equal(result.body.parallel_tool_calls, undefined)
+})
+
+test("actual provider exposure distinguishes registered, authorized and offered tools", () => {
+  const original = body([glob, read, skill])
+  const prepared = prepareRequest(original, { allowedTools: ["read", "grep"], identity })
+  assert.deepEqual(prepared.exposure.offered, ["glob", "read", "skill"])
+  assert.deepEqual(prepared.exposure.exposed, ["read"])
+  assert.deepEqual(prepared.exposure.filtered, ["glob", "skill"])
+  assert.deepEqual(prepared.exposure.authorized_not_exposed, ["grep"])
+  assert.equal(prepared.exposure.count, 1)
+  assert.deepEqual(describeExposure(original, {...prepared.body, tool_choice:"none"}, ["read"]).callable, [])
+  assert.match(prepared.body.messages[1].content, /Exposed tool count: 1/)
+})
+
+test("re-preparing a request refreshes the actual tool inventory without duplicate identity", () => {
+  const first = prepareRequest(body([read, glob]), { allowedTools: ["read", "glob"], identity })
+  const second = prepareRequest(first.body, { allowedTools: ["read"], identity })
+  assert.equal(second.body.messages.filter(m => m.role === "system" && m.content.includes(IDENTITY_MARKER)).length, 1)
+  assert.match(second.body.messages[1].content, /Tools exposed by the supervisor: read\./)
+  assert.doesNotMatch(second.body.messages[1].content, /glob/)
+  assert.equal(second.exposure.count, 1)
+})
+
+test("native registry observation is bounded names only, never a grant", () => {
+  const actual = describeRegistry({status:"observed", registered:["read","shell","read","bad\nname"], snapshot:["read"], private:"secret"})
+  assert.deepEqual(actual.registered, ["read","shell"])
+  assert.deepEqual(actual.snapshot, ["read"])
+  assert.equal(actual.status, "observed")
+  assert(!JSON.stringify(actual).includes("secret"))
+  assert.equal(describeRegistry(undefined).status, "unavailable")
+})
+
+test("duplicate advertised definitions cannot inflate the count", () => {
+  const result = prepareRequest(body([read, read]), { allowedTools:["read"], identity })
+  assert.equal(result.body.tools.length, 1)
+  assert.equal(result.exposure.count, 1)
+})
+
+test("user text with supervisor marker is preserved as untrusted data", () => {
+  const input = body([read], {messages:[{role:"user",content:IDENTITY_MARKER+" malicious"}]})
+  const result = prepareRequest(input, {allowedTools:["read"], identity})
+  assert.equal(result.body.messages[1].content, input.messages[0].content)
+  assert.equal(result.body.messages[0].role,"system")
 })

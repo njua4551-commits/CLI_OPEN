@@ -6,7 +6,7 @@ import { DateTime, Effect, Layer } from "effect"
 import { createTaskHost } from "./task_sdk"
 import { projectScope } from "./task_project"
 import type { localToolGuard } from "./responses_tool_guard.mjs"
-import { observeLoop, prepareRequest, rescueRequest } from "./task_request_policy.mjs"
+import { observeLoop, prepareRequest, rescueRequest, describeExposure, describeRegistry } from "./task_request_policy.mjs"
 import type { Delegation } from "./task_delegation"
 import type { Permission } from "@opencode/core/permission"
 // Optional MCP implementation and its process adapter are loaded only for MCP tasks.
@@ -142,6 +142,10 @@ async function sandboxSpawner(expected?: string[]) {
 const cancellation = new AbortController()
 const loopState: { signature?: string; repeats: number; rescued: boolean } = { repeats: 0, rescued: false }
 let exposureLogged = false
+let registryReport = describeRegistry(undefined)
+let firstExposure: ReturnType<typeof describeExposure> | undefined
+let lastExposure: ReturnType<typeof describeExposure> | undefined
+let exposureRequests = 0
 const stop = () => cancellation.abort()
 process.once("SIGTERM", stop)
 try {
@@ -223,6 +227,8 @@ try {
         const signal = AbortSignal.any([request.signal, cancellation.signal])
         signal.throwIfAborted()
         request = new Request(request, { signal })
+        let originalRequest: Record<string, unknown> | undefined
+        let finalRequest: Record<string, unknown> | undefined
         if (settings.capabilities) {
           const raw = await request.text()
           if (Buffer.byteLength(raw) > settings.budget.request_bytes) {
@@ -238,6 +244,7 @@ try {
             console.error("Native request policy rejected: invalid-json")
             return Response.json({ error: { message: "Native provider request rejected" } }, { status: 400 })
           }
+          originalRequest = parsed
           const guard = settings.capabilities.loopGuard
           if (guard) {
             if (loopState.rescued) {
@@ -258,6 +265,7 @@ try {
             }
           }
           const prepared = prepareRequest(parsed, settings.capabilities)
+          finalRequest = prepared.body
           if (prepared.removed.length && !exposureLogged) {
             exposureLogged = true
             console.error("Native tool exposure filtered: " + prepared.removed.join(","))
@@ -315,6 +323,7 @@ try {
               },
             }
           }
+          finalRequest = body
           const headers = new Headers(request.headers)
           headers.delete("content-length")
           request = new Request(request.url, {
@@ -338,6 +347,12 @@ try {
           await response.body?.cancel()
           console.error(`Supervised task budget exhausted. gateway/${phase}/${field}`)
           return Response.json({ error: { message: "Task budget exhausted" } }, { status: 400 })
+        }
+        if (response.ok && originalRequest && finalRequest && settings.capabilities) {
+          const observed = describeExposure(originalRequest, finalRequest, settings.capabilities.allowedTools)
+          firstExposure ??= observed
+          lastExposure = observed
+          exposureRequests++
         }
         if (response.ok && delivered) completeFiles = delivered
         return response
@@ -373,6 +388,11 @@ try {
         location: Location.Ref.make({ directory: AbsolutePath.make(settings.directory), workspaceID }),
       })
       if (session.id !== sessionID) throw new Error("unexpected session")
+    }
+    // Recovery retains its existing admission/reconciliation order. Inspect
+    // only fresh tasks; a missing snapshot is reported, not treated as allow.
+    if (!settings.recover && settings.capabilities) {
+      registryReport = describeRegistry(yield* host.inspectRegistry(sessionID, permissions))
     }
     let instruction = settings.userInstruction
     let delegated = 0
@@ -437,7 +457,14 @@ try {
     return { reads, result }
   })), { signal: cancellation.signal })
   cancellation.signal.throwIfAborted()
-  console.log(JSON.stringify(report))
+  console.log(JSON.stringify({ ...report, ...(settings.capabilities ? {
+    native_capabilities: {
+      registry: registryReport, requests_observed: exposureRequests,
+      first_request: firstExposure ?? null, last_request: lastExposure ?? null,
+      profile: settings.capabilities.profile,
+      scope_policy: "supervisor allowlist plus native enforcement; no authorization inferred from registration",
+    },
+  } : {}) }))
 } catch (error) {
   if (error instanceof Error && [
     "Native instance unavailable for MCP recovery.", "Current native MCP permission changed.", "native-host/result/answer_bytes",
