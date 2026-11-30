@@ -11,13 +11,23 @@ INPUT_LIMIT = runpy.run_path(str(HERE / "text_budgets.py"))["STAGE_INPUT"]
 
 
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in ("infer", "validate"):
+    if len(sys.argv) != 2 or sys.argv[1] not in ("infer", "validate", "local-run"):
         return 2
     try:
         raw = sys.stdin.buffer.read(INPUT_LIMIT + 1)
         if len(raw) > INPUT_LIMIT:
             raise ValueError("stage input too large")
         settings = json.loads(raw)
+        if sys.argv[1] == "local-run":
+            argv = settings["argv"]
+            if (not isinstance(argv, list) or not argv or argv[0] != "run"
+                    or not all(isinstance(item, str) for item in argv)
+                    or "--prompt-stdin" in argv or "--remote-url" in argv
+                    or any(item.startswith("--remote-url=") for item in argv)
+                    or int(argv[argv.index("--seconds") + 1]) != settings["seconds"]):
+                raise ValueError("invalid local stage arguments")
+            supervisor = runpy.run_path(str(HERE / "__main__.py"))
+            return supervisor["main"](argv)
         if sys.argv[1] == "infer":
             chat = runpy.run_path(str(HERE / "chatgpt_text.py"))
             options = SimpleNamespace(command="chatgpt-propose", profile=Path(settings["profile"]),

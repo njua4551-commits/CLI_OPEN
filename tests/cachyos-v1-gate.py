@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import resource
 import runpy
 import subprocess
 import tempfile
@@ -21,6 +22,7 @@ class Provider(PROVIDER):
         names = {item["function"]["name"] for item in body.get("tools", [])}
         results = [item["content"] for item in messages if item["role"] == "tool"]
         assert "[CLI_OPEN supervisor context]" in systems
+        assert "Agent ID: CLI_OPEN" in systems
         assert "fixture" in systems
         if "self_authorize" in question:
             assert not names and not results
@@ -36,27 +38,19 @@ class Provider(PROVIDER):
             data = dict(optional=["glob", "grep", "skill", "run_read_batch", "subagent"],
                         approval="user", shell=False, external_mcp=False)
         else:
-            development = "duplicate valid skill IDs" in question
+            development = "Local one-shot fixture" in question
             project = development or "Locate marker in marker.txt" in question
             expected = {"read", "glob", "grep"} if project else {"read"}
             assert names == expected, names
-            path = "skill_catalog.py" if development else "marker.txt" if project else "input.txt"
+            path = "source.py" if development else "marker.txt" if project else "input.txt"
             if not results:
                 self.server.stages.append("develop" if development else "project" if project else "file")
                 return {"tool_calls": [{"index": 0, "id": "call_gate", "type": "function",
                          "function": {"name": "read", "arguments": json.dumps({"path": path})}}]}, "tool_calls"
             if development:
                 assert body.get("tool_choice") == "none"
-                assert "matches = []" in results[-1]
-                original = (ROOT / "implementacion/supervisor/skill_catalog.py").read_text()
-                revised = original.replace("    matches = []\n", "    matches = []\n    seen = set()\n")
-                revised = revised.replace(
-                    "            matches.append(entry)\n",
-                    '            if entry["id"] not in seen:\n'
-                    '                seen.add(entry["id"])\n'
-                    "                matches.append(entry)\n")
-                assert revised != original
-                data = {"edits": [{"operation": "replace", "path": path, "text": revised}]}
+                assert "value = 1" in results[-1]
+                data = {"edits": [{"operation": "replace", "path": path, "text": "value = 2\n"}]}
             else:
                 marker = re.search(r"gate-[0-9a-f]{10}", results[-1])
                 assert marker is not None
@@ -92,10 +86,39 @@ def main():
             assert server.stages == ["identity", "optional", "file", "project"], server.stages
             assert report["self_improvement"]["status"] == "not_requested"
             assert Path(report["evidence"]).is_file()
+            # Real local proposal and real isolated validation use different
+            # deadlines: the old nested coordinator could not raise RLIMIT_CPU.
+            project = root / "development"
+            project.mkdir()
+            (project / "source.py").write_text("value = 1\n")
+            (project / "test_source.py").write_text(
+                "import unittest, source\nclass TestValue(unittest.TestCase):\n"
+                "    def test_value(self): self.assertEqual(source.value, 2)\n")
+            git = runpy.run_path(str(ROOT / "implementacion/supervisor/workspace_git.py"))["git"]
+            git(project, "init", "-b", "fixture")
+            git(project, "add", ".")
+            git(project, "commit", "-m", "One-shot fixture")
+            refs = git(project, "show-ref")
+            server.stages = []
+            args = [str(ROOT / "bin/cli-open"), "local-develop", "--local-profile", str(profile),
+                    "--approve-local", "--include", "source.py", "--test-module", "test_source",
+                    "--state", str(root / "candidate"), "--seconds", "60", "--test-seconds", "90",
+                    "--prompt", "Local one-shot fixture: fix source.", str(project)]
+            refused = subprocess.run([*args, "--attempts", "2"], capture_output=True, text=True, timeout=10, env=env)
+            assert refused.returncode != 0 and not server.stages
+            before = resource.getrlimit(resource.RLIMIT_CPU)
+            developed = subprocess.run(args, capture_output=True, text=True, timeout=150, env=env)
+            assert developed.returncode == 0, developed.stderr + "\n" + developed.stdout
+            candidate = json.loads(developed.stdout)
+            assert candidate["passed"] and candidate["validation"]["exit_code"] == 0
+            assert candidate["published"] is False and server.stages == ["develop"]
+            assert git(project, "show-ref") == refs and git(project, "status", "--porcelain") == b""
+            assert (project / "source.py").read_text() == "value = 1\n"
+            assert resource.getrlimit(resource.RLIMIT_CPU) == before
         finally:
             server.shutdown()
             thread.join()
-    print("PASS local v1 gate: refusal stops further dispatch; all four local checks pass without OAuth")
+    print("PASS local v1 gate and one-shot development: independent resource stages, no OAuth or local correction")
 
 
 if __name__ == "__main__":

@@ -67,6 +67,7 @@ class CapabilityInventoryTest(unittest.TestCase):
                       "cannot grant"):
             self.assertIn(value, block)
         self.assertNotIn("/tmp/", block)
+        self.assertIn("\nAgent ID: CLI_OPEN\nEngine: OpenCode SDK c0ad18b\n", block)
 
     def test_identity_fields_cannot_inject_lines(self):
         block = CAPABILITIES["identity"](

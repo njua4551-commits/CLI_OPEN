@@ -382,19 +382,13 @@ export function registerPanel(context, execute = startSupervisor) {
       const module = await ask("Fixed Python unittest module", "Choose an existing test module, not model-supplied commands.", "tests.test_example")
       if (!/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(module)) throw new Error("Invalid unittest module.")
       const state = join(config.reports, "local-candidate-" + randomUUID())
-      const attempts = await select("Local proposal attempts", [
-        {title: "One proposal", value: "1"}, {title: "One proposal plus one correction", value: "2"},
-        {title: "Up to three proposals", value: "3"},
-      ])
-      if (!["1", "2", "3"].includes(attempts)) throw cancelled
       await confirm("Authorize a bounded local proposal and isolated test.\nProject: " + project +
         "\nFiles: " + files.join(", ") + "\nTest: python3 -B -m unittest " + module +
-        "\nAttempts: " + attempts + (attempts !== "1" ? "; bounded failed-test feedback to local model." : "") +
+        "\nOne local proposal only. Automatic correction is available in ChatGPT development." +
         "\nNo application, elevated privileges or publication.")
       await show("Local reviewed development", await run(["local-develop", "--local-profile=" + localProfile,
         ...filesArgs(files), "--test-module=" + module, "--state=" + state, "--approve-local",
-        "--attempts=" + attempts, ...(attempts === "1" ? [] : ["--approve-test-feedback"]),
-        "--prompt-stdin", project], prompt))
+        "--attempts=1", "--prompt-stdin", project], prompt))
     },
     async develop() {
       const selected = await model()
@@ -434,7 +428,7 @@ export function registerPanel(context, execute = startSupervisor) {
     ["guided", "Guided local task (preview)", "Model recommends a read-only profile; user approves exact scope"],
     ["capabilities", "Inspect capabilities", "Read-only profile inventory without inference"],
     ["localDevelop", "Local development candidate (preview)", "Local proposal and isolated fixed unittest; no publication"],
-    ["develop", "Develop and test candidate", "Reviewed edits; isolated Python test; no push"],
+    ["develop", "ChatGPT development and correction", "OAuth reviewed edits; isolated Python tests; no push"],
     ["memory", "Project memory", "Local selective context and path lookup"],
     ["skills", "Find skills", "Public catalog search only"],
   ]

@@ -299,8 +299,8 @@ def main(argv=None):
     local_prompt.add_argument("--prompt-stdin", action="store_true")
     local_develop.add_argument("--seconds", type=int, default=240)
     local_develop.add_argument("--test-seconds", type=int, default=90)
-    local_develop.add_argument("--attempts", type=int, choices=(1, 2, 3), default=1)
-    local_develop.add_argument("--approve-test-feedback", action="store_true")
+    local_develop.add_argument("--attempts", type=int, choices=(1,), default=1,
+                               help="Local development is single-attempt; use chatgpt-develop for correction")
     local_develop.add_argument("--model-context-tokens", type=int, default=8192)
     local_develop.add_argument("--model-output-tokens", type=int, default=768)
     local_develop.add_argument("source", type=Path)
@@ -544,7 +544,8 @@ def main(argv=None):
                     if len(raw) > 4096:
                         raise ValueError("local instruction too large")
                     options.prompt = raw.decode("utf-8")
-                result = local["chat"](options, main)
+                dispatch = runpy.run_path(str(Path(__file__).with_name("local_acceptance.py")))["dispatch_supervised"]
+                result = local["chat"](options, lambda argv: dispatch(argv, main))
             else:
                 result = local["revoke"](options)
         except KeyboardInterrupt:
@@ -562,9 +563,11 @@ def main(argv=None):
                     if len(raw) > 4096:
                         raise ValueError("local instruction exceeds 4096 bytes")
                     options.prompt = raw.decode("utf-8")
-                result = module["develop"](options, main, bubblewrap_command)
+                result = module["develop"](options, lambda argv: module["dispatch_supervised"](argv, main),
+                                           bubblewrap_command)
             else:
-                result = module["qualify"](options, main, bubblewrap_command)
+                result = module["qualify"](options, lambda argv: module["dispatch_supervised"](argv, main),
+                                           bubblewrap_command)
         except KeyboardInterrupt:
             print("Local qualification cancelled; no publication.", file=sys.stderr)
             return 130

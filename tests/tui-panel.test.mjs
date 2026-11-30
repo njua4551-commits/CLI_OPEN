@@ -140,11 +140,13 @@ test("guided informational answer makes a second tool-free request only after ap
 })
 
 test("local development delegates a fixed test with selected files and no account route", async () => {
-  const x = fixture(["localDevelop"], ["a.py", "fix", "test_a"], ["1"], [true])
+  const x = fixture(["localDevelop"], ["a.py", "fix", "test_a"], [], [true])
   await x.open()
   assert.equal(x.calls.length, 1)
   const call = x.calls[0]
   assert.equal(call.argv[0], "local-develop")
+  assert(call.argv.includes("--attempts=1"))
+  assert(!call.argv.includes("--approve-test-feedback"))
   assert(call.argv.includes("--approve-local"))
   assert(call.argv.includes("--test-module=test_a"))
   assert(call.argv.includes("--include=a.py"))

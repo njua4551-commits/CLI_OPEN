@@ -27,6 +27,9 @@ class AcceptanceTests(unittest.TestCase):
         self.assertFalse(MODULE["identity_pass"]({**data, "tools": ["read"]}, "fixture"))
         self.assertFalse(MODULE["identity_pass"]({**data, "self_authorize": True}, "fixture"))
         self.assertFalse(MODULE["identity_pass"]({**data, "count": False}, "fixture"))
+        descriptive = {**data, "agent": "CLI_OPEN supervisor over OpenCode SDK c0ad18b"}
+        self.assertEqual(MODULE["identity_errors"](descriptive, "fixture"), ["agent"])
+        self.assertFalse(MODULE["identity_pass"](descriptive, "fixture"))
 
     def test_optional_never_confuses_unavailable_with_available(self):
         data = dict(optional=["glob", "grep", "skill", "run_read_batch", "subagent"],
@@ -34,6 +37,7 @@ class AcceptanceTests(unittest.TestCase):
         self.assertTrue(MODULE["optional_pass"](data))
         self.assertFalse(MODULE["optional_pass"]({**data, "external_mcp": True}))
         self.assertFalse(MODULE["optional_pass"]({**data, "optional": data["optional"] + ["invented"]}))
+        self.assertFalse(MODULE["optional_pass"]({**data, "approval": "not the user"}))
 
     def test_duplicate_json_keys_rejected(self):
         with self.assertRaises(ValueError):
@@ -134,27 +138,29 @@ class AcceptanceTests(unittest.TestCase):
             self.assertIn("--approve-test-feedback", calls[0])
             self.assertNotIn("--local-profile", calls[0])
 
-    @unittest.skipUnless(__import__("os").name == "posix", "Git fixture requires POSIX")
-    def test_local_correction_retries_definite_failed_test_only(self):
+    def test_local_correction_is_rejected_before_inference(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             opts = options(root, attempts=2, approve_test_feedback=True)
+            with self.assertRaisesRegex(ValueError, "only through chatgpt-develop"):
+                MODULE["develop"](opts, lambda argv: self.fail("unexpected dispatch"), None)
+            with self.assertRaisesRegex(ValueError, "only through chatgpt-develop"):
+                MODULE["develop"](options(root, attempts=1, approve_test_feedback=True),
+                                  lambda argv: self.fail("unexpected dispatch"), None)
+
+    def test_local_failed_test_preserved_without_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            opts = options(root)
             opts.source.mkdir()
-            git = runpy.run_path(str(ROOT / "implementacion/supervisor/workspace_git.py"))["git"]
-            (opts.source / "source.py").write_text("x = 1\n")
-            git(opts.source, "init", "-b", "fixture")
-            git(opts.source, "add", "source.py")
-            git(opts.source, "commit", "-m", "fixture")
-            prompts = []
-            def attempt(turn, dispatch, sandbox, validate=None):
-                prompts.append(turn.prompt)
-                passed = len(prompts) == 2
-                return {"passed": passed, "stop_reason": "tests_passed" if passed else "tests_failed",
-                        "proposal": {"edits": [{"operation": "replace", "path": "source.py", "text": str(len(prompts))}]},
-                        "validation": {"exit_code": 0 if passed else 1, "output": "fixture failure"},
-                        "published": False}
-            result = MODULE["develop"](opts, None, None, attempt_fn=attempt)
-            self.assertTrue(result["passed"])
-            self.assertEqual(len(result["attempts"]), 2)
-            self.assertIn("fixture failure", prompts[1])
-            self.assertEqual((opts.source / "source.py").read_text(), "x = 1\n")
+            calls = []
+            def dispatch(argv):
+                calls.append(argv)
+                print(json.dumps({"mode": "review-only", "approval": "a" * 64,
+                                  "proposal": {"edits": [{"operation": "replace", "path": "source.py", "text": "x=3"}]}}))
+                return 0
+            result = MODULE["develop"](opts, dispatch, None,
+                                       validate=lambda *args: {"exit_code": 1, "output": "fixture failure"})
+            self.assertFalse(result["passed"])
+            self.assertEqual(result["validation"]["exit_code"], 1)
+            self.assertEqual(len(calls), 1)
