@@ -1,3 +1,9 @@
+# Follow-up: incomplete recovery state
+
+CachyOS audit of 39cfd31 passed the truncation, OAuth identity and synthetic correction fixtures plus Portable/Linux. OpenCode stopped on the 5s outer watchdog in d0710-task.py for incomplete initialization; precise delay cause was not measured. Reject impossible recovery state (missing or shorter than SQLite header) before SDK source verification, Bun hash or resource admission, then repeat the check after admission and retain all original binding/authentication/native checks. New focused test and integration assertions: no provider call, no state changes, exact rejection. Record elapsed time and flag >5s; the invalid-state test has a bounded 20s watchdog, never treats a timeout as success. The recovery fixture runs early before heavy synthetic development. No real model or OAuth qualification claimed.
+
+---
+
 # Follow-up: OAuth context and fail-fast qualification
 
 The real text bridge now builds its own profile-specific identity before dispatch. Verify one exact text input, zero callable tools, no invented native inventory count, and the existing request byte ceiling including the prefix. The offline test does not prove how a real account model responds. OpenCode regression fixture runs earlier; no suite is removed. After all deterministic suites and the Qwen gate pass, and with explicit authorization, send the nine questions together through chatgpt-ask in one OAuth generation; only then consider the existing gated self-improvement. No automatic publication.

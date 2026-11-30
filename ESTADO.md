@@ -1,3 +1,9 @@
+# Latest local audit follow-up
+
+39cfd31: all three CI suites PASS, local Portable/Linux PASS, truncation (1 and 3 slots), OAuth identity and synthetic correction PASS; local OpenCode stopped on incomplete recovery timeout. Release qualification remains blocked. The next candidate addresses fail-fast recovery preflight and fixture diagnostics; local reproduction and real inference gates remain pending.
+
+---
+
 # Estado vigente del candidato (2026-11-30)
 
 La revisión independiente en CachyOS del commit `9ee62b08cca2350eb8d9488aeaab72a5f7a94db2` informó Portable/Linux/OpenCode PASS, registro SDK observado (65 herramientas), exposición filtrada (3 project-read; 0 informational), continuidad/revocación y desarrollo local de un intento PASS. [CI del SHA auditado](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46470220553). Qwen3-1.7B pasó identidad y falló capacidades opcionales; lecturas reales agotaron plazo; OAuth no se ejecutó. **Release V1 bloqueado.** Las cifras de consumo y latencia no se extrapolan entre protocolos distintos.

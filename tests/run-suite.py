@@ -86,6 +86,9 @@ def preflight(skip_oauth=False):
     # Fail fast on the regression blocking this release before larger fixtures.
     if (ROOT / ".fase1/opencode/packages/sdk/node_modules/effect").is_dir():
         python("tests/cachyos-consult.py")
+        # Run the recovery regression before the expensive development fixtures.
+        # The fixture has multiple independent bounded child deadlines.
+        run(sys.executable, "-I", "-B", "tests/d0710-task.py", timeout=300)
     python("tests/fase5-review.py")
     python("tests/cachyos-text-development.py")
     # Outer fixture timeout must exceed its bounded 180-second internal deadline.
@@ -97,7 +100,6 @@ def preflight(skip_oauth=False):
         run(bun, "--no-install", "tests/task-tool-journal.ts")
         run(bun, "--no-install", "tests/tui-native-loader.ts")
         python("tests/d079-sdk-admission.py")
-        python("tests/d0710-task.py")
         python("tests/cachyos-run.py")
         python("tests/cachyos-loop.py")
         run(sys.executable, "-I", "-B", "tests/cachyos-v1-gate.py", timeout=150)

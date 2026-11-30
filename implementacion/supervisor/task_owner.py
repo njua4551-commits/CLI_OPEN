@@ -73,6 +73,16 @@ def private_info(path, *, directory=False):
     return info
 
 
+def check_recovery_shape(state, ledger):
+    """Cheap read-only rejection, never authorization or a substitute for reopening."""
+    private_info(state, directory=True)
+    info = private_info(ledger)
+    # A SQLite database requires at least its 100-byte database header.
+    # Empty/short interrupted initializations cannot own a recoverable task.
+    if info.st_size < 100:
+        raise EnvironmentUnavailable("Incomplete supervised recovery state; no task started.")
+
+
 def reopen_binding(ledger, identity, recovery_key):
     private_info(ledger)
     with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
@@ -273,6 +283,31 @@ def run_owned(options, sandbox, stack):
         remote_env[name] = transport["credential"](os.environ.pop(name, None))
     elif options.approve_remote or not 1 <= options.port <= 65535:
         raise ValueError("invalid local destination or remote approval")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", options.identity):
+        raise ValueError("invalid task identity")
+
+    state = options.state.absolute()
+    ledger_module = runpy.run_path(str(HERE.parent / "gateway" / "task_ledger.py"))
+    ledger_module["validate_ancestors"](state.parent)
+    if any(
+        state.is_relative_to(Path(directory).resolve())
+        for directory in ("/usr/bin", "/usr/lib", "/usr/lib64", "/lib", "/lib64", "/proc", "/dev")
+    ):
+        raise ValueError("trusted state must be outside the sandbox mounts")
+    token = os.environ.get("CLI_OPEN_TASK_RECOVERY_TOKEN")
+    if (token is not None and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token)
+            or options.recover and token is None):
+        raise ValueError("invalid supervised recovery credential")
+    recovery_key = hashlib.sha256(token.encode("ascii")).hexdigest() if token else None
+    native_db, workspace_dir, ledger = (state / name for name in ("native.sqlite", "workspace", "task.sqlite"))
+    loop_limit = getattr(options, "loop_limit", 3)
+    loop_rescue = not getattr(options, "no_loop_rescue", False)
+    if type(loop_limit) is not int or not 2 <= loop_limit <= 8:
+        raise ValueError("invalid loop limit")
+    # A missing/empty recovery state cannot authorize any work. Reject before
+    # Git checkout verification, binary hashing and resource admission.
+    if options.recover:
+        check_recovery_shape(state, ledger)
     # Verify the actual pinned checkout, not an unrelated doctor invocation.
     pins = json.loads((HERE.parent / "pins.json").read_text(encoding="utf-8"))
     reason = runpy.run_path(str(HERE / "runtime_integrity.py"))["sdk_source_reason"](
@@ -297,29 +332,10 @@ def run_owned(options, sandbox, stack):
     with bun.open("rb") as binary:
         if hashlib.file_digest(binary, "sha256").hexdigest() != BUN_SHA:
             raise EnvironmentUnavailable("Pinned Bun checksum mismatch; refusing execution.")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", options.identity):
-        raise ValueError("invalid task identity")
-
-    state = options.state.absolute()
-    ledger_module = runpy.run_path(str(HERE.parent / "gateway" / "task_ledger.py"))
-    ledger_module["validate_ancestors"](state.parent)
-    if any(
-        state.is_relative_to(Path(directory).resolve())
-        for directory in ("/usr/bin", "/usr/lib", "/usr/lib64", "/lib", "/lib64", "/proc", "/dev")
-    ):
-        raise ValueError("trusted state must be outside the sandbox mounts")
-    token = os.environ.get("CLI_OPEN_TASK_RECOVERY_TOKEN")
-    if (token is not None and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token)
-            or options.recover and token is None):
-        raise ValueError("invalid supervised recovery credential")
-    recovery_key = hashlib.sha256(token.encode("ascii")).hexdigest() if token else None
-    native_db, workspace_dir, ledger = (state / name for name in ("native.sqlite", "workspace", "task.sqlite"))
-    loop_limit = getattr(options, "loop_limit", 3)
-    loop_rescue = not getattr(options, "no_loop_rescue", False)
-    if type(loop_limit) is not int or not 2 <= loop_limit <= 8:
-        raise ValueError("invalid loop limit")
     if options.recover:
-        private_info(state, directory=True)
+        # Recheck after admission. All existing binding, credential, scope,
+        # policy, budget and native database checks still apply.
+        check_recovery_shape(state, ledger)
         session, workspace, saved = reopen_binding(ledger, options.identity, recovery_key)
     source = options.source.absolute()
     if options.recover and saved.get("source") != str(source):

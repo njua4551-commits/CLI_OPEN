@@ -42,6 +42,7 @@ class Provider(BaseHTTPRequestHandler):
         return delta, finish
 
     def do_POST(self):
+        self.server.provider_requests = getattr(self.server, "provider_requests", 0) + 1
         assert self.path == "/v1/chat/completions"
         assert self.headers.get("Authorization") == self.authorization
         raw = self.rfile.read(int(self.headers["Content-Length"]))
@@ -183,8 +184,19 @@ def main():
                 invalid_ledger.chmod(0o600)
                 invalid = recover.copy()
                 invalid[invalid.index(str(state))] = str(invalid_state)
-                result = subprocess.run(invalid, capture_output=True, timeout=5, env=env)
+                before_requests = server.provider_requests
+                before_files = sorted(item.name for item in invalid_state.iterdir())
+                started = time.monotonic()
+                # Separate the wall-clock watchdog from the security assertion.
+                # Report the old 5s latency threshold; a timeout is never PASS.
+                result = subprocess.run(invalid, capture_output=True, timeout=20, env=env)
+                elapsed = time.monotonic() - started
+                print(json.dumps({"recovery_rejection": name, "seconds": round(elapsed, 3),
+                                  "over_previous_5s": elapsed > 5}), flush=True)
                 assert result.returncode == 1 and not result.stdout
+                assert b"Incomplete supervised recovery state" in result.stderr, result.stderr
+                assert server.provider_requests == before_requests
+                assert sorted(item.name for item in invalid_state.iterdir()) == before_files
                 assert invalid_ledger.read_bytes() == content
 
             with sqlite3.connect(state / "task.sqlite") as db:
