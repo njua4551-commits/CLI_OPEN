@@ -146,6 +146,8 @@ let registryReport = describeRegistry(undefined)
 let firstExposure: ReturnType<typeof describeExposure> | undefined
 let lastExposure: ReturnType<typeof describeExposure> | undefined
 let exposureRequests = 0
+let outputTruncated = false
+let terminalFinish: string | null = null
 const stop = () => cancellation.abort()
 process.once("SIGTERM", stop)
 try {
@@ -190,7 +192,10 @@ try {
         value => Effect.sync(() => value.close()),
       )
       guardedFetch = localToolGuard(endpoint, settings.model, toolNames, globalThis.fetch,
-        (stage: string, check: string) => console.error("Native Responses rejected: " + stage + "/" + check), journal,
+        (stage: string, check: string) => {
+          if (check === "output_length") outputTruncated = true
+          console.error("Native Responses rejected: " + stage + "/" + check)
+        }, journal,
         settings.budget)
     }
     const mcp = settings.mcp && mcpModule && (yield* Effect.acquireRelease(
@@ -427,6 +432,13 @@ try {
     }
     mark("session_idle")
     const history = yield* host.message.list({ sessionID, order: "asc" })
+    const lastAssistant = history.data.findLast(message => message.type === "assistant")
+    if (lastAssistant?.type === "assistant") {
+      terminalFinish = lastAssistant.finish ?? null
+      if (lastAssistant.finish === "length" || lastAssistant.rawFinish === "length" ||
+          lastAssistant.rawFinish === "max_output_tokens") outputTruncated = true
+    }
+    if (outputTruncated) throw new Error("native-host/result/output-length")
     const parts = history.data.flatMap((message) => message.type === "assistant" ? message.content : [])
     const complete = parts.findLast((part) => part.type === "tool" && part.name === "read" && part.state.status === "completed")
     if (mcp) yield* Effect.sync(mcp.reconcile)
@@ -457,7 +469,7 @@ try {
     return { reads, result }
   })), { signal: cancellation.signal })
   cancellation.signal.throwIfAborted()
-  console.log(JSON.stringify({ ...report, ...(settings.capabilities ? {
+  console.log(JSON.stringify({ ...report, finish_reason: terminalFinish, ...(settings.capabilities ? {
     native_capabilities: {
       registry: registryReport, requests_observed: exposureRequests,
       first_request: firstExposure ?? null, last_request: lastExposure ?? null,
@@ -466,6 +478,10 @@ try {
     },
   } : {}) }))
 } catch (error) {
+  if (outputTruncated) {
+    console.log(JSON.stringify({ native_failure: "output_length" }))
+    console.error("Model output truncated (output token limit); no answer or proposal accepted.")
+  }
   if (error instanceof Error && [
     "Native instance unavailable for MCP recovery.", "Current native MCP permission changed.", "native-host/result/answer_bytes",
     "native-host/result/read_page_bytes", "native-host/result/session-outcome", "native-host/result/read-not-completed",

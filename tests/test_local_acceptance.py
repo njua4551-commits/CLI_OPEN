@@ -168,3 +168,16 @@ class AcceptanceTests(unittest.TestCase):
             self.assertFalse(result["passed"])
             self.assertEqual(result["validation"]["exit_code"], 1)
             self.assertEqual(len(calls), 1)
+
+    def test_truncated_local_gate_stops_without_parsing_partial_json(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            calls = []
+            def dispatch(argv):
+                calls.append(argv)
+                print(json.dumps({"local_error": "output_length"}))
+                return 1
+            rows = MODULE["qualification_steps"](options(root), root, dispatch, "fixture")
+            self.assertEqual(rows[0]["reason"], "output_length")
+            self.assertFalse(rows[0]["passed"])
+            self.assertEqual(len(calls), 1)

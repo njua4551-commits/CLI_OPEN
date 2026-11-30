@@ -242,3 +242,7 @@ For the experimental local Responses read-only profile, `bin/cli-open run PROJEC
 `run` checks the pinned SDK revision, lockfile and tracked source before gateway admission, using the same read-only check as doctor. This does not attest installed dependencies or prevent concurrent local changes; full dependency integrity remains pending.
 
 `local-chat-status` reports counters only; `local-chat-resolve --confirm-consumed` acknowledges an uncertain turn without refund or inference. Both require the same `--local-profile` and `--state`. `local-chat --without-history` explicitly omits prior text for that turn (no deletion); do not combine with `--approve-history`. TUI commands: /cli-open-status, /cli-open-resolve, /cli-open-chat-no-history. Local coordinated inference uses one captured port/model pair; a changed profile requires a new conversation. No automatic retries. Qualification has an explicit `--upstream-timeout` (default 120, max 300, within task deadline); record any different timeout when comparing results.
+
+### Output termination diagnostics
+
+The native host records the pinned SDK's normalized finish reason. A verified output-token cutoff is terminal and cannot be parsed as a proposal or added to local chat history; the reservation is retained. No output budget is automatically increased and no retry is triggered. Resource reports distinguish sampled aggregate CPU monitoring from a hard aggregate quota (not implemented).

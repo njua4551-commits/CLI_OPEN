@@ -27,7 +27,7 @@ def main():
                     or int(argv[argv.index("--seconds") + 1]) != settings["seconds"]):
                 raise ValueError("invalid local stage arguments")
             supervisor = runpy.run_path(str(HERE / "__main__.py"))
-            return supervisor["main"](argv)
+            return supervisor["main"](argv, local_stage=True)
         if sys.argv[1] == "infer":
             chat = runpy.run_path(str(HERE / "chatgpt_text.py"))
             options = SimpleNamespace(command="chatgpt-propose", profile=Path(settings["profile"]),

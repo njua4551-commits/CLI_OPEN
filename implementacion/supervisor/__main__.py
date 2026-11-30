@@ -178,7 +178,7 @@ def qualify_linux():
     return 0
 
 
-def main(argv=None):
+def main(argv=None, *, local_stage=False):
     parser = argparse.ArgumentParser(
         description="CLI_OPEN supervisor. PLAN displays the active profile without host tools.",
     )
@@ -524,6 +524,11 @@ def main(argv=None):
                     options.state = Path(tempfile.mkdtemp(prefix="cli-open-run-", dir="/tmp")) / "task"
                     print("Private task state: " + str(options.state), file=sys.stderr)
             owner["run"](options, bubblewrap_command)
+        except owner["NativeOutputTruncated"] as error:
+            if local_stage:
+                print(json.dumps({"local_error": "output_length"}))
+            print(error, file=sys.stderr)
+            return 1
         except (owner["ResourceAdmissionError"], owner["EnvironmentUnavailable"]) as error:
             print(error, file=sys.stderr)
             return 1

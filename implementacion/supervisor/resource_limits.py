@@ -266,6 +266,10 @@ class Governor:
             "enforced": self.enforced,
             "cgroup": self.cgroup_path,
             "advisory": self.advisory(),
+            "cpu_guarantees": {"per_process_rlimit": self.mode == "enforce",
+                               "hard_aggregate_rate": False,
+                               "exact_aggregate_cpu": False,
+                               "aggregate_monitor_sampled": self.mode == "enforce"},
             "admission": self.admission,
         }
 

@@ -20,6 +20,8 @@ class Provider(fixture["Provider"]):
         users = [message["content"] for message in body["messages"] if message["role"] == "user"]
         assert users and "What are you?" in users[-1]
         assert "The only authorized file is input.txt" not in users[-1]
+        if getattr(self.server, "truncate", False):
+            return {"content": "partial fixture answer"}, "length"
         return {"content": "I am CLI_OPEN's supervised local agent."}, "stop"
 
 
@@ -51,8 +53,19 @@ def main():
                 assert "read" in native["registry"]["registered"]
             assert "CLI_OPEN" in report["answer"]
             assert "read-not-completed" not in result.stderr
+            assert report["finish_reason"] == "stop"
             with sqlite3.connect(root / "state/task.sqlite") as db:
                 assert db.execute("SELECT status FROM operation").fetchall() == [("complete",)]
+            server.truncate = True
+            cut = subprocess.run(
+                [str(ROOT / "bin/cli-open"), "run", "--informational", "--state", str(root / "cut"),
+                 "--port", str(server.server_port), "--model", "fixture", "--seconds", "60",
+                 "--prompt", "What are you?", "--max-requests", "1"],
+                capture_output=True, text=True, timeout=90)
+            assert cut.returncode == 1 and not cut.stdout, cut.stderr + cut.stdout
+            assert "output token limit" in cut.stderr, cut.stderr
+            with sqlite3.connect(root / "cut/task.sqlite") as db:
+                assert db.execute("SELECT count(*) FROM operation").fetchone() == (1,)
         finally:
             server.shutdown()
             thread.join()

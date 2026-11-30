@@ -113,6 +113,9 @@ def stage_result(raw, returncode):
             result = json.loads(raw)
         except (ValueError, UnicodeError, RecursionError):
             result = None
+        if result == {"local_error": "output_length"}:
+            raise DevelopmentDiagnostic("Model output truncated (output token limit); no answer or proposal accepted.",
+                                        phase="local-inference")
         chat = runpy.run_path(str(HERE / "chatgpt_text.py"))
         if (isinstance(result, dict) and set(result) in ({"error"}, {"error", "dispatches"})
                 and isinstance(result["error"], str) and result["error"] in chat["NATIVE_DIAGNOSTICS"]):

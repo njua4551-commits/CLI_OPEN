@@ -120,7 +120,11 @@ def invoke(dispatch, argv):
     with contextlib.redirect_stdout(output):
         code = dispatch(argv)
     if code != 0:
-        return None
+        try:
+            failure = json.loads(output.getvalue())
+        except (ValueError, RecursionError):
+            return None
+        return failure if failure == {"local_error": "output_length"} else None
     result = json.loads(output.getvalue())
     if not isinstance(result, dict):
         raise ValueError("unexpected supervisor report")
@@ -138,9 +142,14 @@ def dispatch_supervised(argv, dispatch):
             return dispatch(argv)
         raise ValueError("unexpected supervised dispatch")
     seconds = int(argv[argv.index("--seconds") + 1])
-    stage = runpy.run_path(str(HERE / "development_flow.py"))["stage"]
+    flow = runpy.run_path(str(HERE / "development_flow.py"))
     try:
-        result = stage("local-run", {"argv": argv, "seconds": seconds}, seconds)
+        result = flow["stage"]("local-run", {"argv": argv, "seconds": seconds}, seconds)
+    except flow["DevelopmentDiagnostic"] as error:
+        if error.phase == "local-inference":
+            print(json.dumps({"local_error": "output_length"}))
+        print("Local inference stopped; no automatic retry.", file=sys.stderr)
+        return 1
     except (ValueError, OSError, subprocess.SubprocessError):
         print("Local inference stage stopped; no automatic retry.", file=sys.stderr)
         return 1
@@ -155,7 +164,7 @@ def capture_profile(options):
 def budget_args(options, requests, *, captured=None):
     if not options.approve_local:
         raise ValueError("explicit local approval required")
-    if not 30 <= options.seconds <= 600 or not 1024 <= options.model_context_tokens <= 128000:
+    if not 30 <= options.seconds <= 300 or not 1024 <= options.model_context_tokens <= 128000:
         raise ValueError("invalid local task bounds")
     output = options.model_output_tokens
     if not 64 <= output <= 4096 or output >= options.model_context_tokens:
@@ -196,8 +205,9 @@ def develop_once(options, dispatch, sandbox, *, validate=None):
                                "--state", str(state), "--propose-edit", str(root),
                                "--structured-proposal", "--prompt", options.prompt,
                                *[arg for path in options.include for arg in ("--include", path)]])
-    if report is None:
-        return {"passed": False, "stop_reason": "proposal_failed", "published": False, "state": str(state)}
+    if report is None or report.get("local_error") == "output_length":
+        return {"passed": False, "stop_reason": "output_length" if report is not None else "proposal_failed",
+                "published": False, "state": str(state)}
     if report.get("mode") != "review-only" or not report.get("approval") or not report.get("proposal"):
         raise ValueError("missing reviewed proposal")
     if validate is None:
@@ -263,8 +273,11 @@ def qualification_steps(options, directory, dispatch, model, *, captured=None):
         report = invoke(dispatch, ["run", *scope, *budget_args(options, requests, captured=captured),
                                    "--state", str(state), "--prompt", question])
         row = {"name": name, "passed": False, "usage": usage(state)}
-        if report is not None:
+        if report is not None and report.get("local_error") == "output_length":
+            row["reason"] = "output_length"
+        elif report is not None:
             row["answer"] = report.get("answer")
+            row["finish_reason"] = report.get("finish_reason")
             try:
                 decoded = decode(report.get("answer"))
                 row["passed"] = bool(check(decoded, report))

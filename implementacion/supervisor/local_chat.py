@@ -100,6 +100,8 @@ def chat(options, dispatch):
         report = ACCEPT["invoke"](dispatch, argv)
         if report is None:
             raise ValueError("turn did not complete; reservation retained")
+        if report.get("local_error") == "output_length":
+            raise STORE["ChatDiagnostic"]("Model output truncated; reservation retained. Inspect or acknowledge the uncertain turn.")
         answer = STORE["checked_text"](report.get("answer"), STORE["MAX_PAIR_BYTES"], screen=False)
         # Do not carry file-derived turns into future turns with revoked scope.
         if not scoped:

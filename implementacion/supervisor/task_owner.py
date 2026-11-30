@@ -35,6 +35,10 @@ class EnvironmentUnavailable(ValueError):
     """Only fixed, non-sensitive environment diagnostics may use this type."""
 
 
+class NativeOutputTruncated(EnvironmentUnavailable):
+    """Fixed terminal diagnostic; partial model output cannot be reviewed."""
+
+
 @contextmanager
 def managed(command, *, graceful=False, **options):
     parent = os.getpid()
@@ -547,7 +551,12 @@ def run_owned(options, sandbox, stack):
         if gateway.poll() is not None or time.monotonic() >= deadline:
             raise TimeoutError("task gateway ended or deadline expired")
         time.sleep(0.025)
-    if host.returncode != 0 or gateway.poll() is not None or time.monotonic() >= deadline:
+    if host.returncode != 0:
+        output.seek(0)
+        if output.read(128).strip() == b'{"native_failure":"output_length"}':
+            raise NativeOutputTruncated("Model output truncated (output token limit); no answer or proposal accepted. No automatic retry.")
+        raise ValueError("native task failed")
+    if gateway.poll() is not None or time.monotonic() >= deadline:
         raise ValueError("native task failed")
     governor.poll(force=True)
     output.seek(0)
