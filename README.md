@@ -246,3 +246,5 @@ For the experimental local Responses read-only profile, `bin/cli-open run PROJEC
 ### Output termination diagnostics
 
 The native host records the pinned SDK's normalized finish reason. A verified output-token cutoff is terminal and cannot be parsed as a proposal or added to local chat history; the reservation is retained. No output budget is automatically increased and no retry is triggered. Resource reports distinguish sampled aggregate CPU monitoring from a hard aggregate quota (not implemented).
+
+The same terminal policy distinguishes a matching incomplete Responses event with reason max_output_tokens in the local Responses gateway and the ChatGPT text transport. OAuth correction preserves the preceding tested candidate if its correction is cut; the diagnostic is not evidence of real OAuth qualification.

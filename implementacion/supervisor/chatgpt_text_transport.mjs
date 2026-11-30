@@ -75,7 +75,12 @@ function streamValidator(model, budget, metrics) {
     if (typeof event?.type !== "string") rejectStream("invalid-event-type")
     if (event.type === "error") rejectStream("provider-error-event")
     if (event.type === "response.failed") rejectStream("response-failed")
-    if (event.type === "response.incomplete") rejectStream("response-incomplete")
+    if (event.type === "response.incomplete") {
+      const end = event.response
+      if (id && end?.id === id && end.model === responseModel && end.status === "incomplete" &&
+          end.incomplete_details?.reason === "max_output_tokens") rejectStream("output-length")
+      rejectStream("response-incomplete")
+    }
     // Tool argument events are not legal in this text-only profile, even
     // when a malformed stream omits the corresponding output-item event.
     if (event.type.startsWith("response.function_call_arguments.") ||

@@ -480,3 +480,10 @@ test("private spool open failure cancels the response without releasing a partia
   assert.equal(gate.state.completed, false)
   assert.equal(gate.state.answer, null)
 })
+
+test("verified incomplete max_output_tokens has a distinct terminal diagnostic", () => {
+  const incomplete = event({type:"response.incomplete", response:{id:"r1", model, status:"incomplete",
+    incomplete_details:{reason:"max_output_tokens"}}})
+  assert.throws(() => validateStream(created + delta("partial") + incomplete, model), /output-length/)
+  assert.throws(() => validateStream(created + incomplete.replace('"r1"', '"wrong"'), model), /response-incomplete/)
+})

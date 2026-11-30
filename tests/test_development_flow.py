@@ -258,6 +258,26 @@ class DevelopmentTests(unittest.TestCase):
         self.assertIsNone(result["attempts"][-1]["requests"])
         self.assertEqual(next(responses), "unused")
 
+    def test_truncated_oauth_correction_preserves_last_tested_candidate(self):
+        edits = [{"operation": "replace", "path": "example.py", "text": "VALUE = 2\n"}]
+        calls = []
+        def infer(*_):
+            calls.append(1)
+            if len(calls) == 1:
+                return {"requests": 1, "answer": "first"}
+            raise self.flow["DevelopmentDiagnostic"](
+                "ChatGPT output truncated (max_output_tokens). No automatic retry.",
+                dispatches=1, phase="inference")
+        result = self.flow["develop"](self.options(attempts=3), None, infer=infer,
+                                      review=lambda *_args, **_kwargs: {
+                                          "approval": "reviewed", "proposal": {"edits": edits}},
+                                      validate=lambda *_: {"tree": "candidate", "exit_code": 1, "output": "failed"})
+        self.assertEqual(result["stop_reason"], "correction_output_length")
+        self.assertEqual(result["proposal"]["edits"], edits)
+        self.assertEqual(result["requests"], 2)
+        self.assertEqual(len(calls), 2)
+        self.assertFalse(result["published"])
+
     def test_partial_edits_and_candidate_amendment(self):
         module = runpy.run_path(str(HERE / "task_proposal.py"))
         files = {"example.py": b"VALUE = 1\n# keep\n", "other.py": b"LIMIT = 1\n"}

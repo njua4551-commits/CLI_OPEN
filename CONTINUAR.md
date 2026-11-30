@@ -1,6 +1,6 @@
 # Output termination follow-up
 
-Verify Chat Completions finish_reason=length with synthetic data. No partial proposal, no automatic retry, no refund. Direct CLI reports fixed diagnostics; qualify-v1 records output_length. Check the pinned SDK's finish mapping on the actual host and record any unclassified provider variant. Responses-specific cutoff classification is a separate follow-up.
+Verify Chat Completions finish_reason=length with synthetic data. No partial proposal, no automatic retry, no refund. Direct CLI reports fixed diagnostics; qualify-v1 records output_length. Check the pinned SDK's finish mapping on the actual host and record any unclassified provider variant. Responses-specific cutoff classification is implemented in the local gateway/guard and OAuth transport; verify the synthetic fixtures, including wrong response identity and preserved candidate.
 
 ---
 

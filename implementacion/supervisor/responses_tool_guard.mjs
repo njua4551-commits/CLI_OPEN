@@ -213,6 +213,8 @@ function toolStreamValidator(model, advertised, previous, budget, generationToke
       return
     }
     if (!id || (event.response?.id !== undefined && event.response.id !== id)) fail()
+    // The gateway emits this terminal diagnostic after matching the upstream identity.
+    if (event.type === "error" && event.code === "output_length") fail("output_length")
     if (event.type === "response.output_item.added" || event.type === "response.output_item.done") {
       const item = event.item
       if (!object(item) || !["function_call", "message", "reasoning"].includes(item.type) ||

@@ -583,10 +583,14 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                         diagnostic = str(exc) if isinstance(exc, BudgetRejected) else type(exc).__name__
                         print(f"rejected: stream/{diagnostic}", file=sys.stderr, flush=True)
                         try:
-                            message = (b'event: error\ndata: {"type":"error","code":"gateway_error",'
-                                       b'"message":"Responses stream incomplete"}\n\n'
-                                       if responses is not None else
-                                       b'data: {"error":"local gateway rejected the request"}\n\n')
+                            if responses is not None and isinstance(exc, responses["OutputLength"]):
+                                message = (b'event: error\ndata: {"type":"error","code":"output_length",'
+                                           b'"message":"Responses output token limit"}\n\n')
+                            else:
+                                message = (b'event: error\ndata: {"type":"error","code":"gateway_error",'
+                                           b'"message":"Responses stream incomplete"}\n\n'
+                                           if responses is not None else
+                                           b'data: {"error":"local gateway rejected the request"}\n\n')
                             self.wfile.write(message)
                             self.wfile.flush()
                         except OSError:

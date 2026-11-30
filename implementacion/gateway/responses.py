@@ -24,6 +24,12 @@ EVENT_TYPES = {
     "response.completed", "response.incomplete", "response.failed", "error",
 } | SUMMARY_EVENTS.keys()
 TERMINAL_ERRORS = {"response.incomplete", "response.failed", "error"}
+
+
+class OutputLength(ValueError):
+    """A verified provider incomplete event reports max_output_tokens."""
+
+
 ITEM_FIELDS = {
     "message": {"type", "role", "content", "id", "status", "phase"},
     "function_call": {"type", "id", "call_id", "name", "arguments", "namespace"},
@@ -228,6 +234,13 @@ def relay(response, model, sink, cancelled, max_bytes, check_usage, *, max_event
         if kind in SUMMARY_EVENTS:
             check_summary(event, kind)
         if kind in TERMINAL_ERRORS:
+            end = event.get("response")
+            if (kind == "response.incomplete" and identifier is not None and isinstance(end, dict)
+                    and end.get("id") == identifier and end.get("model") == model
+                    and end.get("status") == "incomplete"
+                    and isinstance(end.get("incomplete_details"), dict)
+                    and end["incomplete_details"].get("reason") == "max_output_tokens"):
+                raise OutputLength("Responses output token limit")
             raise ValueError("Responses upstream did not complete")
         if kind == "response.created":
             header = event.get("response")

@@ -121,6 +121,8 @@ try {
     else if (status === 404) diagnostic = "ChatGPT model or Responses route unavailable."
     else if (status === 429) diagnostic = "ChatGPT quota or rate limit reached."
     else if (networkFailure) diagnostic = "ChatGPT network or TLS connection failed, or the provider redirected."
+    else if (gate.state.streamCheck === "output-length")
+      diagnostic = "ChatGPT output truncated (max_output_tokens). No automatic retry."
     else if (transport.startsWith("stream-") || transport === "completed")
       diagnostic = "ChatGPT returned an invalid or incomplete response."
     else if (transport === "request-validation") diagnostic = "Native request rejected by the text transport."

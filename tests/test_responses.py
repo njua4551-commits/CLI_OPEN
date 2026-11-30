@@ -34,6 +34,21 @@ def summary(kind, value):
 
 
 class ResponsesTest(unittest.TestCase):
+    def test_output_length_requires_established_response_identity(self):
+        identity = dict(id="fixture", model="fixture")
+        created = encode(dict(type="response.created", response=identity))
+        incomplete = {**identity, "status": "incomplete",
+                      "incomplete_details": {"reason": "max_output_tokens"}}
+        for end, error in ((incomplete, RESPONSES["OutputLength"]),
+                           ({**incomplete, "id": "wrong"}, ValueError),
+                           ({**incomplete, "incomplete_details": {"reason": "content_filter"}}, ValueError)):
+            output = []
+            with self.assertRaises(error) as raised:
+                RESPONSES["relay"](Stream(created + encode(dict(type="response.incomplete", response=end))),
+                                   "fixture", output.append, threading.Event(), 8192, None)
+            self.assertIs(type(raised.exception), error)
+            self.assertEqual(output, [created])
+
     def test_gateway_reserves_only_the_pending_journal_payload(self):
         ledger = runpy.run_path(str(GATEWAY / "task_ledger.py"))["Ledger"]
         with tempfile.TemporaryDirectory() as directory:

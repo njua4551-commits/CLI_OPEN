@@ -50,6 +50,7 @@ NATIVE_DIAGNOSTICS = frozenset((
     "ChatGPT quota or rate limit reached.",
     "ChatGPT network or TLS connection failed, or the provider redirected.",
     "ChatGPT returned an invalid or incomplete response.",
+    "ChatGPT output truncated (max_output_tokens). No automatic retry.",
     "Native request rejected by the text transport.",
     "Native generation could not resolve the model or renew ChatGPT authorization.",
 ))

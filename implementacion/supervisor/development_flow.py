@@ -323,6 +323,8 @@ def develop(options, sandbox, *, infer=None, review=None, validate=None):
             stop_reason = ("correction_cancelled" if isinstance(error, KeyboardInterrupt)
                            else "correction_timeout" if isinstance(error, TimeoutError)
                                 or receipt.get("diagnostic") == "Native operation timed out. No automatic retry."
+                           else "correction_output_length" if receipt.get("diagnostic") ==
+                                "ChatGPT output truncated (max_output_tokens). No automatic retry."
                            else "correction_preflight_rejected" if receipt["requests"] == 0
                            else "correction_inference_failed" if receipt["requests"] == 1
                            else "correction_inference_uncertain")

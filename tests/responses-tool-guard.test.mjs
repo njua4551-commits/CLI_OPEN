@@ -283,3 +283,19 @@ test("guard spools thousands of fragmented Unicode events and applies independen
   await assert.rejects(admission(makeRequest({ ...base, max_output_tokens: 513 })))
   assert.equal(reports.at(-1), "generation_tokens")
 })
+
+test("gateway output-length error closes the native guard without accepting partial tools", async () => {
+  const endpoint = "http://127.0.0.1:1234/v1/responses"
+  const checks = []
+  let sends = 0
+  const guard = localToolGuard(endpoint, "fixture", allowed, async () => {
+    sends++
+    return new Response(sse([created, {type:"error", code:"output_length", message:"Responses output token limit"}]),
+      {headers: {"content-type":"text/event-stream"}})
+  }, (stage, check) => checks.push(check))
+  const request = () => new Request(endpoint, {method:"POST", body:JSON.stringify(base)})
+  await assert.rejects(guard(request()))
+  await assert.rejects(guard(request()))
+  assert.equal(sends, 1)
+  assert(checks.includes("output_length"))
+})
