@@ -140,6 +140,23 @@ test("contract failure reports a fixed stage and check without tool data and clo
   assert.equal(sends, 0)
 })
 
+test("cancelled response never commits calls for native execution", async () => {
+  const endpoint = "http://127.0.0.1:1234/v1/responses"
+  const controller = new AbortController()
+  let admitted = 0, completed = 0
+  const guard = localToolGuard(endpoint, "fixture", allowed, async () => {
+    controller.abort()
+    return new Response(toolStream, { headers: { "content-type": "text/event-stream" } })
+  }, () => {}, {
+    begin() { admitted++; return 1 },
+    finish() { completed++ },
+  })
+  await assert.rejects(guard(new Request(endpoint, { method: "POST",
+    body: JSON.stringify(base), signal: controller.signal })))
+  assert.equal(admitted, 1)
+  assert.equal(completed, 0)
+})
+
 
 test("SDK catalog is projected onto the read-only profile before dispatch", async () => {
   const extra = { ...read, name: "sdk_extra", description: "unselected native function" }

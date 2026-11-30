@@ -1,10 +1,13 @@
 """Validate the Responses summary subset before relaying upstream events."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+import hashlib
 import http.client
 import io
 import json
 from pathlib import Path
 import runpy
+import sqlite3
+import tempfile
 import threading
 import unittest
 from unittest.mock import patch
@@ -31,6 +34,23 @@ def summary(kind, value):
 
 
 class ResponsesTest(unittest.TestCase):
+    def test_gateway_reserves_only_the_pending_journal_payload(self):
+        ledger = runpy.run_path(str(GATEWAY / "task_ledger.py"))["Ledger"]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "task.sqlite"
+            with ledger.open(path, "fixture", (3, 4096, 512, "fixture|responses", 12345), 30,
+                             create=True) as task, closing(sqlite3.connect(path)) as db:
+                db.execute("CREATE TABLE native_tool_round (id INTEGER, status TEXT, request_hash TEXT)")
+                body = b'{"input":[]}'
+                digest = hashlib.sha256(body).hexdigest()
+                self.assertIsNone(task.reserve(len(body), 8, responses_body=body))
+                db.execute("INSERT INTO native_tool_round VALUES (1, 'pending', ?)", (digest,))
+                db.commit()
+                self.assertIsNone(task.reserve(len(body), 8, responses_body=body.replace(b"[", b"{")))
+                self.assertEqual(task.reserve(len(body), 8, responses_body=body), 1)
+                self.assertIsNone(task.reserve(len(body), 8, responses_body=body))
+                self.assertEqual(db.execute("SELECT id, status FROM operation").fetchall(), [(1, "reserved")])
+
     def test_media_type_is_case_insensitive_and_model_remains_exact(self):
         identity = dict(id="fixture", model="fixture")
         data = encode(dict(type="response.created", response=identity))

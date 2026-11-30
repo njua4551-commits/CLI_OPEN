@@ -190,10 +190,20 @@ class Ledger:
         finally:
             db.close()
 
-    def reserve(self, size, tokens):
+    def reserve(self, size, tokens, *, responses_body=None):
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             requests, input_bytes, output_tokens = self.reserved(db)
+            # Standalone Responses clients have no native journal. When the
+            # supervisor installed one, bind this reservation to its exact wire
+            # payload in the same transaction that consumes the provider budget.
+            if responses_body is not None and db.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'native_tool_round'").fetchone():
+                pending = db.execute(
+                    "SELECT id, request_hash FROM native_tool_round WHERE status = 'pending' LIMIT 2"
+                ).fetchall()
+                if pending != [(requests + 1, hashlib.sha256(responses_body).hexdigest())]:
+                    return None
             # Never dispatch another remote operation after uncertainty.
             if ("|https|" in self.model or self.fresh_instruction) and db.execute(
                     "SELECT 1 FROM operation WHERE status != 'complete' LIMIT 1").fetchone():

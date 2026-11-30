@@ -46,7 +46,7 @@ export function openToolJournal(path: string, binding: Binding) {
   const db = new Database(path, { create: false, strict: true })
   let closed = false
   try {
-    db.exec("PRAGMA busy_timeout = 3000; PRAGMA synchronous = FULL")
+    db.exec("PRAGMA busy_timeout = 3000; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON")
     const task = () => {
       if (closed) return rejected()
       const rows = db.query<Task, []>("SELECT request_limit, expires, closed, model FROM task LIMIT 2").all()
@@ -74,7 +74,7 @@ export function openToolJournal(path: string, binding: Binding) {
     const calls = () => db.query<Call, []>(
       "SELECT call_hash, name, args_hash, result_hash FROM native_tool_call LIMIT 33").all()
 
-    const begin = db.transaction((body: RequestBody) => {
+    const begin = db.transaction((body: RequestBody, payload: string) => {
       const owner = assertOwner()
       const prior = rounds(), previous = calls()
       if (prior.length >= owner.request_limit || prior.some(r => r.status !== "complete" || r.terminal) ||
@@ -113,7 +113,7 @@ export function openToolJournal(path: string, binding: Binding) {
       }
       if (seenCalls.size !== previous.length || seenResults.size !== previous.length) return rejected()
       const id = prior.length + 1
-      db.run("INSERT INTO native_tool_round VALUES (?, 'pending', 0, ?)", [id, digest(body)])
+      db.run("INSERT INTO native_tool_round VALUES (?, 'pending', 0, ?)", [id, hash(payload)])
       return id
     })
 
@@ -122,7 +122,10 @@ export function openToolJournal(path: string, binding: Binding) {
     const finish = db.transaction((id: number, verified: Verified) => {
       assertOwner()
       const prior = rounds(), previous = calls(), last = prior.at(-1)
+      const operation = db.query<{ status: string }, [number]>(
+        "SELECT status FROM operation WHERE id = ?").get(id)
       if (!last || last.id !== id || last.status !== "pending" || prior.some(r => r.terminal) ||
+          operation?.status !== "complete" ||
           previous.some(c => c.result_hash === null) || !(verified.calls instanceof Map) ||
           previous.length + verified.calls.size > binding.maxCalls) return rejected()
       const keys = new Set(previous.map(c => c.call_hash))
@@ -138,7 +141,7 @@ export function openToolJournal(path: string, binding: Binding) {
         [verified.calls.size === 0 ? 1 : 0, id])
     })
     return {
-      begin: (body: RequestBody) => begin.immediate(body),
+      begin: (body: RequestBody, payload: string) => begin.immediate(body, payload),
       finish: (id: number, result: Verified) => finish.immediate(id, result),
       close() { if (!closed) { closed = true; db.close() } },
     }

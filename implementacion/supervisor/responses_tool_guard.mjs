@@ -309,12 +309,14 @@ export function localToolGuard(endpoint, model, names, send = globalThis.fetch, 
       const advertised = inspectRequest(body, model, allowed, history)
       // Match the gateway's documented default without forwarding arbitrary
       // provider-specific preview controls to the local provider.
-      const payload = JSON.stringify({ ...body, store: false })
+      const outgoing = { ...body, store: false }
+      const payload = JSON.stringify(outgoing)
       if (encoder.encode(payload).length > MAX_REQUEST) fail("request-size")
       const headers = new Headers(request.headers)
       headers.delete("content-length")
       stage = "journal-admission"
-      const round = journal?.begin(JSON.parse(payload))
+      request.signal.throwIfAborted()
+      const round = journal?.begin(outgoing, payload)
       stage = "gateway-dispatch"
       const response = await send(endpoint, { method: "POST", headers, body: payload,
         redirect: "error", signal: request.signal })
@@ -330,6 +332,7 @@ export function localToolGuard(endpoint, model, names, send = globalThis.fetch, 
       stage = "stream-validation"
       const verified = verifyToolStream(stream, model, advertised, history)
       stage = "journal-completion"
+      request.signal.throwIfAborted()
       journal?.finish(round, verified)
       for (const [id, call] of verified.calls) history.set(id, call)
       if (!verified.calls.size) closed = true

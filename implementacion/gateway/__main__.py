@@ -436,10 +436,10 @@ class TaskBudget:
         return (len(headers) == 1
                 and hmac.compare_digest(headers[0].encode("latin-1"), self.authorization))
 
-    def reserve(self, size, tokens):
+    def reserve(self, size, tokens, *, responses_body=None):
         with self.lock:
             if self.ledger is not None:
-                return self.ledger.reserve(size, tokens)
+                return self.ledger.reserve(size, tokens, responses_body=responses_body)
             if self.requests == 0 or size > self.input_bytes or tokens > self.output_tokens:
                 return None
             self.requests -= 1
@@ -511,7 +511,7 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                 if remote is not None and request.get("model") != model:
                     raise Rejected("remote model mismatch")
                 if task is not None:
-                    operation = task.reserve(len(raw), tokens)
+                    operation = task.reserve(len(raw), tokens, responses_body=raw if responses is not None else None)
                     if operation is None:
                         self.close_connection = True
                         self.reply(429, b'{"error":"task budget exhausted"}')
