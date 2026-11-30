@@ -44,6 +44,25 @@ class ChatGPTTextTests(unittest.TestCase):
         error = self.module["native_failure"](json.dumps({"error": message}).encode())
         self.assertIsNone(error.dispatches)
 
+    def test_oauth_identity_distinguishes_actual_text_scope(self):
+        options = SimpleNamespace(model="fixture")
+        budget = self.module["BUDGETS"]["selected"]()
+        pins = {"sdk_revision": "abcdef123456"}
+        prompt = self.module["identity_prompt"](options, "Nine questions", budget, pins)
+        for value in ("Agent ID: CLI_OPEN", "Provider: chatgpt-oauth", "Profile: oauth-text",
+                      "Tools exposed by the supervisor: none", "no direct file access",
+                      "1 request", "no hard output token cap", "not observed in this text profile"):
+            self.assertIn(value, prompt)
+        self.assertNotIn("65 tools", prompt)
+        self.assertEqual(prompt.count("[CLI_OPEN supervisor context]"), 1)
+        self.assertTrue(prompt.endswith("Nine questions"))
+
+    def test_oauth_identity_counts_against_existing_wire_budget(self):
+        budget = self.module["BUDGETS"]["selected"](SimpleNamespace(request_bytes=4096))
+        with self.assertRaises(ValueError):
+            self.module["identity_prompt"](SimpleNamespace(model="fixture"), "x" * 1800,
+                                           budget, {"sdk_revision": "abcdef123456"})
+
     def test_requires_both_approvals_before_access(self):
         for approval, output in ((False, False), (True, False), (False, True)):
             options = SimpleNamespace(approve_chatgpt=approval, accept_plan_output=output)

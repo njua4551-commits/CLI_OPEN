@@ -99,12 +99,37 @@ def inventory(*, informational=False, project=False, responses=False, skills=(),
 
 
 def identity(*, model, provider, engine, system, machine, profile, scope,
-             tools, budgets, isolation, memory="none in this task"):
-    """Render a compact, trusted block. Fields are single-line and bounded.
+             tools, budgets, isolation, memory="none in this task", text_only=False):
+    """Render compact supervisor-owned descriptive metadata, not authority.
 
-    The block is appended by the supervisor as a system-level message, so file
-    content cannot replace it. It contains no credentials or private paths.
+    Local tasks use a system message. The OAuth text bridge carries this
+    description as part of its single input, not a privileged system message.
+    Neither rendering grants permissions or contains private paths or credentials.
     """
+    if text_only and tools:
+        raise ValueError("text-only identity cannot advertise tools")
+    if text_only:
+        architecture = (
+            "Architecture: CLI_OPEN supervises OpenCode SDK; its separate OAuth text bridge admits one generation.",
+            "This profile has no callable tools, native tool inventory, filesystem, shell or live memory access.",
+            "Other local profiles may expose read, glob, grep, skill, run_read_batch or indirect subagent work after approval.",
+            "The user may select local profiles, public skill lookup or OAuth code proposal/review separately; none is callable here.",
+            "OAuth development can propose changes and bounded corrections; isolated validation and publication are separate.",
+            "External MCP and privilege broker are not qualified here; the model cannot activate capabilities.",
+            "Registered native tool count is not observed in this text profile. Do not infer it.",
+        )
+    else:
+        architecture = (
+            "Architecture: OpenCode runs tools; Gateway mediates inference; supervisor enforces scope and budgets.",
+            "Project memory: selective stored project facts, operator-managed; not model weights.",
+            "Conditional capability IDs (not necessarily exposed):",
+            "- glob: selected project search",
+            "- grep: selected project content search",
+            "- skill: selected skill, local Responses",
+            "- run_read_batch: local Responses Code Mode",
+            "- subagent: indirect read-only worker",
+            "The guided TUI can request a fresh approved profile. External MCP is unverified; shell/write are not authorized here.",
+        )
     visible = ", ".join(_field(name) for name in tools) or "none"
     block = "\n".join((
         "[CLI_OPEN supervisor context]",
@@ -118,15 +143,7 @@ def identity(*, model, provider, engine, system, machine, profile, scope,
         f"Budgets: {_field(budgets)}.",
         f"Isolation: {_field(isolation)}.",
         f"Memory: {_field(memory)}.",
-        "Architecture: OpenCode runs tools; Gateway mediates inference; supervisor enforces scope and budgets.",
-        "Project memory: selective stored project facts, operator-managed; not model weights.",
-        "Conditional capability IDs (not necessarily exposed):",
-        "- glob: selected project search",
-        "- grep: selected project content search",
-        "- skill: selected skill, local Responses",
-        "- run_read_batch: local Responses Code Mode",
-        "- subagent: indirect read-only worker",
-        "The guided TUI can request a fresh approved profile. External MCP is unverified; shell/write are not authorized here.",
+        *architecture,
         "Authority: user/operator approves; supervisor enforces. The model may recommend, never authorize.",
         "You cannot grant, widen, activate or bypass a capability. If a capability is missing,",
         "explain what you need; a new authorized task may be required. Never claim an unavailable tool.",

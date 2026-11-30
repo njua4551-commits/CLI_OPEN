@@ -83,6 +83,9 @@ def preflight(skip_oauth=False):
     python("implementacion/supervisor", "qualify-linux")
     mounts = [(bun, "/fixture/bun"), (cli, "/fixture/opencode"),
               (ROOT / "tests", "/tests"), (ROOT / "implementacion", "/implementacion")]
+    # Fail fast on the regression blocking this release before larger fixtures.
+    if (ROOT / ".fase1/opencode/packages/sdk/node_modules/effect").is_dir():
+        python("tests/cachyos-consult.py")
     python("tests/fase5-review.py")
     python("tests/cachyos-text-development.py")
     # Outer fixture timeout must exceed its bounded 180-second internal deadline.
@@ -97,7 +100,6 @@ def preflight(skip_oauth=False):
         python("tests/d0710-task.py")
         python("tests/cachyos-run.py")
         python("tests/cachyos-loop.py")
-        python("tests/cachyos-consult.py")
         run(sys.executable, "-I", "-B", "tests/cachyos-v1-gate.py", timeout=150)
         python("tests/cachyos-project.py")
         python("tests/cachyos-responses-project.py")

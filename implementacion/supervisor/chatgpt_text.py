@@ -116,6 +116,28 @@ def validate_profile(options):
     return profile
 
 
+def identity_prompt(options, prompt, budget, pins):
+    """Prefix real bridge metadata once at the actual dispatch boundary.
+
+    The wire contract remains one exact user input, no tools, no additional
+    system/developer messages, and no extra inference. The prefix is not an
+    execution policy and makes no claim about live model entitlement.
+    """
+    capabilities = runpy.run_path(str(HERE / "capabilities.py"))
+    block = capabilities["identity"](
+        model=options.model, provider="chatgpt-oauth",
+        engine=f"OpenCode SDK {pins['sdk_revision'][:7]}",
+        system=platform.system(), machine=platform.machine(), profile="oauth-text",
+        scope="explicitly disclosed text only; no direct file access", tools=(),
+        budgets=f"1 request; {budget['request_bytes']} input bytes; {budget['answer_bytes']} answer bytes; no hard output token cap",
+        isolation="text-only bridge; no execution authority",
+        memory="only supplied context; no live memory access", text_only=True,
+    )
+    combined = block + "\n[end CLI_OPEN supervisor context]\n\nTask input follows:\n" + prompt
+    BUDGETS["check_prompt"](combined, budget)
+    return combined
+
+
 def invoke(options, prompt=None):
     budget = BUDGETS["selected"](options)
     if prompt is not None:
@@ -125,6 +147,11 @@ def invoke(options, prompt=None):
     ledger = runpy.run_path(str(HERE.parent / "gateway/task_ledger.py"))
     ledger["validate_ancestors"](profile.parent)
     pins = json.loads((HERE.parent / "pins.json").read_text())
+    if prompt is not None:
+        try:
+            prompt = identity_prompt(options, prompt, budget, pins)
+        except ValueError:
+            raise NativeOperationError("Native request rejected by the text transport.", dispatches=0) from None
     sdk = ROOT / ".fase1/opencode/packages/sdk"
     bun = ROOT / ".fase1" / pins["bun"]["relative"]
     with bun.open("rb") as binary:
@@ -132,13 +159,9 @@ def invoke(options, prompt=None):
             raise NativeOperationError("SDK initialization failed: pinned Bun checksum mismatch.", dispatches=0)
     if not (sdk / "node_modules/effect").is_dir():
         raise NativeOperationError("SDK initialization failed: pinned dependencies unavailable.", dispatches=0)
-    env_git = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
-    def git(*args):
-        return subprocess.check_output(["/usr/bin/git", "-C", str(sdk.parent.parent), *args],
-                                       env=env_git, stderr=subprocess.DEVNULL, timeout=10).strip()
-    if (git("rev-parse", "HEAD").decode() != pins["sdk_revision"]
-            or git("hash-object", "bun.lock").decode() != pins["sdk_lock_git_hash"]
-            or git("status", "--porcelain", "--untracked-files=no")):
+    integrity = runpy.run_path(str(HERE / "runtime_integrity.py"))
+    reason = integrity["sdk_source_reason"](sdk.parent.parent, pins)
+    if reason is not None:
         raise NativeOperationError("SDK initialization failed: pinned source mismatch.", dispatches=0)
     operation = {"chatgpt-login": "login", "chatgpt-models": "models", "chatgpt-check": "check",
                  "chatgpt-propose": "propose"}.get(options.command)

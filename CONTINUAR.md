@@ -1,3 +1,9 @@
+# Follow-up: OAuth context and fail-fast qualification
+
+The real text bridge now builds its own profile-specific identity before dispatch. Verify one exact text input, zero callable tools, no invented native inventory count, and the existing request byte ceiling including the prefix. The offline test does not prove how a real account model responds. OpenCode regression fixture runs earlier; no suite is removed. After all deterministic suites and the Qwen gate pass, and with explicit authorization, send the nine questions together through chatgpt-ask in one OAuth generation; only then consider the existing gated self-improvement. No automatic publication.
+
+---
+
 # Follow-up: terminal cutoff (candidate, not release qualified)
 
 The 3fb068a audit passed 13/14 supplementary checks but the SDK continued after length and obscured the diagnostic. Verify the incremental stream observer and the pinned native fixture with both one and three request slots, exactly one actual provider call, no partial answer and no misleading budget exhaustion. The correction fixture now has an outer watchdog aligned to its own deadline and timing traces; its original timeout root cause is not proven. Do not run real inference until all deterministic checks pass.
