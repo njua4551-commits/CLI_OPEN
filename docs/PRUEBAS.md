@@ -2,9 +2,18 @@
 
 ## Supervised native integration checkpoint
 
-Base `dfdc390`. Portable passed with 115 discovered Python tests, including two skips, plus its auxiliary fixtures. Linux passed its synthetic isolation, gateway, concurrency, cancellation and recovery checks. The repeated-proposal regression submits the same two edits in reverse order and verifies two model receipts, one validation and no third dispatch or source write. The pinned Code Mode fixture passed tool selection, denied nested calls, call budget, time limit, output truncation and absence of fetch. OAuth account traffic was zero.
+Runtime `e95261f5fd905de7a992d01fca5169348b2e811c` passed hosted Portable, Linux and OpenCode. Local Portable passed with 115 discovered Python tests, including two skips, plus its auxiliary fixtures. Local Linux passed isolation, gateway, concurrency, cancellation and recovery checks. The repeated-proposal regression submits the same two edits in reverse order and verifies two model receipts, one validation and no third dispatch or source write. The pinned Code Mode fixture passed tool selection, denied nested calls, call budget, time limit, output truncation and absence of fetch. OAuth account traffic was zero. [CI](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46332730860)
 
-Run `python3 -I -B tests/f8-measure.py context --runs 2` to reproduce the selective-context fixture. Two runs measured 2.233 and 2.786 seconds, with median sampled process-tree RSS of 38,604,800 bytes. This fixture checks the byte budget, stale entry exclusion and untrusted context envelope. The experiment has no provider token telemetry or Code Mode comparison.
+Reproduce with `python3 -I -B tests/f8-measure.py WORKLOAD --runs 2`. The following synthetic workloads ran on a clean runtime checkout.
+
+| Workload | Observed result |
+|---|---|
+| `context` | 2.393 and 2.870 seconds. Median sampled process-tree RSS of 38,656,000 bytes. The fixture checks the byte budget, stale entry exclusion and untrusted context envelope. |
+| `search` | 13.303 and 13.858 seconds. Native glob, literal grep and paginated read passed alongside missing, ambiguous and denied cases. |
+| `matched-read` | Median 7.077 seconds native and 11.362 seconds supervised. Two provider requests and one observed tool call per run. Median request JSON estimates of 1,631 and 1,674 tokens, respectively. Both returned an estimated 14 tokens of tool output. |
+
+The estimates represent serialized synthetic requests and outputs. Provider token telemetry, a matched Code Mode workload, and measurements for skills, selective MCP, structural repo maps and delegation remain open.
+
 
 ## CachyOS Responses tool guard checkpoint validation
 
