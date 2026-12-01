@@ -305,3 +305,5 @@ bin/cli-open run /absolute/project --include example.py --local-profile /absolut
 ```
 
 This option does not widen file scope and cannot be combined with remote, batch, delegation, MCP, recovery or proposals. Native OAuth tool execution remains unqualified; guided OAuth uses bounded text snapshots, not tool calls.
+
+Run the deterministic portable suite from the repository root using `python3 -I -B tests/run-suite.py portable`. Do not rely on dotted `tests.*` imports with isolated Python mode; the runner uses unittest discovery and the existing Node fixtures. For the full pinned native integration use `python3 -I -B tests/run-suite.py opencode --skip-oauth` on the qualified Linux host with the prepared dependencies. Neither command performs a real model inference.

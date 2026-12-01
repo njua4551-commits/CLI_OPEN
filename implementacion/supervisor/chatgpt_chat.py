@@ -163,6 +163,20 @@ def infer_text(options, prompt, infer=None):
     return report
 
 
+# A reason is a display-only explanation, never a path or command. This
+# deliberately conservative screening is not a general secret detector.
+GUIDANCE_PATH = re.compile(r"(?i)(?:file://|[a-z]:[\\/]|(?:^|[\s`'\"(])(?:~?[\\/]|\.{1,2}[\\/])|\b[\w.-]+[\\/][\w.-]+)")
+
+
+def guidance_reason(value):
+    reason = checked_text(value, 512)
+    if GUIDANCE_PATH.search(reason) or any(ord(char) < 32 or 127 <= ord(char) <= 159
+                                          or char in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+                                          for char in reason):
+        raise ValueError("invalid guidance explanation")
+    return reason
+
+
 def parse_guidance(answer, catalog):
     """A recommendation is inert, even if model text claims approval."""
     def unique(pairs):
@@ -183,7 +197,7 @@ def parse_guidance(answer, catalog):
     if (value.get("kind") == "request" and set(value) == {"kind", "capability", "reason"}
             and isinstance(value["capability"], str) and value["capability"] in catalog):
         return {"kind": "request", "capability": value["capability"],
-                "reason": checked_text(value["reason"], 512, screen=False)}
+                "reason": guidance_reason(value["reason"])}
     raise ValueError("unsupported guidance response; no action authorized")
 
 
@@ -209,8 +223,10 @@ def guided_ask(options, infer=None):
         guidance = parse_guidance(report["answer"], catalog)
     except (ValueError, TypeError, RecursionError):
         # Preserve observed dispatch and usage; do not retry or execute.
-        return {**report, "mode": "text-ask-guided", "guidance": {"kind": "invalid"},
-                "native_session": False, "selected_files": [], "action_executed": False}
+        return {**report, "answer": "Invalid capability recommendation; no action started.",
+                "mode": "text-ask-guided", "guidance": {"kind": "invalid"},
+                "native_session": False, "selected_files": [], "action_executed": False,
+                "requires_operator_approval": False}
     return {**report, "answer": guidance.get("text", guidance.get("reason")),
             "mode": "text-ask-guided", "guidance": guidance, "native_session": False,
             "selected_files": [], "action_executed": False,

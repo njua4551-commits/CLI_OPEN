@@ -108,6 +108,20 @@ class ChatTests(unittest.TestCase):
         self.assertFalse(result["action_executed"])
         self.assertEqual(result["requests"], 1)
 
+    def test_guidance_rejects_sensitive_or_path_like_reason_without_echo(self):
+        for reason in ("/private/example", "src/main.py", "../outside", "C:\\Users\\fixture",
+                       "file:///fixture", "api_key=fixturesecret123", "bad\nreason", "bad\u202ereason"):
+            def infer(native, prompt):
+                self.calls.append((native, prompt))
+                return {"answer": json.dumps({"kind": "request", "capability": "selected-files",
+                                             "reason": reason}), "requests": 1}
+            result = self.module["ask"](self.opts(guided=True), infer)
+            self.assertEqual(result["guidance"], {"kind": "invalid"})
+            self.assertNotIn(reason, result["answer"])
+            self.assertFalse(result["action_executed"])
+            self.assertFalse(result["requires_operator_approval"])
+        self.assertEqual(len(self.calls), 8)
+
     def test_approved_selected_source_only(self):
         source = self.root / "project"
         source.mkdir()
