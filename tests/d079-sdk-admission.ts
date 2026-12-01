@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite"
 import { mkdtempSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { strict as assert } from "node:assert"
-import { OpenCode, AbsolutePath, Location } from "@opencode/sdk/effect"
+import { OpenCode, AbsolutePath, Location, Model, Provider } from "@opencode/sdk/effect"
 import { makeMemoryDriver } from "@opencode/core/environment/index"
 import { DateTime, Effect, Layer, Schema } from "effect"
 import { SystemPart, ToolDefinition } from "@opencode/ai/effect"
@@ -24,7 +24,7 @@ import { SessionCompaction } from "@opencode/core/session/compaction"
 import { Agent } from "@opencode/core/agent"
 import { Session } from "@opencode/core/session"
 import { SessionMessage } from "@opencode/core/session/message"
-import { createTaskHost, inspectCodeModeCatalog, nativeModelFacts, nativeSessionFacts, supervisedCompactionOverride } from "../implementacion/supervisor/task_sdk"
+import { createTaskHost, inspectCodeModeCatalog, nativeModelFacts, nativeSessionFacts, supervisedCompactionOverride, inertNativeComposerOverride } from "../implementacion/supervisor/task_sdk"
 
 const home = mkdtempSync("/tmp/cli-open-sdk-admission-")
 const path = join(home, "native.sqlite")
@@ -123,6 +123,53 @@ try {
   })))
   console.log("PASS native inert session and inbox persistence across SDK restarts; cancellation; zero inference")
 } finally {rmSync(continuityHome,{recursive:true,force:true})}
+
+// Exercise the same session.prompt HTTP API the original TUI uses,
+// not a custom textarea or a synthetic-only message. No provider is called.
+const composerHome = mkdtempSync("/tmp/cli-open-native-composer-")
+try {
+  let dispatches = 0
+  const composerOptions = {...options, database:{path:join(composerHome,"native.sqlite")},
+    config:{...options.config,directory:composerHome},
+    fetch:async () => {dispatches++; throw new Error("provider dispatch forbidden")}}
+  const id = Session.ID.make("ses_cli_open_composer")
+  const model = Model.Ref.make({providerID:Provider.ID.make("fixture"),id:Model.ID.make("fixture")})
+  const otherModel = Model.Ref.make({providerID:Provider.ID.make("fixture"),id:Model.ID.make("other")})
+  const text = "Explain this synthetic project."
+  const inboxID = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const host = yield* createTaskHost(composerOptions, "owned", driver, () => Effect.void, false,
+      [inertNativeComposerOverride({sessionID:id,model,text})])
+    yield* host.sessions.create({id,model:otherModel,
+      location:Location.Ref.make({directory:AbsolutePath.make(composerHome)})})
+    const reject = (input: Parameters<typeof host.sessions.prompt>[0]) =>
+      host.sessions.prompt(input).pipe(Effect.exit)
+    assert.equal((yield* reject({sessionID:id,text}))._tag,"Failure")
+    yield* host.sessions.switchModel({sessionID:id,model})
+    assert.equal((yield* reject({sessionID:id,text:"Different text"}))._tag,"Failure")
+    assert.equal((yield* reject({sessionID:id,text,metadata:{untrusted:true}}))._tag,"Failure")
+    assert.equal((yield* host.sessions.synthetic({sessionID:id,text:"Unapproved wake"}).pipe(Effect.exit))._tag,"Failure")
+    assert.equal((yield* host.sessions.inbox.list({sessionID:id})).length,0)
+    const item = yield* host.sessions.prompt({sessionID:id,text})
+    assert.equal(item.type,"user")
+    assert.equal(item.payload.text,text)
+    const inbox = yield* host.sessions.inbox.list({sessionID:id})
+    assert.equal(inbox.length,1)
+    assert.equal(inbox[0].id,item.id)
+    assert.equal((yield* reject({sessionID:id,text}))._tag,"Failure")
+    assert.equal(dispatches,0)
+    return item.id
+  })))
+  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const host = yield* createTaskHost(composerOptions,"owned",driver,()=>Effect.void,false)
+    const inbox = yield* host.sessions.inbox.list({sessionID:id})
+    assert.equal(inbox.length,1)
+    assert.equal(inbox[0].id,inboxID)
+    yield* host.sessions.inbox.cancel({sessionID:id,inboxID})
+    assert.equal((yield* host.sessions.inbox.list({sessionID:id})).length,0)
+    assert.equal(dispatches,0)
+  })))
+  console.log("PASS original native composer endpoint: exact grant, model binding, inert durable admission, duplicate denial and cancellation; zero provider calls")
+} finally {rmSync(composerHome,{recursive:true,force:true})}
 
 const compactionNode = AppNodeBuilder.build(SessionCompaction.node, [
   CoreLocation.node.replace(CoreLocation.boundNode({directory:AbsolutePath.make("/tmp")})),

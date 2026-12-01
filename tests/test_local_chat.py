@@ -73,6 +73,21 @@ class LocalChatTests(unittest.TestCase):
             LOCAL["chat"](self.options(new_session=False, max_requests=None), self.dispatch)
         self.assertEqual(self.calls, [])
 
+    def test_deadline_is_distinct_and_keeps_pending_reservation(self):
+        def deadline(argv):
+            self.calls.append(argv)
+            print(json.dumps({"local_error": "deadline"}))
+            return 1
+        with self.assertRaisesRegex(LOCAL["STORE"]["ChatDiagnostic"], "Task deadline expired"):
+            LOCAL["chat"](self.options(), deadline)
+        options = self.options(new_session=False, max_requests=None)
+        state = LOCAL["status"](options)
+        self.assertTrue(state["pending"])
+        self.assertEqual(state["reserved_turns"], 1)
+        with self.assertRaises(ValueError):
+            LOCAL["chat"](options, self.dispatch)
+        self.assertEqual(len(self.calls), 1)
+
     def test_changed_model_or_port_rejected(self):
         LOCAL["chat"](self.options(), self.dispatch)
         self.profile.write_text(json.dumps({"port": 8081, "model": "fixture"}))

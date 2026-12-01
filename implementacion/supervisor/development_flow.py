@@ -113,6 +113,8 @@ def stage_result(raw, returncode):
             result = json.loads(raw)
         except (ValueError, UnicodeError, RecursionError):
             result = None
+        if result == {"local_error": "deadline"}:
+            raise DevelopmentDiagnostic("Supervised task deadline expired; reservation retained.", phase="local-deadline")
         if result == {"local_error": "output_length"}:
             raise DevelopmentDiagnostic("Model output truncated (output token limit); no answer or proposal accepted.",
                                         phase="local-inference")

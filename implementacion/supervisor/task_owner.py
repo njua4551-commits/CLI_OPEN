@@ -39,6 +39,10 @@ class NativeOutputTruncated(EnvironmentUnavailable):
     """Fixed terminal diagnostic; partial model output cannot be reviewed."""
 
 
+class NativeTaskDeadline(TimeoutError):
+    """A supervisor-owned task deadline expired; its reservations remain consumed."""
+
+
 @contextmanager
 def managed(command, *, graceful=False, **options):
     parent = os.getpid()
@@ -551,7 +555,7 @@ def run_owned(options, sandbox, stack):
     profile = {"HOME": str(state), "PATH": "/usr/bin:/bin"}
     governor.poll(force=True)
     if time.monotonic() >= begun + options.seconds:
-        raise TimeoutError("task admission expired before gateway startup")
+        raise NativeTaskDeadline("task admission expired before gateway startup")
     gateway = stack.enter_context(managed(
         [sys.executable, "-I", "-B", str(HERE.parent / "gateway"), "--listen", "0",
          *(["--remote-url", options.remote_url] if options.remote_url is not None else ["--port", str(options.port)]),
@@ -622,22 +626,26 @@ def run_owned(options, sandbox, stack):
     ))
     remaining = min(begun + options.seconds - time.monotonic(), expires - time.time())
     if remaining <= 0:
-        raise TimeoutError("task admission expired")
+        raise NativeTaskDeadline("task admission expired")
     payload = json.dumps(settings).encode()
     host.stdin.write(payload)
     host.stdin.close()
     deadline = time.monotonic() + remaining
     while host.poll() is None:
         governor.poll()
-        if gateway.poll() is not None or time.monotonic() >= deadline:
-            raise TimeoutError("task gateway ended or deadline expired")
+        if gateway.poll() is not None:
+            raise ValueError("task gateway ended before completion")
+        if time.monotonic() >= deadline:
+            raise NativeTaskDeadline("task deadline expired")
         time.sleep(0.025)
     if host.returncode != 0:
         output.seek(0)
         if output.read(128).strip() == b'{"native_failure":"output_length"}':
             raise NativeOutputTruncated("Model output truncated (output token limit); no answer or proposal accepted. No automatic retry.")
         raise ValueError("native task failed")
-    if gateway.poll() is not None or time.monotonic() >= deadline:
+    if time.monotonic() >= deadline:
+        raise NativeTaskDeadline("task deadline expired")
+    if gateway.poll() is not None:
         raise ValueError("native task failed")
     governor.poll(force=True)
     output.seek(0)

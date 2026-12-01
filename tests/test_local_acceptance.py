@@ -47,6 +47,25 @@ class AcceptanceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MODULE["decode"]('{"count":0,"count":1}')
 
+    def test_deadline_stops_even_diagnostic_qualification(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            calls = []
+            def dispatch(argv):
+                calls.append(argv)
+                print(json.dumps({"local_error": "deadline"}))
+                return 1
+            rows = MODULE["qualification_steps"](options(root), root, dispatch, "fixture", diagnostic=True)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(rows[0]["reason"], "deadline")
+            self.assertFalse(rows[0]["passed"])
+
+    def test_native_deadline_stage_result_is_distinct_from_truncation(self):
+        flow = runpy.run_path(str(ROOT / "implementacion/supervisor/development_flow.py"))
+        with self.assertRaises(flow["DevelopmentDiagnostic"]) as caught:
+            flow["stage_result"](b'{"local_error":"deadline"}', 1)
+        self.assertEqual(caught.exception.phase, "local-deadline")
+
     def test_gate_stops_after_first_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

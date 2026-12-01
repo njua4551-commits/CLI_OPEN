@@ -585,6 +585,11 @@ def main(argv=None, *, local_stage=False):
                 print(json.dumps({"local_error": "output_length"}))
             print(error, file=sys.stderr)
             return 1
+        except owner["NativeTaskDeadline"]:
+            if local_stage:
+                print(json.dumps({"local_error": "deadline"}))
+            print("Supervised task deadline expired. No automatic retry; inspect private state.", file=sys.stderr)
+            return 1
         except (owner["ResourceAdmissionError"], owner["EnvironmentUnavailable"]) as error:
             print(error, file=sys.stderr)
             return 1

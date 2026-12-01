@@ -145,6 +145,8 @@ def chat(options, dispatch):
         report = ACCEPT["invoke"](dispatch, argv)
         if report is None:
             raise ValueError("turn did not complete; reservation retained")
+        if report.get("local_error") == "deadline":
+            raise STORE["ChatDiagnostic"]("Task deadline expired; reservation retained. Inspect or acknowledge the uncertain turn. No automatic retry.")
         if report.get("local_error") == "output_length":
             raise STORE["ChatDiagnostic"]("Model output truncated; reservation retained. Inspect or acknowledge the uncertain turn.")
         answer = STORE["checked_text"](report.get("answer"), STORE["MAX_PAIR_BYTES"], screen=False)

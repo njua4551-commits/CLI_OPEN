@@ -1,4 +1,5 @@
 import { SessionRestart } from "@opencode/core/session/execution/restart"
+import { Session as NativeSession } from "@opencode/core/session"
 import { Instance } from "@opencode/core/instance/service"
 import { Permission } from "@opencode/core/permission"
 import { Tool } from "@opencode/core/tool"
@@ -23,6 +24,64 @@ export function supervisedCompactionOverride() {
     })).pipe(Layer.provide(nativeLayer)),
   )
   return SessionCompaction.node.replace(layer)
+}
+
+/**
+ * R4 integration candidate: qualify the actual native composer admission
+ * endpoint without any model dispatch. The trusted caller supplies exactly
+ * one approved session/model/text tuple. Native history and inbox stay owned
+ * by OpenCode. A grant cannot be constructed from the prompt or a tool.
+ *
+ * This override is ONLY for a private, network-denied fixture host with the
+ * startup sweep disabled. It is not a general server authorization layer
+ * and must not be enabled in a live TUI until a durable provider reservation,
+ * scoped workspace and wake/settlement boundary have been qualified.
+ */
+export function inertNativeComposerOverride(grant: Readonly<{
+  sessionID: Session.ID
+  model: NonNullable<Session.Info["model"]>
+  text: string
+}>) {
+  const binding = {
+    sessionID: grant.sessionID,
+    model: { ...grant.model },
+    text: grant.text,
+  }
+  if (!binding.text.trim() || Buffer.byteLength(binding.text, "utf8") > 4096 ||
+      !binding.model.providerID || !binding.model.id) throw new Error("invalid native composer grant")
+  let consumed = false
+  const deny = () => Effect.die(new Error("native composer admission denied; no dispatch"))
+  const layer = NativeSession.node.mapLayer(nativeLayer =>
+    Layer.effect(NativeSession.Service, Effect.gen(function* () {
+      const native = yield* NativeSession.Service
+      return NativeSession.Service.of({
+        ...native,
+        prompt: (input, onAccepted) => Effect.gen(function* () {
+          if (consumed || input.sessionID !== binding.sessionID || input.text !== binding.text ||
+              input.files?.length || input.agents?.length || input.skills?.length ||
+              input.metadata !== undefined) return yield* deny()
+          const owner = yield* native.get(input.sessionID)
+          if (owner.model?.id !== binding.model.id ||
+              owner.model?.providerID !== binding.model.providerID ||
+              owner.model?.variant !== binding.model.variant ||
+              owner.parentID !== undefined ||
+              (yield* native.inbox(input.sessionID)).length !== 0) return yield* deny()
+          // Recheck after effectful reads; reserve synchronously before
+          // admission. Never release a consumed grant on an uncertain error.
+          if (consumed) return yield* deny()
+          consumed = true
+          return yield* native.prompt({ ...input, resume: false, delivery: "queue" }, onAccepted)
+        }),
+        // No alternative wake or model-execution route in this fixture.
+        synthetic: deny, command: deny, shell: deny, skill: deny,
+        compact: deny, generate: deny, background: deny, resume: deny,
+        steerInbox: deny, queueInbox: deny, fork: deny, move: deny,
+        setPermissions: deny,
+        interrupt: (id) => native.interrupt(id, { resume: false }),
+      })
+    })).pipe(Layer.provide(nativeLayer)),
+  )
+  return NativeSession.node.replace(layer)
 }
 
 // Native catalog metadata, never a permission or a model request. Reuse the

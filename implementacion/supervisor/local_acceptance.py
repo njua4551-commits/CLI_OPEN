@@ -142,7 +142,7 @@ def invoke(dispatch, argv):
             failure = json.loads(output.getvalue())
         except (ValueError, RecursionError):
             return None
-        return failure if failure == {"local_error": "output_length"} else None
+        return failure if failure in ({"local_error": "output_length"}, {"local_error": "deadline"}) else None
     result = json.loads(output.getvalue())
     if not isinstance(result, dict):
         raise ValueError("unexpected supervisor report")
@@ -166,6 +166,8 @@ def dispatch_supervised(argv, dispatch):
     except flow["DevelopmentDiagnostic"] as error:
         if error.phase == "local-inference":
             print(json.dumps({"local_error": "output_length"}))
+        elif error.phase == "local-deadline":
+            print(json.dumps({"local_error": "deadline"}))
         print("Local inference stopped; no automatic retry.", file=sys.stderr)
         return 1
     except (ValueError, OSError, subprocess.SubprocessError):
@@ -223,8 +225,8 @@ def develop_once(options, dispatch, sandbox, *, validate=None):
                                "--state", str(state), "--propose-edit", str(root),
                                "--structured-proposal", "--prompt", options.prompt,
                                *[arg for path in options.include for arg in ("--include", path)]])
-    if report is None or report.get("local_error") == "output_length":
-        return {"passed": False, "stop_reason": "output_length" if report is not None else "proposal_failed",
+    if report is None or report.get("local_error") in ("output_length", "deadline"):
+        return {"passed": False, "stop_reason": report["local_error"] if report is not None else "proposal_failed",
                 "published": False, "state": str(state)}
     if report.get("mode") != "review-only" or not report.get("approval") or not report.get("proposal"):
         raise ValueError("missing reviewed proposal")
@@ -299,8 +301,8 @@ def qualification_steps(options, directory, dispatch, model, *, captured=None, d
         row = {"name": name, "passed": False, "usage": usage(state),
                "seconds": round(time.monotonic() - started, 3),
                "sampling_requested": {"temperature": 0, "seed": seed}}
-        if report is not None and report.get("local_error") == "output_length":
-            row["reason"] = "output_length"
+        if report is not None and report.get("local_error") in ("output_length", "deadline"):
+            row["reason"] = report["local_error"]
         elif report is not None:
             row["answer"] = report.get("answer")
             row["finish_reason"] = report.get("finish_reason")
@@ -333,7 +335,7 @@ def qualification_steps(options, directory, dispatch, model, *, captured=None, d
         # Official qualification remains fail-fast. An explicit diagnostic
         # may continue after a model-answer failure, but not an unavailable
         # supervisor/provider. Every control owns fresh state and a fixed budget.
-        if not row["passed"] and (not diagnostic or report is None):
+        if not row["passed"] and (not diagnostic or report is None or row.get("reason") == "deadline"):
             break
     return results
 
