@@ -1,5 +1,13 @@
 # Cambios
 
+## R3.1 context measurement and initial optimization (branch r3.1-medicion-contexto)
+
+- Add `measure_context_components()` to `implementacion/supervisor/context.py`: component-level byte and estimated-token measurement (history, identity, tools, memory) with no private content retained.
+- Add `measureRequestComponents()` to `implementacion/supervisor/task_request_policy.mjs`: JS-side measurement of identity/tools/history bytes and counts.
+- Add `tests/test_r3_1_context_measurement.py` (12 tests), `tests/task-request-policy-r3.test.mjs` (6 cases) and `tests/r3_1_benchmark.py` (synthetic ES/EN, short/long, tools).
+- Separate estimated tokens (4 bytes/token heuristic) from provider-reported SSE usage tokens.
+- No automatic compaction, no fact cache, no profile unification, no R2 changes, no real inferences, no parallel engine. Branch published separately, not merged to main.
+
 ## Audit documentation for b46b10e
 
 - Add `docs/AUDITORIA_V1_b46b10e.md` with the independent audit: environment, CI and local results, gate controls, the nine original answers, consumption, protocol comparison and next steps.

@@ -1193,3 +1193,29 @@ Operator-supplied real probe report at c96ceabe68808907ef0ff556ff1d763d7f102924:
 Pinned OpenCode packages/ai/src/route/transport/http.ts uses Framing.sse over RequestExecutor.responseStream with timeouts. Its native ChatGPT provider plugin (packages/core/src/plugin/provider/chatgpt.ts) applies provider settings; it explicitly notes custom baseURL configuration can change encoding behavior. CLI_OPEN's probe host configures a baseURL/HTTP and uses its own fixed dispatch boundary. Thus the probe is not an unmodified native transport test. The existing native parser does not by itself establish account entitlement, nor equivalent safety. The report explicitly lacks live entitlement evidence. Official OpenAI guidance distinguishes sign-in from permission to share plan usage in other apps (https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites); public API streaming documentation (https://developers.openai.com/api/docs/guides/streaming-responses) does not certify this particular account route/model.
 
 Disposition: preserve the existing strict header rejection; no fabricated Content-Type, endpoint change, credential extraction, fallback, or retry to overcome an unqualified route. Review the pinned native integration and the local overrides offline against documented supported account/model capabilities. Confirm explicit account authorization through supported UI/documentation before considering a further live test. If support is not established, mark this account tool lane blocked, retain working qualified paths and use only approved alternatives. No further real dispatch authorized by this checkpoint. R2 deterministic/CI acceptance at c96ceabe is complete (CI 46587555026, all three jobs independently verified; local 11/11 probe, portable 193 pass/1 skip, d079 pass per operator). R2 real account execution and V1 remain unqualified. No runtime changes or tests performed in this documentation-only update.
+
+## R3.1 context measurement and initial optimization
+
+Branch `r3.1-medicion-contexto`, base main `1089ddbfdc62f5a042886b65a669feed59a2a1ea`.
+
+**Measurement functions (do not alter behavior).** `implementacion/supervisor/context.py` adds `measure_context_components()`; `implementacion/supervisor/task_request_policy.mjs` adds `measureRequestComponents()`. Both return byte sizes and estimated token counts (4 bytes/token heuristic) for disjoint components: history, identity, tools, memory. Estimated tokens are explicitly separate from provider-reported SSE usage tokens. No private content is retained in reports (sizes/counts only).
+
+**New tests.** `tests/test_r3_1_context_measurement.py` (12 test methods) covers structure, total==sum, short vs long prompt, empty vs populated envelope, Spanish prompt, budget utilization, no private content in report, estimated-vs-reported separation, identity/tools byte params, memory entry/path counts. `tests/task-request-policy-r3.test.mjs` (6 cases) covers the JS counterpart, total==sum, empty body, Spanish identity, no private content, estimated tokens. `tests/r3_1_benchmark.py` produces synthetic comparative data across short/long prompts, ES/EN, and empty/populated envelopes with and without tools.
+
+**Benchmark snapshot (bytes / estimated tokens, total):**
+- short-en-empty-no-tools: 119 / 30
+- short-en-populated-read: 551 / 138
+- short-en-populated-read-grep: 949 / 238
+- long-en-empty-no-tools: 2069 / 518
+- long-en-populated-read: 2501 / 626
+- short-es-empty-no-tools: 119 / 30
+- short-es-populated-read: 551 / 138
+- long-es-populated-read: 2501 / 626
+
+Identity overhead is ~125 bytes (≈31 estimated tokens) per request; tools range 114–512 bytes; memory envelope ~70–263 bytes; all cases remain under 0.16 of the 96 KiB context budget.
+
+**Existing suites (unchanged, passing):** `test_chatgpt_text.py` 14/14; `task-request-policy.test.mjs` 26/26; `oauth-read-probe.test.mjs` 11/11; `run-suite.py portable` 126/126; `run-suite.py linux --skip-oauth` PASS; `d079-sdk-admission.py` PASS with 0 provider_requests.
+
+**CI profiles:** portable PASS, linux PASS, opencode PASS (three profiles).
+
+**Limitations.** Measurement is offline/synthetic; no real inference consumed. Estimated tokens are a heuristic, not provider truth. No automatic compaction, no fact cache, no profile unification, no R2 change. No behavioral token savings are claimed in R3.1; savings are deferred to R3.2+ where native compaction is integrated and measured.

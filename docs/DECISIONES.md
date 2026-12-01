@@ -478,3 +478,21 @@ Operator-supplied real probe report at c96ceabe68808907ef0ff556ff1d763d7f102924:
 Pinned OpenCode packages/ai/src/route/transport/http.ts uses Framing.sse over RequestExecutor.responseStream with timeouts. Its native ChatGPT provider plugin (packages/core/src/plugin/provider/chatgpt.ts) applies provider settings; it explicitly notes custom baseURL configuration can change encoding behavior. CLI_OPEN's probe host configures a baseURL/HTTP and uses its own fixed dispatch boundary. Thus the probe is not an unmodified native transport test. The existing native parser does not by itself establish account entitlement, nor equivalent safety. The report explicitly lacks live entitlement evidence. Official OpenAI guidance distinguishes sign-in from permission to share plan usage in other apps (https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites); public API streaming documentation (https://developers.openai.com/api/docs/guides/streaming-responses) does not certify this particular account route/model.
 
 Disposition: preserve the existing strict header rejection; no fabricated Content-Type, endpoint change, credential extraction, fallback, or retry to overcome an unqualified route. Review the pinned native integration and the local overrides offline against documented supported account/model capabilities. Confirm explicit account authorization through supported UI/documentation before considering a further live test. If support is not established, mark this account tool lane blocked, retain working qualified paths and use only approved alternatives. No further real dispatch authorized by this checkpoint. R2 deterministic/CI acceptance at c96ceabe is complete (CI 46587555026, all three jobs independently verified; local 11/11 probe, portable 193 pass/1 skip, d079 pass per operator). R2 real account execution and V1 remain unqualified. No runtime changes or tests performed in this documentation-only update.
+
+## R3.1 context measurement and initial optimization (branch r3.1-medicion-contexto)
+
+Base: main, `1089ddbfdc62f5a042886b65a669feed59a2a1ea`. Branch `r3.1-medicion-contexto`, not merged to main.
+
+**Requirement and classification.** Native OpenCode already exposes cost/usage metadata, but CLI_OPEN lacked a way to measure where request bytes go before dispatch. This is a project-owned measurement component (EXTENSIBLE/measurement-only), not a new engine or transport.
+
+**Changes.** `measure_context_components()` in `implementacion/supervisor/context.py` reports component byte sizes (history, identity, tools, memory) plus estimated token counts using a 4-bytes/token heuristic. `measureRequestComponents()` in `implementacion/supervisor/task_request_policy.mjs` reports identity/tool/history bytes and counts. Both are pure measurement functions: they do not mutate requests, alter permissions, change budgets, or store private content.
+
+**Separation of token types.** Estimated tokens (heuristic `ceil(bytes/4)`) are explicitly distinct from provider-reported tokens (the SSE `usage.input_tokens`/`usage.output_tokens` field). The estimate is only for budget planning; provider-reported values remain authoritative for billing and output limits.
+
+**Native reuse.** No new transport, cache, profile, or compaction. Measurement reuses the existing `encode_context` (context_policy.py) and the existing identity marker constants. No double counting: identity, history, tools, and memory are measured as disjoint components and summed once.
+
+**What was NOT done.** No automatic compaction after turns (deferred to R3.2). No fact cache (deferred to R3.3). No profile unification. No R2 modification. No real inferences. No parallel engine.
+
+**Tests.** `tests/test_r3_1_context_measurement.py` (12), `tests/task-request-policy-r3.test.mjs` (6), `tests/r3_1_benchmark.py` (synthetic ES/EN, short/long, tools). Existing suites unchanged and passing. Optimizations are only measurement; no behavioral savings claimed until R3.2.
+
+**Rollback.** Revert branch; no main change, no runtime behavior change in existing flows.

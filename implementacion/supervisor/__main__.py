@@ -713,7 +713,16 @@ def main(argv=None, *, local_stage=False):
             if budget is None:
                 budget = context_mod["DEFAULT_CONTEXT_BYTES"]
             prompt = context_mod["incorporate_prompt"](options.prompt, envelope_data, budget)
+            # R3.1: measure component sizes without storing private content
+            meas = context_mod["measure_context_components"](
+                options.prompt, envelope_data, max_bytes=budget
+            )
             print(prompt)
+            print(
+                f"[R3.1 measure] history={meas['component_bytes']['history']}b ",
+                f"identity={meas['component_bytes']['identity']}b tools={meas['component_bytes']['tools']}b memory={meas['component_bytes']['memory']}b total={meas['component_bytes']['total']}b",
+                file=sys.stderr,
+            )
         except (ValueError, RecursionError) as exc:
             print(f"Context envelope rejected: {exc}", file=sys.stderr)
             return 1

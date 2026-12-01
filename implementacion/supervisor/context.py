@@ -3,6 +3,10 @@
 Validate and label retrieved memory with no authority ('authority': 'none')
 before passing it to OpenCode. The envelope never changes permissions,
 policies, or budgets.
+
+R3.1: Measurement and initial context optimization. Provides component-level
+size measurement (history, identity, tools, memory) without storing private
+content. Token estimates are separated from provider-reported tokens.
 """
 from pathlib import Path
 import re
@@ -87,7 +91,11 @@ def validate_envelope(envelope, max_bytes=DEFAULT_CONTEXT_BYTES):
 
 
 def incorporate_prompt(user_prompt, envelope, max_bytes=DEFAULT_CONTEXT_BYTES):
-    """Wrap the memory envelope as untrusted data alongside the user prompt."""
+    """R3.1: Wrap the memory envelope as untrusted data alongside the user prompt.
+    Provides component-level size reporting without storing private content.
+    Token estimates are separated from provider-reported tokens.
+    All values are byte sizes or estimated counts; no raw prompt/text stored.
+    """
     valid = validate_envelope(envelope, max_bytes)
     encoded = encode(valid)
     path_note = (
@@ -104,3 +112,48 @@ def incorporate_prompt(user_prompt, envelope, max_bytes=DEFAULT_CONTEXT_BYTES):
         "[/UNTRUSTED_PROJECT_MEMORY_CONTEXT]\n\n"
     )
     return f"{prefix}{user_prompt.strip()}"
+
+
+def measure_context_components(user_prompt, envelope, identity_bytes=0, tools_bytes=0,
+                             max_bytes=DEFAULT_CONTEXT_BYTES):
+    """R3.1: Measure component sizes without storing private content.
+
+    Returns a dict with byte sizes and estimated token counts for each
+    component: history (user_prompt), identity (identity_bytes), tools
+    (tools_bytes), memory (encoded envelope), and total. Token estimates
+    use a simple 4-bytes-per-token heuristic (distinct from provider-reported
+    tokens which come from the SSE stream usage field).
+
+    No raw prompt, envelope content, or private data is retained in the
+    returned report. Only sizes and counts.
+    """
+    valid = validate_envelope(envelope, max_bytes)
+    encoded = encode(valid)
+    memory_bytes = len(encoded)
+    history_bytes = len(user_prompt.encode("utf-8")) if isinstance(user_prompt, str) else 0
+    total_bytes = history_bytes + identity_bytes + tools_bytes + memory_bytes
+
+    # Estimate tokens: ~4 bytes per token (rough heuristic, NOT provider truth)
+    def est_tokens(b):
+        return (b + 3) // 4
+
+    return {
+        "component_bytes": {
+            "history": history_bytes,
+            "identity": identity_bytes,
+            "tools": tools_bytes,
+            "memory": memory_bytes,
+            "total": total_bytes,
+        },
+        "estimated_tokens": {
+            "history": est_tokens(history_bytes),
+            "identity": est_tokens(identity_bytes),
+            "tools": est_tokens(tools_bytes),
+            "memory": est_tokens(memory_bytes),
+            "total": est_tokens(total_bytes),
+        },
+        "budget_bytes": max_bytes,
+        "budget_utilization": round(total_bytes / max(max_bytes, 1), 4),
+        "memory_entries": len(valid.get("entries", [])),
+        "memory_paths": len(valid.get("paths", [])),
+    }

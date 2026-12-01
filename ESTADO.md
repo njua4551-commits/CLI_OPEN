@@ -1,3 +1,13 @@
+## R3.1 context measurement and initial optimization — branch r3.1-medicion-contexto
+
+R3.1 adds measurement infrastructure for component-level size reporting (history, identity, tools, memory) without storing private content. Token estimates (4 bytes/token heuristic) are separated from provider-reported tokens (SSE usage field).
+
+Files modified: `implementacion/supervisor/context.py` (+55 lines), `implementacion/supervisor/task_request_policy.mjs` (+43 lines). New tests: `tests/test_r3_1_context_measurement.py` (12), `tests/task-request-policy-r3.test.mjs` (6), `tests/r3_1_benchmark.py` (synthetic benchmark).
+
+All three CI profiles pass (portable 126/126, linux, opencode). No real inferences consumed. No R2 modifications. No automatic compaction. Branch r3.1-medicion-contexto published separately, not merged to main.
+
+---
+
 ## R2 real probe — missing response media type; account route unqualified
 
 Operator-supplied real probe report at c96ceabe68808907ef0ff556ff1d763d7f102924: HTTP 200, response-headers/content-type, classified absent, one reserved dispatch, zero observed response bytes/events/replay, zero native reads, readCheck null (not reached), no final result or verified token usage, no retry; exact-ID cleanup reported verified-absent. These are reported observations, not independently retrieved private evidence. Do not infer that generation did not occur, that the body was SSE, or that no quota was charged. This run rules out readArgs as its immediate failure; the underlying reason for the absent header is not established.
