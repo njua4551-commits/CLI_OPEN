@@ -27,6 +27,14 @@ class NativeTuiConfig(unittest.TestCase):
         self.assertEqual(json.loads(env["OPENCODE_CONFIG_CONTENT"])["permissions"],
                          [{"action": "*", "resource": "*", "effect": "deny"}])
 
+    def test_local_model_binding_is_explicit_and_not_native_provider_config(self):
+        env = TUI["launch_config"](ROOT, Path("/project"), Path("/private-ui"),
+                                   Path("/reports"), None, Path("/local.json"),
+                                   {"HOME": "/home/operator"}, local_binding=(8080, "fixture"))
+        options = json.loads(env["OPENCODE_CLI_CONFIG_CONTENT"])["plugins"][0]["options"]
+        self.assertEqual((options["localPort"], options["localModel"]), (8080, "fixture"))
+        self.assertNotIn("providers", json.loads(env["OPENCODE_CONFIG_CONTENT"]))
+
     def test_context_metrics_are_explicit_opt_in(self):
         env = TUI["launch_config"](ROOT, Path("/project"), Path("/private-ui"),
                                    Path("/reports"), None, None,

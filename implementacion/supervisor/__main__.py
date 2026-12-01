@@ -348,6 +348,9 @@ def main(argv=None, *, local_stage=False):
     local_chat.add_argument("--max-requests", type=int)
     local_chat.add_argument("--approve-local", action="store_true")
     local_chat.add_argument("--approve-history", action="store_true")
+    local_chat.add_argument("--guided", action="store_true", help="Answer or request selected files; first turn is tool-free")
+    local_chat.add_argument("--expected-local-port", type=int, help="Bind turn to launcher-observed port")
+    local_chat.add_argument("--expected-local-model", help="Bind turn to launcher-observed model")
     local_chat.add_argument("--without-history", action="store_true",
                             help="Explicitly omit prior text for this turn without deleting it")
     local_chat.add_argument("--source", type=Path)

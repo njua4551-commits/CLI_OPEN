@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -15,7 +16,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def launch_config(root, project, home, reports, profile, local_profile, environ, *, show_context_metrics=False):
+def launch_config(root, project, home, reports, profile, local_profile, environ, *, show_context_metrics=False, local_binding=None):
     """Use explicit paths and a private native UI configuration."""
     options = {
         "runtime": str(root), "project": str(project),
@@ -25,6 +26,8 @@ def launch_config(root, project, home, reports, profile, local_profile, environ,
         "profile": str(profile) if profile else None,
         "localProfile": str(local_profile) if local_profile else None,
         "showContextMetrics": show_context_metrics is True,
+        "localPort": local_binding[0] if local_binding else None,
+        "localModel": local_binding[1] if local_binding else None,
     }
     env = {
         "PATH": "/usr/bin:/bin", "HOME": str(home),
@@ -62,6 +65,8 @@ def launch(options, check_runtime):
     local_profile = options.local_profile.expanduser().resolve(strict=True) if options.local_profile else None
     if local_profile is not None and not local_profile.is_file():
         raise ValueError("Select a local provider profile JSON file.")
+    local_binding = (runpy.run_path(str(Path(__file__).with_name("local_profile.py")))["load"](local_profile)
+                     if local_profile else None)
     checks = check_runtime()
     if not checks["ready_for_integration_tests"]:
         raise ValueError("Pinned runtime is not ready; run doctor --require-ready.")
@@ -75,6 +80,8 @@ def launch(options, check_runtime):
         raise ValueError("Private report directory must be outside the project and OAuth profile.")
     print("CLI_OPEN native TUI preview. Open /cli-open or Ctrl+P > CLI_OPEN control center.",
           file=sys.stderr)
+    if local_binding:
+        print("Supervised local model: " + local_binding[1] + ". Type /cli-open-ask followed by your message.", file=sys.stderr)
     print("Use the CLI_OPEN menu for supervised actions. The native composer is NOT a "
           "supervised CLI_OPEN session. No account credentials are imported into the UI host.",
           file=sys.stderr)
@@ -85,7 +92,8 @@ def launch(options, check_runtime):
             workspace = home / "workspace"
             workspace.mkdir(mode=0o700)
             env = launch_config(ROOT, project, home, reports, profile, local_profile, os.environ,
-                                show_context_metrics=getattr(options, "show_context_metrics", False))
+                                show_context_metrics=getattr(options, "show_context_metrics", False),
+                                local_binding=local_binding)
             return subprocess.run([str(binary), "--standalone"], cwd=workspace, env=env,
                                   check=False).returncode
     finally:

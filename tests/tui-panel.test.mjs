@@ -425,3 +425,50 @@ test("account history-free turn and revocation route to existing private state",
   assert.equal(revoked.calls[1].argv[0],"chatgpt-chat-revoke")
   assert(revoked.calls[1].argv.includes("--confirm-revoke"))
 })
+
+
+const quickBinding = {localPort:8080,localModel:"fixture"}
+const quickCommand = x => x.commands.find(command=>command.slash?.name==="cli-open-ask")
+test("quick text turns reuse one initial consent and one request each",async()=>{
+  const x=fixture([],[],[],[true],"ok",{guidance:{kind:"answer",text:"ok"}},quickBinding)
+  await quickCommand(x).run("hello")
+  await quickCommand(x).run("follow-up")
+  assert.equal(x.calls.length,2)
+  assert(x.calls.every(call=>call.argv.includes("--guided") && call.argv.includes("--expected-local-model=fixture")))
+  assert(x.calls[0].argv.includes("--new-session"))
+  assert(!x.calls[1].argv.includes("--new-session"))
+  assert(x.calls.every(call=>!call.argv.some(arg=>arg.startsWith("--include"))))
+})
+test("quick scope request only runs approved selected files",async()=>{
+  const result={guidance:{kind:"request",capability:"selected-files",reason:"Need source context"},reserved_turns:1,turn_limit:12}
+  const rejected=fixture([],["a.py"],[],[true,false],"ok",result,quickBinding)
+  await quickCommand(rejected).run("inspect")
+  assert.equal(rejected.calls.length,1)
+  const x=fixture([],["a.py"],[],[true,true],"ok",result,quickBinding)
+  await quickCommand(x).run("inspect")
+  assert.equal(x.calls.length,2)
+  assert(x.calls[1].argv.includes("--include=a.py"))
+  assert(x.calls[1].argv.includes("--search-tools=none"))
+  assert(!x.calls[1].argv.includes("--guided"))
+  assert(!x.calls[1].argv.includes("--new-session"))
+  assert.equal(x.calls[0].input,x.calls[1].input)
+})
+test("quick unsupported scope and exhausted budget cannot dispatch tools",async()=>{
+  for(const result of [
+    {guidance:{kind:"request",capability:"shell",reason:"Need shell"},reserved_turns:1,turn_limit:12},
+    {guidance:{kind:"request",capability:"selected-files",reason:"Need context"},reserved_turns:12,turn_limit:12},
+    {guidance:{kind:"request",capability:"selected-files",reason:"Need context",approved:true},reserved_turns:1,turn_limit:12},
+  ]){
+    const x=fixture([],["a.py"],[],[true,true],"ok",result,quickBinding)
+    await quickCommand(x).run("inspect")
+    assert.equal(x.calls.length,1)
+  }
+})
+test("quick missing binding or declined initial consent performs no inference",async()=>{
+  const missing=fixture([],[],[],[true])
+  await quickCommand(missing).run("hello")
+  assert.equal(missing.calls.length,0)
+  const denied=fixture([],[],[],[false],"ok",undefined,quickBinding)
+  await quickCommand(denied).run("hello")
+  assert.equal(denied.calls.length,0)
+})

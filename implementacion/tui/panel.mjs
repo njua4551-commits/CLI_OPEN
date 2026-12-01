@@ -282,6 +282,72 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     "--max-requests=1",
   ]
   let localConversation
+  // Fast path uses the same native slash parser and private conversation
+  // owner. Never route plain native composer submissions to a direct model.
+  const dispatchConversation = async (argv, prompt) => {
+    let result
+    try { result = await run(argv, prompt) }
+    finally {
+      if (localConversation.fresh) {
+        try { if (lstatSync(localConversation.state).isDirectory()) localConversation.fresh = false }
+        catch { /* no confirmed state; no automatic retry */ }
+      }
+    }
+    localConversation.fresh = false
+    return result
+  }
+  const quickTurn = async input => {
+    if (disposed || busy) return
+    busy = true
+    try {
+      const localProfile = absolute(config.localProfile)
+      const modelID = config.localModel
+      const port = config.localPort
+      if (typeof modelID !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$/.test(modelID) ||
+          !Number.isSafeInteger(port) || port < 1 || port > 65535)
+        throw new Error("Relaunch with a valid --local-profile to bind the local model.")
+      const prompt = input?.trim() ? field(input.trim()) : await ask("Local question", "Enter a message; no secrets.")
+      if (localConversation && localConversation.localProfile !== localProfile)
+        throw new Error("Conversation is bound to a different provider. Start a new conversation.")
+      if (!localConversation?.quickApproved) {
+        await confirm("Enable quick local conversation with " + modelID + " on loopback port " + port +
+          "? Up to 12 reserved turns in a new conversation (existing conversations keep their limit). " +
+          "Each submitted text message authorizes one bounded local informational request with up to four previous approved text pairs. " +
+          "No files or other tools without separate permission. No automatic retries or remote fallback.")
+        if (!localConversation) localConversation = {state:join(config.reports,"local-chat-"+randomUUID()),localProfile,fresh:true}
+        localConversation.quickApproved = true
+      }
+      const common = ["local-chat","--local-profile="+localProfile,"--state="+localConversation.state,
+        "--expected-local-port="+port,"--expected-local-model="+modelID,"--approve-local","--approve-history","--prompt-stdin"]
+      const first = await dispatchConversation([...common,"--guided",
+        ...(localConversation.fresh ? ["--new-session","--max-requests=12"] : [])],prompt)
+      const guidance = first.data.guidance
+      if (guidance?.kind !== "request" || guidance.capability !== "selected-files") {
+        await show("Local — "+modelID,first)
+        return
+      }
+      // A recommendation is not permission. Only the operator chooses paths.
+      // The first turn is already reserved; this is a separately approved
+      // second bounded task using the same conversation ledger.
+      if (typeof guidance.reason !== "string" || !guidance.reason.trim() || bytes(guidance.reason)>512 ||
+          Object.keys(guidance).sort().join(",") !== "capability,kind,reason")
+        throw new Error("Malformed scope request; no tools started.")
+      if (!Number.isSafeInteger(first.data.reserved_turns) || !Number.isSafeInteger(first.data.turn_limit) ||
+          first.data.reserved_turns >= first.data.turn_limit) {
+        await show("Local scope request — conversation budget exhausted or unknown", first)
+        return
+      }
+      const files = relativeFiles(await ask("Model requests file access", clipped(guidance.reason,512)+
+        "\nChoose up to eight project-relative files, or cancel."))
+      await confirm("Allow " + modelID + " to read only: " + files.join(", ") +
+        "? One additional reserved turn, up to six local requests. Prior approved text may be included. " +
+        "No search, writes, shell or other tools. File scope expires; file-derived answers are not retained.")
+      await show("Local — "+modelID, await dispatchConversation([...common,"--source="+absolute(config.project),
+        ...filesArgs(files),"--search-tools=none"],prompt))
+    } catch (error) {
+      if (error !== cancelled && !disposed) notify(clipped(error instanceof Error ? error.message : "Local turn failed.",1000),"error")
+    } finally { busy = false }
+  }
   const supervisedTurn = async (input, withoutHistory = false) => {
     if (disposed || busy) return
     busy = true
@@ -351,17 +417,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       await confirm((withoutHistory ? "Authorize local turn WITHOUT previous text history (history retained).\n" :
         "Authorize local turn and bounded previous text history.\n") + description +
         "\nScope expires at the end of this turn. File-derived answers are not carried forward.")
-      let result
-      try { result = await run(argv, prompt) }
-      finally {
-        // On an uncertain first dispatch, never try to create the state again.
-        // The supervisor checks the existing directory and lock on resume.
-        if (localConversation.fresh) {
-          try { if (lstatSync(localConversation.state).isDirectory()) localConversation.fresh = false }
-          catch { /* no state was created */ }
-        }
-      }
-      localConversation.fresh = false
+      const result = await dispatchConversation(argv, prompt)
       await show("Supervised conversation — " + localConversation.state, result)
     } catch (error) {
       if (error !== cancelled && !disposed) notify(clipped(error instanceof Error ? error.message : "Turn failed.", 1000), "error")
@@ -682,9 +738,13 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         slash: { name: "cli-open-resolve" }, enabled: () => Boolean(localConversation && !localConversation.fresh), run: () => inspectConversation(true) },
       { id: "cli-open.local-no-history", title: "CLI_OPEN turn without history", group: "CLI_OPEN", palette: true,
         slash: { name: "cli-open-chat-no-history", arguments: true }, run: input => supervisedTurn(input, true) },
+      { id: "cli-open.quick-local", title: "CLI_OPEN quick local question", group: "CLI_OPEN", palette: true,
+        slash: { name: "cli-open-ask", arguments: true }, run: quickTurn },
     ],
   }))
-  notify("Open /cli-open or Ctrl+P. Only CLI_OPEN menu actions are supervised.")
+  notify(config.localModel ? "Supervised local model: " + clean(config.localModel) +
+    ". Type /cli-open-ask followed by a message. Plain native chat is not supervised." :
+    "Open /cli-open or Ctrl+P. Only CLI_OPEN actions are supervised.")
   return async () => {
     disposed = true
     const operation = active

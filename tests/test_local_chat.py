@@ -205,3 +205,48 @@ class LocalChatTests(unittest.TestCase):
         self.assertTrue(result["pending"])
         self.assertEqual(result["reserved_turns"], 1)
         self.assertEqual(self.calls, [])
+
+
+    def test_guided_answer_uses_one_request_and_saves_original_question(self):
+        def answer(argv):
+            self.calls.append(argv)
+            print(json.dumps({"answer": '{"kind":"answer","text":"fixture answer"}'}))
+            return 0
+        result = LOCAL["chat"](self.options(guided=True), answer)
+        self.assertEqual(result["answer"], "fixture answer")
+        self.assertEqual(result["history_pairs_saved"], 1)
+        self.assertEqual(result["reserved_turns"], 1)
+        self.assertIn("--informational", self.calls[0])
+        LOCAL["chat"](self.options(new_session=False, max_requests=None, prompt="Next"), self.dispatch)
+        self.assertNotIn("Return exactly one JSON object", self.calls[1][self.calls[1].index("--prompt") + 1])
+
+    def test_guided_scope_request_is_inert_not_retained(self):
+        def answer(argv):
+            self.calls.append(argv)
+            print(json.dumps({"answer": '{"kind":"request","capability":"selected-files","reason":"Need source context"}'}))
+            return 0
+        report = LOCAL["chat"](self.options(guided=True), answer)
+        self.assertEqual(report["guidance"]["kind"], "request")
+        self.assertFalse(report["action_executed"])
+        self.assertEqual(report["history_pairs_saved"], 0)
+        self.assertEqual(len(self.calls), 1)
+        self.assertNotIn("--include", self.calls[0])
+
+    def test_invalid_guidance_is_never_retained_or_executed(self):
+        def answer(argv):
+            self.calls.append(argv)
+            print(json.dumps({"answer": '{"kind":"request","capability":"shell","reason":"need shell"}'}))
+            return 0
+        report = LOCAL["chat"](self.options(guided=True), answer)
+        self.assertEqual(report["guidance"], {"kind": "invalid"})
+        self.assertEqual(report["history_pairs_saved"], 0)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_guided_cannot_include_files_and_model_binding_precedes_dispatch(self):
+        for opts in (self.options(guided=True, source=self.root, include=["a.py"]),
+                     self.options(guided=True, expected_local_port=8081, expected_local_model="fixture"),
+                     self.options(guided=True, expected_local_port=8080, expected_local_model="different")):
+            with self.assertRaises(ValueError):
+                LOCAL["chat"](opts, self.dispatch)
+        self.assertEqual(self.calls, [])
+        self.assertFalse(self.options().state.exists())
