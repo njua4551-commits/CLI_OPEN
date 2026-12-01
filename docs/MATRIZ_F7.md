@@ -29,3 +29,8 @@ Clone path: `upstream/upstream/opencode`. Classify proposals before implementati
 ## Decision
 
 Repo Map requires a lightweight adapter that reuses the pinned engine's Tree-sitter grammars and LSP or ripgrep capabilities. A later decision may classify Repo Map as `AUSENTE` with supporting evidence. F7.2 advances through the baseline and audit until that gate is met. On 2026-11-25, `tests/fase7-repomap.py` found no Tree-sitter runtime or LSP in the environment. The gate blocks a standalone indexer and prohibits `implementacion/repomap/`.
+
+
+## 2026-11-30 — Native-first re-audit
+
+The follow-up [native reuse audit](AUDITORIA_REUTILIZACION_NATIVA.md) compares the full tracked-tree inventory and major architecture boundaries at CLI_OPEN a7f6144 with the same OpenCode pin. It refines the original discovery and Pair Device references and defines a gated refactor roadmap; it does not retroactively qualify any feature. Keep this historical matrix intact; consult the follow-up for current reuse decisions.
