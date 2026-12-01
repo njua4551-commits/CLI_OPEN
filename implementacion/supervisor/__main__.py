@@ -202,6 +202,7 @@ def main(argv=None, *, local_stage=False):
     tui.add_argument("--project", type=Path, default=Path.cwd())
     tui.add_argument("--profile", type=Path, help="Existing private ChatGPT OAuth profile")
     tui.add_argument("--local-profile", type=Path, help="Existing loopback provider JSON profile")
+    tui.add_argument("--preview-chat-page", action="store_true", help="Opt in to the experimental local conversation page; original OpenCode UI is the default")
     tui.add_argument("--show-context-metrics", action="store_true", help="Show optional context diagnostics in this TUI session")
     chat_login = commands.add_parser("chatgpt-login", help="Connect a dedicated native ChatGPT OAuth profile")
     chat_login.add_argument("--profile", type=Path, required=True)

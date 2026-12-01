@@ -34,6 +34,17 @@ class NativeTuiConfig(unittest.TestCase):
         options = json.loads(env["OPENCODE_CLI_CONFIG_CONTENT"])["plugins"][0]["options"]
         self.assertEqual((options["localPort"], options["localModel"]), (8080, "fixture"))
         self.assertNotIn("providers", json.loads(env["OPENCODE_CONFIG_CONTENT"]))
+        self.assertIs(options["previewChatPage"], False)
+
+    def test_experimental_page_requires_explicit_opt_in_config(self):
+        args = (ROOT, Path("/project"), Path("/private-ui"), Path("/reports"),
+                None, Path("/local.json"), {"HOME": "/home/operator"})
+        for value in (False, True):
+            env = TUI["launch_config"](*args, local_binding=(8080, "fixture"), preview_chat_page=value)
+            config = json.loads(env["OPENCODE_CLI_CONFIG_CONTENT"])["plugins"][0]["options"]
+            self.assertIs(config["previewChatPage"], value)
+            self.assertEqual(json.loads(env["OPENCODE_CONFIG_CONTENT"])["permissions"],
+                             [{"action": "*", "resource": "*", "effect": "deny"}])
 
     def test_context_metrics_are_explicit_opt_in(self):
         env = TUI["launch_config"](ROOT, Path("/project"), Path("/private-ui"),

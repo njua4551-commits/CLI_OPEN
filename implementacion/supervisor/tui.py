@@ -16,7 +16,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def launch_config(root, project, home, reports, profile, local_profile, environ, *, show_context_metrics=False, local_binding=None):
+def launch_config(root, project, home, reports, profile, local_profile, environ, *, show_context_metrics=False, local_binding=None, preview_chat_page=False):
     """Use explicit paths and a private native UI configuration."""
     options = {
         "runtime": str(root), "project": str(project),
@@ -28,6 +28,7 @@ def launch_config(root, project, home, reports, profile, local_profile, environ,
         "showContextMetrics": show_context_metrics is True,
         "localPort": local_binding[0] if local_binding else None,
         "localModel": local_binding[1] if local_binding else None,
+        "previewChatPage": preview_chat_page is True,
     }
     env = {
         "PATH": "/usr/bin:/bin", "HOME": str(home),
@@ -67,6 +68,9 @@ def launch(options, check_runtime):
         raise ValueError("Select a local provider profile JSON file.")
     local_binding = (runpy.run_path(str(Path(__file__).with_name("local_profile.py")))["load"](local_profile)
                      if local_profile else None)
+    preview_chat_page = getattr(options, "preview_chat_page", False)
+    if preview_chat_page and not local_binding:
+        raise ValueError("The experimental chat page requires --local-profile.")
     checks = check_runtime()
     if not checks["ready_for_integration_tests"]:
         raise ValueError("Pinned runtime is not ready; run doctor --require-ready.")
@@ -80,9 +84,13 @@ def launch(options, check_runtime):
         raise ValueError("Private report directory must be outside the project and OAuth profile.")
     print("CLI_OPEN native TUI preview. Open /cli-open or Ctrl+P > CLI_OPEN control center.",
           file=sys.stderr)
-    if local_binding:
-        print("Supervised local chat page: " + local_binding[1] + ". Type your message directly; authorize the scope when asked.", file=sys.stderr)
-    print("Use the CLI_OPEN conversation page or menu for supervised actions. The original native composer is NOT a "
+    if preview_chat_page:
+        print("Experimental supervised chat page: " + local_binding[1], file=sys.stderr)
+    else:
+        print("Original OpenCode interface. CLI_OPEN supervisor actions remain in the control center.", file=sys.stderr)
+        if local_binding:
+            print("Configured supervised local model: " + local_binding[1], file=sys.stderr)
+    print("The original native composer is NOT yet a "
           "supervised CLI_OPEN session. No account credentials are imported into the UI host.",
           file=sys.stderr)
     print("Private reports remain at " + str(reports), file=sys.stderr)
@@ -93,7 +101,7 @@ def launch(options, check_runtime):
             workspace.mkdir(mode=0o700)
             env = launch_config(ROOT, project, home, reports, profile, local_profile, os.environ,
                                 show_context_metrics=getattr(options, "show_context_metrics", False),
-                                local_binding=local_binding)
+                                local_binding=local_binding, preview_chat_page=preview_chat_page)
             return subprocess.run([str(binary), "--standalone"], cwd=workspace, env=env,
                                   check=False).returncode
     finally:
