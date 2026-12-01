@@ -61,6 +61,28 @@ def chatgpt_preflight():
     print("PASS embedded OAuth check, browser preparation, timeout cleanup and private profile", flush=True)
 
 
+def native_discovery_preflight():
+    # No login, model provider, credential data or model request. The existing
+    # owner validates the empty private profile but the probe opens a fresh DB.
+    with tempfile.TemporaryDirectory(prefix="cli-open-discovery-check-") as directory:
+        profile = Path(directory) / "profile"
+        profile.mkdir(mode=0o700)
+        (profile / "native.sqlite").touch(mode=0o600)
+        result = subprocess.run([ROOT / "bin/cli-open", "chatgpt-capabilities",
+                                 "--profile", str(profile), "--seconds", "60"],
+                                cwd=ROOT, capture_output=True, text=True, timeout=75)
+        assert result.returncode == 0, "Native capability discovery failed: " + result.stderr[-2048:]
+        report = json.loads(result.stdout)
+        assert report["inference_requests"] == 0
+        registry = report["native_discovery"]
+        assert registry["source"] == "clean-native-sdk-session"
+        assert registry["registered_count"] == len(registry["registered"]) > 0
+        assert registry["exposed"] == registry["callable"] == []
+        assert registry["discovery_inference_requests"] == 0
+        assert (profile / "native.sqlite").stat().st_size == 0, "Probe opened the account database"
+    print("PASS clean native capability discovery without inference or account DB access", flush=True)
+
+
 def preflight(skip_oauth=False):
     if not shutil.which("rg", path="/usr/bin:/bin"):
         raise SystemExit("BLOCKED: OpenCode search fixtures require ripgrep inside the Bubblewrap PATH")
@@ -101,6 +123,7 @@ def preflight(skip_oauth=False):
         run(bun, "--no-install", "tests/task-tool-journal.ts")
         run(bun, "--no-install", "tests/tui-native-loader.ts")
         python("tests/d079-sdk-admission.py")
+        native_discovery_preflight()
         python("tests/cachyos-run.py")
         python("tests/cachyos-loop.py")
         run(sys.executable, "-I", "-B", "tests/cachyos-v1-gate.py", timeout=150)

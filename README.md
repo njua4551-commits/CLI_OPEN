@@ -266,3 +266,21 @@ An independent audit of b46b10e confirmed the deterministic layer (CI, focused c
 Qualification protocol structured-local-v2 explicitly requests temperature 0 and seed 42 (override seed with qualify-v1 --local-seed). These are requested wire settings, not a guarantee of deterministic GPU/CPU execution or correctness. Fresh local Chat Completions run accepts --local-temperature and --local-seed; ordinary calls without them are unchanged. Informational identity/capability gates use a type-only JSON schema: no enum, const, expected answer or automatic repair. The semantic checks and stop-on-failure remain unchanged. The verified page merger has direct Bun regression tests. SDK symlink rejection has a distinct diagnostic; source integrity checks remain unchanged.
 
 Independent model diagnosis: `qualify-v1 --diagnostic-only` collects independent local semantic failures without qualifying V1 or authorizing OAuth development. A standalone, explicitly approved `chatgpt-ask` can evaluate the same nine questions in one request, even when a local semantic gate failed. See [model diagnosis protocol](docs/DIAGNOSTICO_MODELOS_V1.md). The shared identity now explicitly distinguishes other-profile optional capabilities, current callable tools and unimplemented features. Official qualification remains fail-fast and unchanged in its semantic requirements.
+
+### Native capability discovery (R1 experimental)
+
+Inspect the installed pinned native registry without a model request or opening the account database:
+
+```sh
+bin/cli-open chatgpt-capabilities --profile "$profile" --seconds 60
+```
+
+Then, with explicit approval to disclose bounded tool names and consume one eligible plan request:
+
+```sh
+bin/cli-open chatgpt-ask --profile "$profile" --model MODEL_ID \
+  --discover-capabilities --approve-chatgpt --accept-plan-output --seconds 240 \
+  --prompt "Distinguish observed registered tools, current callable tools and optional profiles. Recommend an existing profile for a read-only task; do not execute."
+```
+
+The clean native probe uses a disposable session and DB, deny-all rules, a memory workspace and no network. The reported registry is a reference observation, not the authenticated OAuth tool registry; the current text invocation has zero exposed/callable tools. The optional flag does not accept source files. The one-request stream/replay gate is unchanged. The normal text mode remains unchanged. A native OAuth execution profile and dynamic capability grants require separate qualification.

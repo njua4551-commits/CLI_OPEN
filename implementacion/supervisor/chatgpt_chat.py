@@ -140,7 +140,8 @@ def infer_text(options, prompt, infer=None):
     invoke = CHAT["invoke"] if infer is None else infer
     # Reuse the already qualified, text-only native SDK operation unchanged.
     native = SimpleNamespace(command="chatgpt-propose", profile=options.profile,
-                             model=options.model, seconds=options.seconds, budgets=BUDGETS["selected"](options))
+                             model=options.model, seconds=options.seconds, budgets=BUDGETS["selected"](options),
+                             discover_capabilities=getattr(options, "discover_capabilities", False))
     try:
         result = invoke(native, prompt)
     except CHAT["NativeOperationError"] as error:
@@ -154,9 +155,12 @@ def infer_text(options, prompt, infer=None):
     if (not isinstance(usage, dict) or set(usage) != {"input", "output"}
             or any(type(value) is not int or not 0 <= value <= 2**31 - 1 for value in usage.values())):
         usage = None
-    return {"answer": answer, "requests": 1, "usage": usage, "native_tools": False,
-            "strict_output_token_cap": False, "billing_verified": False,
-            "transport": result.get("transport")}
+    report = {"answer": answer, "requests": 1, "usage": usage, "native_tools": False,
+              "strict_output_token_cap": False, "billing_verified": False,
+              "transport": result.get("transport")}
+    if native.discover_capabilities:
+        report["native_discovery"] = CHAT["validate_discovery"](result.get("native_discovery"))
+    return report
 
 
 def ask(options, infer=None):
@@ -164,6 +168,8 @@ def ask(options, infer=None):
     source, names = getattr(options, "source", None), getattr(options, "include", [])
     if bool(source) != bool(names):
         raise ValueError("source and include must be supplied together")
+    if getattr(options, "discover_capabilities", False) and (source or names):
+        raise ValueError("capability discovery does not accept selected source")
     budget = BUDGETS["selected"](options)
     files = None
     if names:
@@ -178,7 +184,8 @@ def ask(options, infer=None):
             if looks_sensitive(value):
                 raise ValueError("potential credential in selected source")
     prompt, _ = prompt_for(question, files=files, budget=budget)
-    return {**infer_text(options, prompt, infer), "mode": "text-ask",
+    mode = "text-ask-discovery" if getattr(options, "discover_capabilities", False) else "text-ask"
+    return {**infer_text(options, prompt, infer), "mode": mode,
             "selected_files": list(files or {}), "native_session": False}
 
 

@@ -4,8 +4,9 @@ import { Effect } from "effect"
 import { ENDPOINT, oneShot } from "./chatgpt_text_transport.mjs"
 
 const settings = await Bun.stdin.json() as {
-  operation: "login" | "propose" | "models" | "check"; database: string; directory: string;
+  operation: "login" | "propose" | "models" | "check" | "discover"; database: string; directory: string;
   model?: string; prompt?: string; seconds: number; spoolDirectory?: string
+  discoveryDatabase?: string; discoveryDirectory?: string
   budgets?: { request_bytes: number; stream_bytes: number; answer_bytes: number;
     event_bytes: number; max_events: number }
 }
@@ -19,6 +20,19 @@ let phase = "sdk-startup"
 let diagnostic = "SDK initialization failed."
 try {
   const report = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    let nativeDiscovery: import("./task_discovery").NativeDiscovery | undefined
+    let prompt = settings.prompt
+    if (settings.discoveryDatabase && settings.discoveryDirectory) {
+      phase = "native-capability-discovery"
+      diagnostic = "Native capability discovery failed; no inference dispatched."
+      const discovery = yield* Effect.promise(() => import("./task_discovery"))
+      nativeDiscovery = yield* discovery.discoverNativeRegistry(settings.discoveryDirectory, settings.discoveryDatabase)
+      if (settings.operation === "discover") return { native_discovery: nativeDiscovery, inference_requests: 0 }
+      if (settings.operation !== "propose" || !prompt) throw new Error("invalid capability discovery route")
+      prompt = discovery.augmentDiscoveryPrompt(prompt, nativeDiscovery)
+    } else if (settings.operation === "discover") throw new Error("missing discovery scope")
+    phase = "sdk-startup"
+    diagnostic = "SDK initialization failed."
     const host = yield* OpenCode.create({
       database: { path: settings.database },
       config: {
@@ -86,12 +100,12 @@ try {
       .map(model => ({ id: model.id, upstream: model.modelID }))
     if (settings.operation === "models")
       return { catalog: "pinned-sdk-not-live-entitlement", models, inference_requests: 0 }
-    if (!settings.model || !settings.prompt) throw new Error("missing generation parameters")
+    if (!settings.model || !prompt) throw new Error("missing generation parameters")
     diagnostic = "Selected model unavailable. Run chatgpt-models."
     const selected = models.find(model => model.id === settings.model)
     if (!selected?.upstream) throw new Error("selected model unavailable")
     const budget = settings.budgets
-    gate = oneShot(selected.upstream, settings.prompt, deadline, undefined, {
+    gate = oneShot(selected.upstream, prompt, deadline, undefined, {
       requestBytes: budget?.request_bytes, streamBytes: budget?.stream_bytes,
       answerBytes: budget?.answer_bytes, eventBytes: budget?.event_bytes,
       maxEvents: budget?.max_events, spoolDirectory: settings.spoolDirectory,
@@ -99,7 +113,7 @@ try {
     phase = "native-generation"
     diagnostic = "Native generation failed before a verified response."
     const model = Model.Ref.make({ providerID: Provider.ID.make("openai"), id: Model.ID.make(settings.model) })
-    const answer = yield* host.experimental.generate.text({ model, prompt: settings.prompt })
+    const answer = yield* host.experimental.generate.text({ model, prompt })
     if (!gate.state.completed || gate.state.requests !== 1 || gate.state.metrics.replay !== "complete") {
       gate.state.streamCheck ??= "sdk-replay-incomplete"
       throw new Error("unverified native inference result")
@@ -110,7 +124,8 @@ try {
       throw new Error("SDK answer differs from the verified stream")
     }
     gate.state.phase = "completed"
-    return { answer: answer.text, requests: 1, usage: gate.state.usage, transport: gate.state.metrics }
+    return { answer: answer.text, requests: 1, usage: gate.state.usage, transport: gate.state.metrics,
+      ...(nativeDiscovery ? { native_discovery: nativeDiscovery } : {}) }
   }).pipe(Effect.timeout(settings.seconds * 1000))))
   gate?.close()
   console.log(JSON.stringify(report))

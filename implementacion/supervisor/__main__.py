@@ -203,6 +203,9 @@ def main(argv=None, *, local_stage=False):
     chat_models = commands.add_parser("chatgpt-models", help="Show the connected profile's pinned SDK model catalog without inference")
     chat_models.add_argument("--profile", type=Path, required=True)
     chat_models.add_argument("--seconds", type=int, default=30)
+    chat_discover = commands.add_parser("chatgpt-capabilities", help="Observe a clean native SDK registry without account inference")
+    chat_discover.add_argument("--profile", type=Path, required=True, help="Existing private profile; not opened by discovery")
+    chat_discover.add_argument("--seconds", type=int, default=60)
     chat_propose = commands.add_parser("chatgpt-propose", help="Prepare a reviewed proposal with one native ChatGPT text request")
     chat_propose.add_argument("source", type=Path)
     chat_propose.add_argument("--profile", type=Path, required=True)
@@ -227,6 +230,8 @@ def main(argv=None, *, local_stage=False):
         command.add_argument("--accept-plan-output", action="store_true")
     ask.add_argument("--source", type=Path)
     ask.add_argument("--include", action="append", default=[])
+    ask.add_argument("--discover-capabilities", action="store_true",
+                     help="Include observed clean native registry names; no tools or selected files")
     chat.add_argument("--state", type=Path, required=True, help="Dedicated private conversation directory")
     chat.add_argument("--new-session", action="store_true")
     chat.add_argument("--max-requests", type=int, help="Required on creation; immutable lifetime request budget")
@@ -473,7 +478,7 @@ def main(argv=None, *, local_stage=False):
         except ValueError as error:
             print(error, file=sys.stderr)
             return 1
-    elif options.command in ("chatgpt-login", "chatgpt-propose", "chatgpt-check", "chatgpt-models"):
+    elif options.command in ("chatgpt-login", "chatgpt-propose", "chatgpt-check", "chatgpt-models", "chatgpt-capabilities"):
         module = runpy.run_path(str(Path(__file__).with_name("chatgpt_text.py")))
         try:
             result = (module["propose"](options, bubblewrap_command) if options.command == "chatgpt-propose"

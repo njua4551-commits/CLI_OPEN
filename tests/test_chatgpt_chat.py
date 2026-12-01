@@ -47,6 +47,31 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
         self.assertFalse(self.opts().state.exists())
 
+    def test_discovery_ask_requires_observed_report_and_keeps_tools_disabled(self):
+        options = self.opts(discover_capabilities=True)
+        observed = {"source": "clean-native-sdk-session", "status": "observed",
+                    "registered": ["grep", "read"], "registered_count": 2,
+                    "native_snapshot": [], "native_snapshot_count": 0,
+                    "exposed": [], "callable": [], "discovery_inference_requests": 0}
+
+        def infer(native, prompt):
+            self.assertTrue(native.discover_capabilities)
+            result = self.infer(native, prompt)
+            return {**result, "native_discovery": observed}
+        result = self.module["ask"](options, infer)
+        self.assertEqual(result["mode"], "text-ask-discovery")
+        self.assertEqual(result["native_discovery"], observed)
+        self.assertFalse(result["native_tools"])
+        self.assertFalse(result["native_session"])
+        self.assertEqual(len(self.calls), 1)
+        with self.assertRaises(ValueError):
+            self.module["ask"](options, self.infer)
+        with self.assertRaises(ValueError):
+            self.module["ask"](self.opts(discover_capabilities=True, approve_chatgpt=False), infer)
+        with self.assertRaises(ValueError):
+            self.module["ask"](self.opts(discover_capabilities=True, source=self.root, include=["file"]), infer)
+        self.assertEqual(len(self.calls), 2)
+
     def test_approved_selected_source_only(self):
         source = self.root / "project"
         source.mkdir()

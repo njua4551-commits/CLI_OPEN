@@ -42,6 +42,7 @@ NATIVE_DIAGNOSTICS = frozenset((
     "Browser authorization did not complete. Check account consent and the local callback.",
     "ChatGPT authentication is missing or incompatible. Run chatgpt-login with a dedicated profile.",
     "Native model catalog unavailable.",
+    "Native capability discovery failed; no inference dispatched.",
     "Selected model unavailable. Run chatgpt-models.",
     "Native generation failed before a verified response.",
     "ChatGPT authorization expired or was revoked. Sign in with a new private profile.",
@@ -149,6 +150,28 @@ def identity_prompt(options, prompt, budget, pins):
     return combined
 
 
+def validate_discovery(value):
+    """Accept only bounded names and exact observed counts; never treat them as permission."""
+    fields = {"source", "status", "registered", "registered_count", "native_snapshot",
+              "native_snapshot_count", "exposed", "callable", "discovery_inference_requests"}
+    if (not isinstance(value, dict) or set(value) != fields
+            or value["source"] != "clean-native-sdk-session" or value["status"] != "observed"
+            or value["exposed"] != [] or value["callable"] != []
+            or type(value["discovery_inference_requests"]) is not int
+            or value["discovery_inference_requests"] != 0):
+        raise ValueError("invalid native capability observation")
+    for names, count in (("registered", "registered_count"), ("native_snapshot", "native_snapshot_count")):
+        rows = value[names]
+        if (not isinstance(rows, list) or len(rows) > 128 or
+                any(not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", name)
+                    for name in rows) or len(set(rows)) != len(rows) or
+                type(value[count]) is not int or value[count] != len(rows)):
+            raise ValueError("invalid native capability names or count")
+    if not value["registered"] or len(json.dumps(value).encode("utf-8")) > 8192:
+        raise ValueError("empty or oversized native capability observation")
+    return value
+
+
 def invoke(options, prompt=None):
     budget = BUDGETS["selected"](options)
     if prompt is not None:
@@ -175,15 +198,16 @@ def invoke(options, prompt=None):
     if reason is not None:
         raise NativeOperationError("SDK initialization failed: pinned source mismatch.", dispatches=0)
     operation = {"chatgpt-login": "login", "chatgpt-models": "models", "chatgpt-check": "check",
-                 "chatgpt-propose": "propose"}.get(options.command)
+                 "chatgpt-propose": "propose", "chatgpt-capabilities": "discover"}.get(options.command)
     if operation is None or (operation == "propose") != (prompt is not None):
         raise ValueError("invalid native operation")
     login = operation == "login"
     proposal = operation == "propose"
+    discovery = operation == "discover" or (proposal and getattr(options, "discover_capabilities", False))
     seconds = options.seconds
     if not 1 <= seconds <= (600 if login else 300):
         raise NativeOperationError("Invalid native operation deadline.", dispatches=0)
-    if operation in ("models", "propose") and not profile.exists():
+    if operation in ("models", "propose", "discover") and not profile.exists():
         raise NativeOperationError("ChatGPT authentication is missing. Run chatgpt-login.", dispatches=0)
     if operation in ("login", "check"):
         profile.mkdir(mode=0o700, exist_ok=True)
@@ -211,9 +235,15 @@ def invoke(options, prompt=None):
         stage = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="cli-open-chatgpt-", dir="/tmp")))
         (stage / "workspace").mkdir()
         (stage / "node_modules/@opencode").mkdir(parents=True)
-        for name, target in {"@opencode/sdk": sdk, "effect": sdk / "node_modules/effect"}.items():
+        modules = {"@opencode/sdk": sdk, "effect": sdk / "node_modules/effect"}
+        scripts = ["chatgpt_text.ts", "chatgpt_text_transport.mjs", "sse_frames.mjs"]
+        if discovery:
+            modules.update({"@opencode/core": sdk.parent / "core", "@opencode/ai": sdk.parent / "ai",
+                            "@opencode/schema": sdk.parent / "schema"})
+            scripts.extend(("task_discovery.ts", "task_sdk.ts", "task_request_policy.mjs"))
+        for name, target in modules.items():
             (stage / "node_modules" / name).symlink_to(target)
-        for name in ("chatgpt_text.ts", "chatgpt_text_transport.mjs", "sse_frames.mjs"):
+        for name in scripts:
             shutil.copyfile(HERE / name, stage / name)
         env = {"HOME": str(stage), "PATH": "/usr/bin:/bin",
                "XDG_CONFIG_HOME": str(stage / "config"), "XDG_DATA_HOME": str(stage / "data"),
@@ -221,7 +251,11 @@ def invoke(options, prompt=None):
                "OPENCODE_CONFIG_PROJECT_DISABLE": "true", "OPENCODE_DISABLE_MODELS_FETCH": "true"}
         settings = dict(operation=operation, database=str(db),
                         directory=str(stage / "workspace"), seconds=seconds)
-        if proposal:
+        if discovery:
+            (stage / "discovery-workspace").mkdir()
+            settings.update(discoveryDatabase=str(stage / "discovery.sqlite"),
+                            discoveryDirectory=str(stage / "discovery-workspace"))
+        if proposal or discovery:
             try:
                 governor = owner["RESOURCE_LIMITS"]["admit"](seconds, mode="enforce")
             except owner["ResourceAdmissionError"] as error:
@@ -232,11 +266,12 @@ def invoke(options, prompt=None):
             file_limit, _ = resource.getrlimit(resource.RLIMIT_FSIZE)
             stream_limit = budget["stream_bytes"] if file_limit == resource.RLIM_INFINITY else min(
                 budget["stream_bytes"], file_limit)
-            settings.update(model=options.model, prompt=prompt,
-                            budgets={**budget, "stream_bytes": stream_limit}, spoolDirectory=str(stage))
+            if proposal:
+                settings.update(model=options.model, prompt=prompt,
+                                budgets={**budget, "stream_bytes": stream_limit}, spoolDirectory=str(stage))
 
         def poll_resources(*, force=False):
-            if proposal:
+            if proposal or discovery:
                 try:
                     governor.poll(force=force)
                 except owner["ResourceAdmissionError"] as error:
@@ -276,6 +311,12 @@ def invoke(options, prompt=None):
             raise NativeOperationError("ChatGPT host answer exceeds its local byte budget.")
         if proposal and not verified_transport(result):
             raise NativeOperationError("ChatGPT returned an invalid or incomplete response.")
+        if discovery:
+            validate_discovery(result.get("native_discovery"))
+            if operation == "discover" and (set(result) != {"native_discovery", "inference_requests"}
+                                            or type(result["inference_requests"]) is not int
+                                            or result["inference_requests"] != 0):
+                raise ValueError("native discovery not confirmed")
         if login and result != {"connected": True}:
             raise ValueError("native sign-in not confirmed")
         if operation == "check" and result != {"sdk": "ready", "oauth_method": True, "inference_requests": 0}:

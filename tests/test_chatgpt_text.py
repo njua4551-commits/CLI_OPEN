@@ -83,6 +83,18 @@ class ChatGPTTextTests(unittest.TestCase):
             self.module["identity_prompt"](SimpleNamespace(model="fixture", seconds=90), "x" * 1800,
                                            budget, {"sdk_revision": "abcdef123456"})
 
+    def test_native_discovery_does_not_grant_tools(self):
+        report = {"source": "clean-native-sdk-session", "status": "observed",
+                  "registered": ["read"], "registered_count": 1,
+                  "native_snapshot": ["read"], "native_snapshot_count": 1,
+                  "exposed": [], "callable": [], "discovery_inference_requests": 0}
+        self.assertEqual(self.module["validate_discovery"](report), report)
+        for changed in ({"callable": ["read"]}, {"registered_count": 65},
+                        {"registered": ["read", "read"]}, {"registered": ["private/path"]},
+                        {"discovery_inference_requests": 1}, {"status": "unavailable"}):
+            with self.assertRaises(ValueError):
+                self.module["validate_discovery"]({**report, **changed})
+
     def test_requires_both_approvals_before_access(self):
         for approval, output in ((False, False), (True, False), (False, True)):
             options = SimpleNamespace(approve_chatgpt=approval, accept_plan_output=output)
