@@ -162,6 +162,7 @@ export function registerPanel(context, execute = startSupervisor) {
   const config = context.options
   const dialog = context.ui.dialog
   let busy = false, active, disposed = false
+  let showContextMetrics = config.showContextMetrics === true
   const notify = (message, variant = "info") => context.ui.toast.show({ title: "CLI_OPEN", message, variant })
   const ask = async (title, description, value, optional = false) => {
     const answer = await dialog.prompt({ title, description, value })
@@ -186,8 +187,18 @@ export function registerPanel(context, execute = startSupervisor) {
   const show = async (title, result) => {
     if (disposed) return
     const data = result.data
+    // Keep the private report intact; hide optional diagnostics even in
+    // the structured preview when no answer string is present.
+    const preview = { ...data }
+    if (!showContextMetrics) {
+      delete preview.local_prompt_measurement
+      if (preview.native_capabilities && typeof preview.native_capabilities === "object") {
+        preview.native_capabilities = { ...preview.native_capabilities }
+        delete preview.native_capabilities.request_measurement
+      }
+    }
     const summary = typeof data.answer === "string" ? data.answer :
-      JSON.stringify(data, null, 2)
+      JSON.stringify(preview, null, 2)
     const usage = data.usage ? "\nUsage: " + JSON.stringify(data.usage) : ""
     const native = data.native_capabilities
     const exposure = native?.last_request
@@ -197,7 +208,7 @@ export function registerPanel(context, execute = startSupervisor) {
         "\nRegistry: " + clean(String(native.registry?.status ?? "unavailable")) +
         "; registration is not permission."
       : ""
-    await dialog.alert({ title, message: clipped(summary) + usage + clipped(observation, 600) + formatRequestMeasurement(native) + formatLocalPromptMeasurement(data.local_prompt_measurement) + "\n\nPrivate report: " + result.path })
+    await dialog.alert({ title, message: clipped(summary) + usage + clipped(observation, 600) + (showContextMetrics ? formatRequestMeasurement(native) + formatLocalPromptMeasurement(data.local_prompt_measurement) : "") + "\n\nPrivate report: " + result.path })
   }
   const model = async () => {
     if (!config.profile) throw new Error("Relaunch with --profile pointing to the existing private OAuth profile.")
@@ -330,6 +341,15 @@ export function registerPanel(context, execute = startSupervisor) {
     } finally { busy = false }
   }
   const actions = {
+    async settings() {
+      const choice = await select("Display settings — context diagnostics (" + (showContextMetrics ? "on" : "off") + ")", [
+        { title: "Hide context metrics", value: "off", description: "Clean result view (default)" },
+        { title: "Show context metrics", value: "on", description: "Bytes and estimated input tokens" },
+      ])
+      if (choice !== "on" && choice !== "off") throw cancelled
+      showContextMetrics = choice === "on"
+      notify("Context diagnostics " + (showContextMetrics ? "enabled" : "hidden") + " for this TUI session.")
+    },
     async capabilities() {
       const profile = await select("Inspect profile (no inference)", [
         "file-read", "project-read", "responses", "informational",
@@ -529,6 +549,7 @@ export function registerPanel(context, execute = startSupervisor) {
     ["develop", "ChatGPT development and correction", "OAuth reviewed edits; isolated Python tests; no push"],
     ["memory", "Project memory", "Local selective context and path lookup"],
     ["skills", "Find skills", "Public catalog search only"],
+    ["settings", "Display settings", "Optional context diagnostics; no inference"],
   ]
   async function open() {
     if (disposed || busy) return

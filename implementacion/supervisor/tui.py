@@ -15,7 +15,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def launch_config(root, project, home, reports, profile, local_profile, environ):
+def launch_config(root, project, home, reports, profile, local_profile, environ, *, show_context_metrics=False):
     """Use explicit paths and a private native UI configuration."""
     options = {
         "runtime": str(root), "project": str(project),
@@ -24,6 +24,7 @@ def launch_config(root, project, home, reports, profile, local_profile, environ)
                                 Path(environ["HOME"]) / ".local/state").resolve()),
         "profile": str(profile) if profile else None,
         "localProfile": str(local_profile) if local_profile else None,
+        "showContextMetrics": show_context_metrics is True,
     }
     env = {
         "PATH": "/usr/bin:/bin", "HOME": str(home),
@@ -83,7 +84,8 @@ def launch(options, check_runtime):
             home = Path(temp)
             workspace = home / "workspace"
             workspace.mkdir(mode=0o700)
-            env = launch_config(ROOT, project, home, reports, profile, local_profile, os.environ)
+            env = launch_config(ROOT, project, home, reports, profile, local_profile, os.environ,
+                                show_context_metrics=getattr(options, "show_context_metrics", False))
             return subprocess.run([str(binary), "--standalone"], cwd=workspace, env=env,
                                   check=False).returncode
     finally:

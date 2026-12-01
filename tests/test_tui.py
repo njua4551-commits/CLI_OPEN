@@ -23,6 +23,16 @@ class NativeTuiConfig(unittest.TestCase):
         self.assertEqual(options["profile"], "/oauth")
         self.assertEqual(options["project"], "/project")
         self.assertEqual(options["reports"], "/reports")
+        self.assertIs(options["showContextMetrics"], False)
+        self.assertEqual(json.loads(env["OPENCODE_CONFIG_CONTENT"])["permissions"],
+                         [{"action": "*", "resource": "*", "effect": "deny"}])
+
+    def test_context_metrics_are_explicit_opt_in(self):
+        env = TUI["launch_config"](ROOT, Path("/project"), Path("/private-ui"),
+                                   Path("/reports"), None, None,
+                                   {"HOME": "/home/operator"}, show_context_metrics=True)
+        options = json.loads(env["OPENCODE_CLI_CONFIG_CONTENT"])["plugins"][0]["options"]
+        self.assertIs(options["showContextMetrics"], True)
         self.assertEqual(json.loads(env["OPENCODE_CONFIG_CONTENT"])["permissions"],
                          [{"action": "*", "resource": "*", "effect": "deny"}])
 

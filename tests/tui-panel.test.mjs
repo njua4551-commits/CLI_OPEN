@@ -2,12 +2,12 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { registerPanel, formatRequestMeasurement, formatLocalPromptMeasurement } from "../implementacion/tui/panel.mjs"
 
-function fixture(action, prompts = [], selections = [], approvals = [], recommendation = "ok", resultData = undefined) {
+function fixture(action, prompts = [], selections = [], approvals = [], recommendation = "ok", resultData = undefined, displayOptions = {}) {
   const calls = [], alerts = [], toasts = []
   let commands
   const context = {
     options: { runtime: "/runtime", project: "/project", reports: "/reports",
-      profile: "/profile", localProfile: "/local.json", home: "/home/user", memoryState: "/state" },
+      profile: "/profile", localProfile: "/local.json", home: "/home/user", memoryState: "/state", ...displayOptions },
     keymap: { layer: factory => { commands = factory().commands } },
     ui: { toast: { show: value => toasts.push(value) }, dialog: {
       select: async () => action.shift() ?? selections.shift(),
@@ -249,7 +249,7 @@ test("supervised native panel displays policy measurement separately from usage"
   const x = fixture(["local"], ["a.py", "inspect"], ["read-only", "small"], [true], "ok", {
     usage:{input_tokens:42},
     native_capabilities:{request_measurement:measurementFixture},
-  })
+  }, {showContextMetrics:true})
   await x.open()
   assert.equal(x.calls.length,1)
   assert.match(x.alerts[0].message,/800 B → 600 B/)
@@ -268,7 +268,7 @@ test("local prompt byte savings use the existing panel without a new dispatch", 
   const metric={scope:"local-chat-prompt",before_bytes:320,after_bytes:240,saved_bytes:80}
   const x=fixture(["local"],["a.py","inspect"],["read-only","small"],[true],"ok",{
     local_prompt_measurement:metric,
-  })
+  }, {showContextMetrics:true})
   await x.open()
   assert.equal(x.calls.length,1)
   assert.match(x.alerts[0].message,/320 B → 240 B/)
@@ -278,4 +278,36 @@ test("local prompt display accepts old reports and rejects malformed metrics",()
   assert.equal(formatLocalPromptMeasurement(undefined),"")
   assert.equal(formatLocalPromptMeasurement({scope:"local-chat-prompt",before_bytes:320,after_bytes:240,saved_bytes:999}),"\nLocal prompt measurement: unavailable.")
   assert.equal(formatLocalPromptMeasurement({scope:"local-chat-prompt",before_bytes:"private-fixture",after_bytes:240,saved_bytes:80}),"\nLocal prompt measurement: unavailable.")
+})
+
+test("context metrics are hidden by default even in structured previews", async()=>{
+  const native_capabilities={request_measurement:measurementFixture}
+  const metric={scope:"local-chat-prompt",before_bytes:320,after_bytes:240,saved_bytes:80}
+  for (const answer of ["ok", undefined]) {
+    const x=fixture(["local"],["a.py","inspect"],["read-only","small"],[true],"ok",{
+      answer, native_capabilities, local_prompt_measurement:metric, usage:{input_tokens:42},
+    })
+    await x.open()
+    assert.equal(x.calls.length,1)
+    assert.doesNotMatch(x.alerts[0].message,/Context \(last|Local prompt encoding|request_measurement|local_prompt_measurement/)
+    assert.match(x.alerts[0].message,/input_tokens/)
+    assert.equal(native_capabilities.request_measurement,measurementFixture)
+  }
+})
+test("display settings toggle metrics on and off without supervisor calls",async()=>{
+  const x=fixture(["settings","on","local","settings","off","local"],
+    ["a.py","inspect","a.py","inspect"],["read-only","small","read-only","small"],
+    [true,true],"ok",{native_capabilities:{request_measurement:measurementFixture},
+      local_prompt_measurement:{scope:"local-chat-prompt",before_bytes:320,after_bytes:240,saved_bytes:80}})
+  await x.open()
+  assert.equal(x.calls.length,0)
+  await x.open()
+  assert.equal(x.calls.length,1)
+  assert.match(x.alerts[0].message,/800 B → 600 B/)
+  assert.match(x.alerts[0].message,/320 B → 240 B/)
+  await x.open()
+  assert.equal(x.calls.length,1)
+  await x.open()
+  assert.equal(x.calls.length,2)
+  assert.doesNotMatch(x.alerts[1].message,/Context \(last|Local prompt encoding/)
 })
