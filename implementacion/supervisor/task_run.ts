@@ -3,11 +3,11 @@ import { join, resolve } from "node:path"
 import { AbsolutePath, EnvironmentFiles, Location, Model, Provider, Session, Workspace } from "@opencode/sdk/effect"
 import { makeMemoryDriver } from "@opencode/core/environment/index"
 import { DateTime, Effect, Layer } from "effect"
-import { SystemPart } from "@opencode/ai/effect"
+import { identityPlugin as createIdentityPlugin } from "./task_identity"
 import { createTaskHost } from "./task_sdk"
 import { projectScope } from "./task_project"
 import type { localToolGuard } from "./responses_tool_guard.mjs"
-import { observeLoop, prepareRequest, rescueRequest, describeExposure, describeRegistry, prepareReadAnswer, prepareLocalGeneration, renderIdentity } from "./task_request_policy.mjs"
+import { observeLoop, prepareRequest, rescueRequest, describeExposure, describeRegistry, prepareReadAnswer, prepareLocalGeneration } from "./task_request_policy.mjs"
 import { observeChatFinish } from "./sse_frames.mjs"
 import type { Delegation } from "./task_delegation"
 import type { Permission } from "@opencode/core/permission"
@@ -152,25 +152,7 @@ let registryReport = describeRegistry(undefined)
 const identityHooks = { context: 0, compaction: 0, generate: 0 }
 let responsesProjection: Record<string, unknown> | undefined
 const capabilityPolicy = settings.capabilities
-const identityPlugin: NonNullable<import("@opencode/sdk/effect").OpenCode.CreateOptions["plugins"]>[number] | undefined =
-  capabilityPolicy ? {
-    id: "cli-open.supervisor-identity",
-    effect: (ctx) => Effect.gen(function* () {
-      const add = (kind: keyof typeof identityHooks) => (event: {
-        system: Array<ReturnType<typeof SystemPart.make>>
-        tools: Record<string, unknown>
-      }) => Effect.sync(() => {
-        const tools = Object.keys(event.tools).filter(name => capabilityPolicy.allowedTools.includes(name))
-        const block = renderIdentity(capabilityPolicy.identity, tools)
-        if (!event.system.some(part => part.text === block))
-          event.system.splice(1, 0, SystemPart.make(block))
-        identityHooks[kind]++
-      })
-      yield* ctx.session.hook("context", add("context"))
-      yield* ctx.session.hook("compaction", add("compaction"))
-      yield* ctx.session.hook("generate", add("generate"))
-    }),
-  } : undefined
+const identityPlugin = capabilityPolicy ? createIdentityPlugin(capabilityPolicy, identityHooks) : undefined
 let firstExposure: ReturnType<typeof describeExposure> | undefined
 let lastExposure: ReturnType<typeof describeExposure> | undefined
 let exposureRequests = 0

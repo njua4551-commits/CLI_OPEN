@@ -25,7 +25,10 @@ export function describeExposure(original, finalBody, allowedTools) {
     authorized_not_exposed: authorized.filter(name => !exposed.includes(name)),
     count: exposed.length,
     callable: callableNames(finalBody, exposed),
+    // Retain the old coarse field for report consumers; use selection_mode
+    // and selected_tool for precise provider-side diagnostics.
     tool_selection: finalBody?.tool_choice === "none" ? "none" : exposed.length ? "schema-exposed" : "none",
+    ...selectionMode(finalBody, exposed),
   }
 }
 
@@ -59,13 +62,25 @@ export function requestToolNames(body) {
   return boundedNames([...names(body?.tools), ...updates.flatMap(item => names(item.tools))])
 }
 
-function callableNames(body, names) {
-  if (body?.tool_choice === "none") return []
+function selectionMode(body, names) {
   const choice = body?.tool_choice
+  if (choice === "none") return { selection_mode: "none", selected_tool: null }
+  if (choice === "required") return { selection_mode: "required", selected_tool: null }
+  if (choice === "auto" || choice === undefined)
+    return { selection_mode: names.length ? "auto" : "none", selected_tool: null }
   if (choice && typeof choice === "object" && choice.type === "function") {
-    const name = choice.namespace ? choice.namespace + "." + choice.name : toolName(choice)
-    return names.filter(value => value === name)
+    const name = choice.namespace && typeof choice.name === "string"
+      ? choice.namespace + "." + choice.name : toolName(choice)
+    if (typeof name === "string" && NAME.test(name))
+      return { selection_mode: "function", selected_tool: name }
   }
+  return { selection_mode: "unknown", selected_tool: null }
+}
+
+function callableNames(body, names) {
+  const { selection_mode, selected_tool } = selectionMode(body, names)
+  if (selection_mode === "none" || selection_mode === "unknown") return []
+  if (selection_mode === "function") return names.filter(value => value === selected_tool)
   return names
 }
 
@@ -107,17 +122,42 @@ export function renderIdentity(identity, tools, callable = tools) {
   return block + actual + "\n" + IDENTITY_END
 }
 
-function stripIdentity(text) {
-  // Remove complete repeated blocks only. Never call on user/tool content.
-  let result = "", cursor = 0
-  for (;;) {
-    const start = text.indexOf(IDENTITY_MARKER, cursor)
-    if (start < 0) return result + text.slice(cursor)
-    const end = text.indexOf(IDENTITY_END, start + IDENTITY_MARKER.length)
-    if (end < 0) return result + text.slice(cursor)
-    result += text.slice(cursor, start)
-    cursor = end + IDENTITY_END.length
+// Only remove a block that can be reproduced from the immutable profile.
+// A marker in a native instruction, incomplete/nested marker, or unrelated
+// marked text is not proof of ownership.
+export function isOwnedIdentity(text, identity) {
+  const lines = text.split("\n")
+  if (lines[0] !== IDENTITY_MARKER || lines.at(-1) !== IDENTITY_END) return false
+  const parse = (prefix) => {
+    const line = lines.find(value => value.startsWith(prefix))
+    if (!line || !line.endsWith(".")) return undefined
+    const value = line.slice(prefix.length, -1)
+    const names = value === "none" ? [] : value.split(", ")
+    return names.every(name => NAME.test(name)) ? names : undefined
   }
+  const tools = parse("Tools exposed by the supervisor: ")
+  if (!tools) return false
+  const callable = parse("Callable tools in this request: ") ?? tools
+  return renderIdentity(identity, tools, callable) === text
+}
+
+function stripIdentity(text, identity) {
+  const lines = text.split("\n"), kept = []
+  let start = -1
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i] === IDENTITY_MARKER) {
+      if (start >= 0) kept.push(...lines.slice(start, i))
+      start = i
+    } else if (start < 0) {
+      kept.push(lines[i])
+    } else if (lines[i] === IDENTITY_END) {
+      const candidate = lines.slice(start, i + 1)
+      if (!isOwnedIdentity(candidate.join("\n"), identity)) kept.push(...candidate)
+      start = -1
+    }
+  }
+  if (start >= 0) kept.push(...lines.slice(start))
+  return kept.join("\n")
 }
 
 const appendBlock = (text, block) => text.trimEnd() ? text.trimEnd() + "\n\n" + block : block
@@ -129,19 +169,19 @@ export function renderResponseIdentity(body, identity, tools, callable = callabl
   const input = body.input.flatMap(item => {
     if (item?.type !== "message" || !["developer", "system"].includes(item.role)) return [item]
     if (typeof item.content === "string") {
-      const content = stripIdentity(item.content)
+      const content = stripIdentity(item.content, identity)
       return content !== item.content && !content.trim() ? [] : [{ ...item, content }]
     }
     if (!Array.isArray(item.content)) return [item]
     const content = item.content.flatMap(part => {
       if (!["input_text", "output_text"].includes(part?.type) || typeof part.text !== "string") return [part]
-      const text = stripIdentity(part.text)
+      const text = stripIdentity(part.text, identity)
       return text !== part.text && !text.trim() ? [] : [{ ...part, text }]
     })
     return content.length ? [{ ...item, content }] : []
   })
   if (typeof body.instructions === "string")
-    return { ...body, input, instructions: appendBlock(stripIdentity(body.instructions), block) }
+    return { ...body, input, instructions: appendBlock(stripIdentity(body.instructions, identity), block) }
   const first = input[0]
   if (first?.type === "message" && ["developer", "system"].includes(first.role) && typeof first.content === "string") {
     input[0] = { ...first, content: appendBlock(first.content, block) }
@@ -155,18 +195,18 @@ function withIdentity(body, identity, tools) {
   if (Array.isArray(body.input)) return renderResponseIdentity(body, identity, tools, callable)
   const block = renderIdentity(identity, tools, callable)
   if (typeof body.instructions === "string")
-    return { ...body, instructions: appendBlock(stripIdentity(body.instructions), block) }
+    return { ...body, instructions: appendBlock(stripIdentity(body.instructions, identity), block) }
   if (!Array.isArray(body.messages)) return body
   const messages = body.messages.flatMap(message => {
     if (message.role !== "system") return [{ ...message }]
     if (typeof message.content === "string") {
-      const content = stripIdentity(message.content)
+      const content = stripIdentity(message.content, identity)
       return content.trim() ? [{ ...message, content }] : []
     }
     if (Array.isArray(message.content)) {
       const content = message.content.flatMap(part => {
         if (part?.type !== "text" || typeof part.text !== "string") return [part]
-        const text = stripIdentity(part.text)
+        const text = stripIdentity(part.text, identity)
         return text !== part.text && !text.trim() ? [] : [{ ...part, text }]
       })
       return content.length ? [{ ...message, content }] : []

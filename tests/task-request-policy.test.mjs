@@ -260,3 +260,41 @@ test("Responses exposure counts native in-place and namespace definitions", () =
   assert.deepEqual(result.callable, ["scope.read"])
   assert.equal(result.count, 2)
 })
+
+test("tool selection diagnostics distinguish actual choices without granting authority", () => {
+  const original = body([read, glob])
+  for (const [choice, mode, callable, selected] of [
+    [undefined, "auto", ["glob","read"], null],
+    ["auto", "auto", ["glob","read"], null],
+    ["required", "required", ["glob","read"], null],
+    ["none", "none", [], null],
+    [{type:"function",function:{name:"read"}}, "function", ["read"], "read"],
+    [{type:"function",name:"missing"}, "function", [], "missing"],
+    [{type:"unexpected"}, "unknown", [], null],
+  ]) {
+    const result = describeExposure(original, {...original,tool_choice:choice}, ["glob","read"])
+    assert.equal(result.selection_mode, mode)
+    assert.equal(result.selected_tool, selected)
+    assert.deepEqual(result.callable, callable)
+  }
+})
+
+test("unrelated and incomplete marked instructions are preserved while owned blocks refresh", () => {
+  const old = renderIdentity(identity, ["read","skill"])
+  const foreign = IDENTITY_MARKER+"\nforeign native instruction\n[end CLI_OPEN supervisor context]"
+  const incomplete = IDENTITY_MARKER+"\nretain incomplete instruction"
+  const system = [foreign, incomplete, old, "last native instruction"].join("\n")
+  const tool = {role:"tool",content:old+"\n"+foreign,tool_call_id:"call_fixture"}
+  const original = body([read], {messages:[{role:"system",content:system},{role:"user",content:old},tool]})
+  const next = prepareRequest(original, {allowedTools:["read"],identity}).body
+  assert.equal(next.messages[0].content, [foreign,incomplete,"last native instruction"].join("\n"))
+  assert.equal(next.messages[1].content, renderIdentity(identity, ["read"]))
+  assert.deepEqual(next.messages.slice(2), original.messages.slice(1))
+  const responses = {input:[{type:"message",role:"developer",content:system},
+    {type:"message",role:"user",content:old},{type:"function_call_output",call_id:"call_fixture",output:foreign}]}
+  const result = renderResponseIdentity(responses, identity, ["read"])
+  assert.match(result.input[0].content, /retain incomplete instruction/)
+  assert.match(result.input[0].content, /foreign native instruction/)
+  assert.deepEqual(result.input.slice(1), responses.input.slice(1))
+  assert.deepEqual(renderResponseIdentity(result, identity, ["read"]), result)
+})

@@ -4,7 +4,19 @@ import { join } from "node:path"
 import { strict as assert } from "node:assert"
 import { OpenCode, AbsolutePath, Location } from "@opencode/sdk/effect"
 import { makeMemoryDriver } from "@opencode/core/environment/index"
-import { Effect, Schema } from "effect"
+import { DateTime, Effect, Layer, Schema } from "effect"
+import { SystemPart, ToolDefinition } from "@opencode/ai/effect"
+import { OpenAIChat } from "@opencode/ai/protocols"
+import { App } from "@opencode/core/app"
+import { PluginHooks } from "@opencode/core/plugin/hooks"
+import { Project } from "@opencode/core/project"
+import { SessionModelRequest } from "@opencode/core/session/model-request"
+import { SessionModelTransport } from "@opencode/core/session/model-transport"
+import { SessionRunnerModel } from "@opencode/core/session/runner/model"
+import { Session as SessionSchema } from "@opencode/schema/session"
+import { Money } from "@opencode/schema/money"
+import { registerIdentityHooks } from "../implementacion/supervisor/task_identity"
+import { renderIdentity, prepareRequest, renderResponseIdentity } from "../implementacion/supervisor/task_request_policy.mjs"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
 import { Location as CoreLocation } from "@opencode/core/location"
 import { Tool } from "@opencode/core/tool"
@@ -194,3 +206,71 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     calls_per_path: keys.length, provider_requests: 0 }))
 }).pipe(Effect.provide(codeModeNode))))
 console.log("PASS native Code Mode check: tool selection, denial, nested call, time and output limits, and absent fetch (no model)")
+
+// Exercise the actual pinned request preparation service, not a mock hook
+// callback. This is a no-provider fixture; the existing task/Responses
+// fixtures separately verify the actual dispatched synthetic wire body.
+const hookNode = AppNodeBuilder.build(PluginHooks.node, [
+  CoreLocation.node.replace(CoreLocation.boundNode({ directory: AbsolutePath.make("/tmp") })),
+])
+const fixtureIdentity = [
+  "[CLI_OPEN supervisor context]", "Agent ID: CLI_OPEN",
+  "Tools exposed by the supervisor: read.", "Authority: operator approves.",
+].join("\n")
+const counts = {context:0,compaction:0,generate:0}
+const session = SessionSchema.Info.make({
+  id: SessionSchema.ID.make("ses_cli_open_identity"),
+  projectID: Project.ID.global,
+  cost: Money.USD.zero,
+  tokens: {input:0,output:0,reasoning:0,cache:{read:0,write:0}},
+  time: {created:DateTime.makeUnsafe(0),updated:DateTime.makeUnsafe(0)},
+  location: CoreLocation.Ref.make({directory:AbsolutePath.make("/tmp")}),
+})
+const model = SessionRunnerModel.resolved(OpenAIChat.route.model({id:"fixture",provider:"fixture"}), {
+  capabilities:{tools:true,input:["text"],output:["text"]},
+  cost:[],limit:{context:16000,output:512},
+})
+const transport = SessionModelTransport.Service.of({
+  bind: () => ({execute:() => Effect.die("unused WebSocket execution")}),
+  close: () => Effect.void,
+  closeAll: Effect.void,
+})
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const hooks = yield* PluginHooks.Service
+  yield* registerIdentityHooks((kind, callback) => hooks.register("session", kind, callback),
+    {identity:fixtureIdentity, allowedTools:["read"]}, counts)
+  const requests = yield* SessionModelRequest.Service.pipe(
+    Effect.provide(SessionModelRequest.layer),
+    Effect.provide(App.layer()),
+    Effect.provideService(SessionModelTransport.Service, transport),
+  )
+  const read = new ToolDefinition({name:"read",description:"Read synthetic data",inputSchema:{type:"object"}})
+  const hidden = new ToolDefinition({name:"fixture_hidden",description:"Not selected",inputSchema:{type:"object"}})
+  const stale = renderIdentity(fixtureIdentity, ["read","fixture_hidden"])
+  const user = {role:"user",content:"User marker data: "+stale}
+  for (const kind of ["primary","compaction","generate"] as const) {
+    const prepared = yield* requests[kind]({
+      session,agent:Agent.ID.make("build"),model,
+      system:[SystemPart.make("base"),SystemPart.make(stale),SystemPart.make(stale)],
+      messages:[],
+      tools:{definitions:[read,hidden],execute:() => Effect.die("unused tool execution")},
+    })
+    const system = prepared.request.system.map(part => part.text)
+    assert.deepEqual(system, ["base", renderIdentity(fixtureIdentity, ["read"])])
+    // Hook itself has no tool authority: the provider guard still scopes schemas.
+    assert.equal(prepared.request.tools.length,2)
+    const chat = prepareRequest({messages:[{role:"system",content:system.join("\n")},user],
+      tools:[{type:"function",function:{name:"read"}},{type:"function",function:{name:"fixture_hidden"}}]},
+      {identity:fixtureIdentity,allowedTools:["read"]}).body
+    assert.equal(chat.messages.filter(m => m.role==="system" && m.content.includes("[CLI_OPEN supervisor context]")).length,1)
+    assert.deepEqual(chat.messages.at(-1),user)
+    const response = renderResponseIdentity({input:[
+      {type:"message",role:"developer",content:system.join("\n")},
+      {type:"message",...user},
+    ]}, fixtureIdentity, ["read"])
+    assert.equal(response.input[0].content.split("[CLI_OPEN supervisor context]").length-1,1)
+    assert.deepEqual(response.input[1],{type:"message",...user})
+  }
+  assert.deepEqual(counts,{context:1,compaction:1,generate:1})
+}).pipe(Effect.provide(hookNode))))
+console.log("PASS native request preparation: context, compaction, generate share one identity; no provider")

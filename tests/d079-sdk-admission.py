@@ -28,21 +28,24 @@ def main():
         (stage / "node_modules/@opencode").mkdir(parents=True)
         for name, target in {
             "@opencode/sdk": sdk, "@opencode/core": "packages/core", "effect": effect,
+            "@opencode/ai": "packages/ai", "@opencode/schema": "packages/schema",
         }.items():
             (stage / "node_modules" / name).symlink_to("/sdk/" + target)
         mounts = [
             (bun, "/fixture/bun"), (sdk_tree, "/sdk"), (stage, "/stage"),
             (ROOT / "tests/d079-sdk-admission.ts", "/stage/tests/d079-sdk-admission.ts"),
             (ROOT / "implementacion/supervisor/task_sdk.ts", "/stage/implementacion/supervisor/task_sdk.ts"),
+            (ROOT / "implementacion/supervisor/task_identity.ts", "/stage/implementacion/supervisor/task_identity.ts"),
+            (ROOT / "implementacion/supervisor/task_request_policy.mjs", "/stage/implementacion/supervisor/task_request_policy.mjs"),
         ]
-        for _, target in mounts[-2:]:
+        for _, target in mounts[3:]:
             local = stage / Path(target).relative_to("/stage")
             local.parent.mkdir(parents=True)
             local.touch()
         command = supervisor["bubblewrap_command"](backend, mounts, [
             "/usr/bin/env", "HOME=/tmp", "/fixture/bun", "--no-install", "/stage/tests/d079-sdk-admission.ts",
         ])
-        subprocess.run(command, env={}, check=True, timeout=45)
+        subprocess.run(command, env={}, check=True, timeout=75)
 
 
 if __name__ == "__main__":

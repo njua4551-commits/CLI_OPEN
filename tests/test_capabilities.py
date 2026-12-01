@@ -115,6 +115,10 @@ class CapabilityDiscoveryTest(unittest.TestCase):
                       "Optional does not mean callable now", "Not implemented: model-controlled capability activation"):
             self.assertIn(value, block)
         self.assertLessEqual(len(block.encode()), CAPABILITIES["MAX_IDENTITY_BYTES"])
+        optional = next(line for line in block.splitlines()
+                        if line.startswith("Optional capability IDs in OTHER approved profiles: "))
+        self.assertEqual(json.loads(optional.split(": ", 1)[1]),
+                         ["glob", "grep", "skill", "run_read_batch", "subagent"])
 
 
 if __name__ == "__main__":

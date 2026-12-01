@@ -1,0 +1,16 @@
+# Consolidated independent R1 audit disposition
+
+Reviewed baseline: `7defb65e355f7897043ee9ca53489af611ab82e1`; upstream `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`. Independent reports supplied by the operator: IA1 and DeepSeek. This is a disposition, not a claim of fresh runtime qualification.
+
+| Finding | Disposition | Evidence or next gate |
+|---|---|---|
+| DeepSeek C-01: native hooks absent | Rejected | `task_run.ts` at reviewed SHA registers all three; IA1 M1 correctly identified missing coverage. Shared registration and native request-preparation fixture added; durable compaction still pending. |
+| IA1 L1: ambiguous tool selection | Addressed in code, pending CI | `selection_mode` and `selected_tool`; legacy field preserved. No authority change. |
+| IA1 M1: hook and marker coverage | Addressed at request preparation level, pending CI | `d079-sdk-admission.ts`, policy tests; real multi-turn compaction separate. |
+| IA1 M2: stale CI status | Historical evidence corrected | Run 46546283067 all three jobs passed on 7defb65; not evidence on the successor. |
+| IA1 M3: branch protection | Operator action pending | Review and required checks before merge; no admin policy changes made. |
+| DeepSeek H-01: remove gateway and guard | Rejected as premature | Native parser accepted five synthetic cases previously rejected by the strict boundary; keep durable admission, cancellation, limits, consent and validation until measured equivalence. |
+| Both: real local model / V1 | Blocking | Qwen historical failure; optional IDs now copyable in descriptive identity only. Existing gate unchanged. One authorized local qualification; OAuth separate. |
+| Both: session persistence, adaptive routing, memory, efficiency, MCP, Pair Device, platforms | Accepted as roadmap gaps, not newly proven vulnerabilities | Reuse native services; keep permissions and budget invariants; measure matched tasks. |
+
+Independent R1 audit follow-up (2026-11-30). The exact prior candidate 7defb65e355f7897043ee9ca53489af611ab82e1 passed all three deterministic CI jobs (portable, Linux/linux, Linux/opencode), [run 46546283067](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46546283067); earlier 27453c4 failed before the guard signature correction. The new candidate shares the production hook registration with a pinned native SessionModelRequest preparation fixture for context, compaction and generate, preserves foreign/incomplete marked instructions, reports explicit selection modes without altering the legacy field, and renders local optional capabilities as a copyable JSON array from descriptive policy (not expected values in a schema). This fixture exercises request preparation, not actual compaction of a durable session, and is not real inference. Its execution and CI on the new SHA remain pending. Historical real Qwen evidence at b46b10e remains a failure of optional_capabilities; do not transfer a prior result to this revision. Native transport and permission parity are not established: keep the existing gateway, journal, strict guard, budgets and sandbox. No provider call, credential use or change to main was made. Full durable multi-turn compaction, native session continuity, TUI/mobile supervision and other platforms remain separate gates.

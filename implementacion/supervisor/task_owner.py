@@ -129,7 +129,7 @@ def check_native_scope(database, session, workspace, directory):
 
 def policy_files(mcp=False):
     """Return every source file bound to the recovery policy digest."""
-    files = [HERE / "task_run.ts", HERE / "task_sdk.ts", HERE / "task_trace.ts", HERE / "task_read_worker.py",
+    files = [HERE / "task_run.ts", HERE / "task_identity.ts", HERE / "task_sdk.ts", HERE / "task_trace.ts", HERE / "task_read_worker.py",
              HERE / "task_owner.py", HERE / "workspace.py", HERE / "workspace_limits.py",
              HERE / "responses_tool_guard.mjs", HERE / "chatgpt_text_transport.mjs", HERE / "sse_frames.mjs",
              HERE / "task_tool_journal.ts",
@@ -518,7 +518,7 @@ def run_owned(options, sandbox, stack):
                          "@opencode/ai": sdk.parent / "ai",
                          "effect": sdk / "node_modules/effect"}.items():
         (stage / "node_modules" / name).symlink_to(target)
-    modules = ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_project.ts", "task_request_policy.mjs", "sse_frames.mjs")
+    modules = ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_identity.ts", "task_project.ts", "task_request_policy.mjs", "sse_frames.mjs")
     if responses:
         modules += ("responses_tool_guard.mjs", "chatgpt_text_transport.mjs", "task_tool_journal.ts")
     if project or getattr(options, "structured_proposal", False) or json_answer_after is not None:

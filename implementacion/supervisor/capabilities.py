@@ -4,7 +4,10 @@ This module is presentation only. It never grants a permission: the pinned
 OpenCode permission rules and the supervisor remain the execution authority.
 """
 
+import json
+
 MAX_IDENTITY_BYTES = 1600
+OPTIONAL_CAPABILITY_IDS = ("glob", "grep", "skill", "run_read_batch", "subagent")
 MAX_FIELD = 96
 
 # Implemented in the pinned engine but outside every supervised profile.
@@ -123,7 +126,7 @@ def identity(*, model, provider, engine, system, machine, profile, scope,
         architecture = (
             "Architecture: CLI_OPEN supervisor enforces scope/budgets; OpenCode runs tools; Gateway mediates inference.",
             "Project memory: operator-selected stored facts or bounded text history; not model weights.",
-            "Optional capability IDs in OTHER approved profiles: glob, grep, skill, run_read_batch, subagent.",
+            "Optional capability IDs in OTHER approved profiles: " + json.dumps(OPTIONAL_CAPABILITY_IDS),
             "Optional does not mean callable now. glob/grep: project search; skill/run_read_batch: local Responses; subagent: indirect read-only worker.",
             "The guided TUI can request a fresh approved profile. External MCP is unverified; shell/write are not authorized; no web, network or arbitrary program access.",
             "Not implemented: model-controlled capability activation and privilege broker.",
