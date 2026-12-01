@@ -251,7 +251,7 @@ function withIdentity(body, identity, tools) {
  * Prepare one provider request. Returns a new body plus the removed tool names.
  * The caller keeps the original permission checks unchanged.
  */
-export function prepareRequest(body, policy) {
+export function prepareRequest(body, policy, {measure = true} = {}) {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new TypeError("provider request must be a JSON object")
   }
@@ -282,8 +282,8 @@ export function prepareRequest(body, policy) {
     prepared = {...prepared, messages}
   }
   // R3.1: measure component sizes (before/after policies) without altering behavior
-  const measurement = compareRequestComponents(body, prepared, policy.identity, policy.allowedTools)
-  return { body: prepared, removed, exposure: describeExposure(body, prepared, policy.allowedTools ?? []), measurement }
+  return { body: prepared, removed, exposure: describeExposure(body, prepared, policy.allowedTools ?? []),
+    ...(measure ? {measurement: compareRequestComponents(body, prepared, policy.identity, policy.allowedTools)} : {}) }
 }
 
 const callSignature = (message) => {
@@ -345,9 +345,15 @@ export function measureRequestComponents(body, identity, allowedTools) {
   const total = Buffer.byteLength(serialized, "utf8")
   const sizeOfField = key => Object.hasOwn(actual, key)
     ? Buffer.byteLength(JSON.stringify(key) + ":" + JSON.stringify(actual[key]), "utf8") : 0
-  const conversation = sizeOfField("messages") + sizeOfField("input")
+  // In-place Responses declarations belong to the tool catalog, not
+  // conversation content. Transfer their exact serialized field bytes
+  // from conversation to tools, preserving a disjoint total.
+  const inlineTools = (Array.isArray(actual.input) ? actual.input : [])
+    .filter(item => item?.type === "additional_tools" && item.role === "developer" && Array.isArray(item.tools))
+    .reduce((sum, item) => sum + Buffer.byteLength(JSON.stringify("tools") + ":" + JSON.stringify(item.tools), "utf8"), 0)
+  const conversation = sizeOfField("messages") + sizeOfField("input") - inlineTools
   const instructions = sizeOfField("instructions")
-  const tools = sizeOfField("tools")
+  const tools = sizeOfField("tools") + inlineTools
   const other = total - conversation - instructions - tools
   const components = {conversation, instructions, tools, other, total}
   const messages = [...(Array.isArray(actual.messages) ? actual.messages : []),

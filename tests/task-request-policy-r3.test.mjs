@@ -56,3 +56,24 @@ test("empty object includes structural bytes",()=>{
   assert.equal(m.component_bytes.total,2)
   assert.equal(m.component_bytes.other,2)
 })
+
+test("deferred measurement preserves request body and exposure",()=>{
+  for (const body of fixtures.slice(0,2)) {
+    const measured=prepareRequest(body,policy)
+    const deferred=prepareRequest(body,policy,{measure:false})
+    const {measurement,...expected}=measured
+    assert.deepEqual(deferred,expected)
+    assert(!Object.hasOwn(deferred,"measurement"))
+  }
+})
+test("inline tool catalog bytes are counted once without changing strict policy",()=>{
+  const update={type:"additional_tools",role:"developer",tools:[{type:"namespace",name:"repo",tools:[tool]}]}
+  const body={tools:[tool],input:[{type:"message",role:"user",content:"á🌋"},update]}
+  const m=measureRequestComponents(body,identity,["read","repo.read"])
+  const fieldBytes=(key,value)=>Buffer.byteLength(JSON.stringify(key)+":"+JSON.stringify(value),"utf8")
+  assert.equal(m.component_bytes.tools,fieldBytes("tools",body.tools)+fieldBytes("tools",update.tools))
+  assert.equal(m.component_bytes.conversation,fieldBytes("input",body.input)-fieldBytes("tools",update.tools))
+  assert.equal(m.tool_count,2)
+  assert.equal(m.component_bytes.total,m.component_bytes.conversation+m.component_bytes.instructions+m.component_bytes.tools+m.component_bytes.other)
+  assert.throws(()=>prepareRequest(body,policy),/strict Responses guard/)
+})

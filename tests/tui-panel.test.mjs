@@ -325,3 +325,18 @@ test("display settings toggle metrics on and off without supervisor calls",async
     "Context diagnostics hidden for this TUI session.",
   ])
 })
+
+test("optional tool catalog measurement is included in total and hidden by default", async()=>{
+  const metric={...measurementFixture,last:{...measurementFixture.last,
+    before:{...measurementFixture.last.before,component_bytes:{tools:300}},
+    after:{...measurementFixture.last.after,component_bytes:{tools:120}}}}
+  for(const showContextMetrics of [false,true]){
+    const x=fixture(["local"],["a.py","inspect"],["read-only","small"],[true],"ok",{
+      native_capabilities:{request_measurement:metric}
+    },{showContextMetrics})
+    await x.open()
+    assert.equal(x.calls.length,1)
+    if(showContextMetrics) assert.match(x.alerts[0].message,/Tool catalog: 300 B → 120 B \(included in total\)/)
+    else assert.doesNotMatch(x.alerts[0].message,/Tool catalog:/)
+  }
+})

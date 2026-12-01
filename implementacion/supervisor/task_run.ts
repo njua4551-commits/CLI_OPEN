@@ -307,7 +307,7 @@ try {
             if (guardedFetch) {
               finalRequest = prepareLocalGeneration(parsed, settings.sampling, settings.infoReport)
             } else {
-              const prepared = prepareRequest(parsed, {...settings.capabilities, readReport:settings.jsonReadReport === true})
+              const prepared = prepareRequest(parsed, {...settings.capabilities, readReport:settings.jsonReadReport === true}, {measure:false})
               finalRequest = prepareLocalGeneration(prepared.body, settings.sampling, settings.infoReport)
               if (prepared.removed.length && !exposureLogged) {
                 exposureLogged = true

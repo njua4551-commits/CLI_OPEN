@@ -100,7 +100,10 @@ def incorporate_prompt(user_prompt, envelope, max_bytes=DEFAULT_CONTEXT_BYTES):
 
 
 def render_prompt(user_prompt, valid):
-    encoded = encode(valid)
+    return _render_encoded_prompt(user_prompt, valid, encode(valid))
+
+
+def _render_encoded_prompt(user_prompt, valid, encoded):
     path_note = (
         "Paths are partial lexical hints. Verify locations with grep and read in pages.\n"
         if "paths" in valid else ""
@@ -124,20 +127,30 @@ def measure_context_components(user_prompt, envelope, identity_bytes=0, tools_by
     The memory budget applies only to the validated envelope and its newline.
     Injected identity and tool sizes are separate scenario observations.
     """
+    _, measurement = prepare_context(user_prompt, envelope, max_bytes,
+                                     identity_bytes=identity_bytes, tools_bytes=tools_bytes)
+    return measurement
+
+
+def prepare_context(user_prompt, envelope, max_bytes=DEFAULT_CONTEXT_BYTES, *,
+                    identity_bytes=0, tools_bytes=0):
+    """Validate once and measure the identical rendered prompt."""
     for value in (identity_bytes, tools_bytes):
         if type(value) is not int or value < 0:
             raise ValueError("Injected byte counts must be nonnegative integers")
     valid = validate_envelope(envelope, max_bytes)
-    prompt_bytes = len(render_prompt(user_prompt, valid).encode("utf-8"))
+    encoded = encode(valid)
+    prompt = _render_encoded_prompt(user_prompt, valid, encoded)
+    prompt_bytes = len(prompt.encode("utf-8"))
     question_bytes = len(user_prompt.strip().encode("utf-8"))
-    memory_bytes = len(encode(valid).encode("utf-8"))
+    memory_bytes = len(encoded.encode("utf-8"))
     components = {
         "user_prompt": question_bytes,
         "memory": memory_bytes,
         "wrapper": prompt_bytes - question_bytes - memory_bytes,
         "total": prompt_bytes,
     }
-    return {
+    return prompt, {
         "measurement_scope": "assembled-local-prompt",
         "component_bytes": components,
         "estimated_tokens": {key: (value + 3) // 4 for key, value in components.items()},

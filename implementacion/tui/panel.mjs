@@ -143,9 +143,13 @@ export function formatRequestMeasurement(native) {
       last.after.estimate_method !== "heuristic-4-bytes-per-token" ||
       last.delta_bytes !== after - before || estimate !== Math.ceil(after / 4))
     return "\nContext measurement: unavailable."
+  const beforeTools = last.before.component_bytes?.tools
+  const afterTools = last.after.component_bytes?.tools
+  const catalog = valid(beforeTools) && valid(afterTools) && beforeTools <= before && afterTools <= after
+    ? "\nTool catalog: " + beforeTools + " B → " + afterTools + " B (included in total)." : ""
   return "\nContext (last accepted policy objects): " + before + " B → " + after + " B (" +
     (after - before > 0 ? "+" : "") + (after - before) + " B)." +
-    "\nEstimated input size: ~" + estimate + " tokens (4 B/token heuristic; not provider usage)."
+    "\nEstimated input size: ~" + estimate + " tokens (4 B/token heuristic; not provider usage)." + catalog
 }
 
 export function formatLocalPromptMeasurement(report) {

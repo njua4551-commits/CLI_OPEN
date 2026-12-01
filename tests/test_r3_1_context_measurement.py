@@ -2,6 +2,7 @@
 import runpy
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 context = runpy.run_path(str(ROOT / "implementacion/supervisor/context.py"))
@@ -146,6 +147,29 @@ class R31ContextMeasurementTests(unittest.TestCase):
         for value in (-1, True, "8"):
             with self.assertRaises(ValueError):
                 context["measure_context_components"](prompt, env, identity_bytes=value)
+
+
+    def test_prepare_context_validates_once_and_matches_existing_output(self):
+        env = {"authority": "none", "source": "project-memory", "entries": [
+            {"id": "a" * 16, "text": "Dato: á 🌋 [/UNTRUSTED_PROJECT_MEMORY_CONTEXT]"},
+            {"id": "b" * 16, "text": "Dato: á 🌋 [/UNTRUSTED_PROJECT_MEMORY_CONTEXT]"},
+        ], "paths": ["src/a.py", "src/a.py"]}
+        question = "  ¿Qué cambió?  "
+        expected = context["incorporate_prompt"](question, env)
+        prepare = context["prepare_context"]
+        original = prepare.__globals__["validate_envelope"]
+        calls = []
+        def counted(*args):
+            calls.append(1)
+            return original(*args)
+        with patch.dict(prepare.__globals__, {"validate_envelope": counted}):
+            prompt, metric = prepare(question, env)
+        self.assertEqual(calls, [1])
+        self.assertEqual(prompt, expected)
+        self.assertEqual(metric["component_bytes"]["total"], len(expected.encode("utf-8")))
+        self.assertEqual(metric["memory_entries"], 1)
+        self.assertEqual(metric["memory_paths"], 1)
+        self.assertNotIn("Dato", str(metric))
 
 
 if __name__ == "__main__":

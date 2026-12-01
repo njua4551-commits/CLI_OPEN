@@ -713,11 +713,8 @@ def main(argv=None, *, local_stage=False):
             budget = options.max_context_bytes
             if budget is None:
                 budget = context_mod["DEFAULT_CONTEXT_BYTES"]
-            prompt = context_mod["incorporate_prompt"](options.prompt, envelope_data, budget)
-            # R3.1: measure component sizes without storing private content
-            meas = context_mod["measure_context_components"](
-                options.prompt, envelope_data, max_bytes=budget
-            )
+            # Render and measure the same validated memory envelope once.
+            prompt, meas = context_mod["prepare_context"](options.prompt, envelope_data, budget)
             print(prompt)
             print(
                 f"[R3.1 local-prompt] user={meas['component_bytes']['user_prompt']}b ",
