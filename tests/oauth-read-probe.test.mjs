@@ -4,7 +4,7 @@ import {createReadProbeGate,PROBE_PROMPT} from "../implementacion/supervisor/oau
 import {ENDPOINT} from "../implementacion/supervisor/chatgpt_text_transport.mjs"
 const marker="cli-open-probe-"+"a".repeat(32)
 const message={type:"message",role:"user",content:PROBE_PROMPT}
-const tool={type:"function",name:"read",parameters:{type:"object",properties:{path:{type:"string"}}}}
+const tool={type:"function",name:"read",parameters:{type:"object",properties:{path:{type:"string"},offset:{type:"integer"},limit:{type:"integer"}},required:["path"]}}
 const call={type:"function_call",id:"fc_read",call_id:"call_read",name:"read",arguments:'{"path":"input.txt"}'}
 const response=(item,withCall=false)=>{
   const identity={id:"resp_fixture",model:"fixture"}
@@ -125,4 +125,59 @@ test("HTTP rejection and missing body have independent fixed diagnostics",async(
     assert.equal(x.gate.state.stage,stage);assert.equal(x.gate.state.check,check);assert.equal(x.sends(),1)
     x.gate.close()
   }
+})
+
+test("probe advertises native pagination narrowed to the existing read scope",async()=>{
+  const x=fixture({...call,arguments:JSON.stringify({path:"input.txt",offset:1,limit:2000})})
+  await (await x.gate.fetch(req())).text()
+  const p=x.sent[0].tools[0].parameters
+  assert.deepEqual(p.properties.path.enum,["input.txt"])
+  assert.deepEqual(p.properties.offset.enum,[1,null])
+  assert.equal(p.properties.offset.type,"integer")
+  assert.equal(p.properties.limit.minimum,1)
+  assert.equal(p.properties.limit.maximum,2000)
+  assert.equal(p.additionalProperties,false)
+  assert.deepEqual(p.required,["path"])
+  assert.equal(x.gate.state.rounds[0].readCheck,null)
+  assert.equal(x.gate.state.rounds[0].replay,"complete")
+  assert.equal(tool.parameters.properties.offset.enum,undefined)
+  x.gate.close()
+})
+test("read scope violations have fixed diagnostics and no replay or second dispatch",async()=>{
+  for(const [args,check] of [
+    [{path:"outside.txt"},"path"],
+    [{path:"input.txt",offset:0},"offset"],
+    [{path:"input.txt",offset:2},"offset"],
+    [{path:"input.txt",limit:0},"limit"],
+    [{path:"input.txt",limit:5000},"limit"],
+    [{path:"input.txt",limit:1.5},"limit"],
+    [{path:"input.txt",limit:9007199254740992},"limit"],
+    [{path:"input.txt",extra:"private-fixture"},"unknown-key"],
+  ]){
+    const x=fixture({...call,arguments:JSON.stringify(args)})
+    await assert.rejects(x.gate.fetch(req()))
+    assert.equal(x.gate.state.stage,"tool-contract")
+    assert.equal(x.gate.state.check,"read-scope")
+    const round=x.gate.state.rounds[0]
+    assert.equal(round.readCheck,check)
+    assert.equal(round.validation,"failed")
+    assert.equal(round.replay,"pending")
+    assert.equal(round.replayedBytes,0)
+    assert.equal(x.gate.state.calls,0)
+    assert(!JSON.stringify(x.gate.state).includes("private-fixture"))
+    await assert.rejects(x.gate.fetch(req()))
+    assert.deepEqual(x.reservations,[1])
+    assert.equal(x.sent.length,1)
+    x.gate.close()
+  }
+})
+test("unexpected native read schema fails before reservation",async()=>{
+  const x=fixture()
+  const changed={...tool,parameters:{...tool.parameters,properties:{...tool.parameters,extra:{type:"string"}}}}
+  await assert.rejects(x.gate.fetch(req({...body,tools:[changed]})))
+  assert.equal(x.gate.state.stage,"request-validation")
+  assert.equal(x.gate.state.check,"read-schema")
+  assert.deepEqual(x.reservations,[])
+  assert.equal(x.sent.length,0)
+  x.gate.close()
 })

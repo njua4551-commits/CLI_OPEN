@@ -11,6 +11,8 @@ const limit = 1024 * 1024
 const budget = { request_bytes: 128 * 1024, stream_bytes: limit, answer_bytes: 4096,
   event_bytes: 256 * 1024, max_events: 16384, history_items: 32, generation_tokens: 256000 }
 const allowed = new Set(["read"])
+const readKeys = ["path", "offset", "limit"]
+const readLimit = 2000
 class ProbeRejected extends Error {}
 const deny = (check = "probe-contract") => { throw new ProbeRejected(check) }
 const contentText = (content, type) => typeof content === "string" ? content :
@@ -42,10 +44,33 @@ async function bounded(body, maximum, signal, observe = () => {}) {
   }
 }
 
-function readArgs(args) {
-  return args && Object.keys(args).every(k => ["path", "offset", "limit"].includes(k)) &&
-    args.path === "input.txt" && (args.offset == null || args.offset === 1) &&
-    (args.limit == null || Number.isSafeInteger(args.limit) && args.limit >= 1 && args.limit <= 2000)
+// Keep native read and its schema; intersect the advertised pagination
+// contract with the existing one-line probe scope. Do not change the shared
+// scopeRead profile or rewrite provider arguments before native replay.
+function projectProbeRead(tool) {
+  const schema = tool.parameters
+  const properties = schema?.properties
+  if (schema?.type !== "object" || !properties || typeof properties !== "object" ||
+      Array.isArray(properties) || !properties.path ||
+      Object.keys(properties).some(key => !readKeys.includes(key))) deny("read-schema")
+  const narrowed = { ...properties }
+  if (properties.offset) narrowed.offset = { ...properties.offset, enum:[1,null],
+    description:"Optional start line; only line 1 is authorized." }
+  if (properties.limit) narrowed.limit = { ...properties.limit, minimum:1, maximum:readLimit,
+    description:"Optional positive line count, at most 2000." }
+  return { ...tool, description:"Read the authorized one-line synthetic file input.txt. Omit optional pagination or use offset 1 and a positive limit up to 2000.",
+    parameters:{ ...schema, properties:narrowed, additionalProperties:false,
+      required:[...new Set([...(schema.required ?? []),"path"])] } }
+}
+
+// Fixed diagnostic classes only. The accepted argument scope is unchanged.
+function readArgsCheck(args) {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return "shape"
+  if (Object.keys(args).some(k => !readKeys.includes(k))) return "unknown-key"
+  if (args.path !== "input.txt") return "path"
+  if (args.offset != null && args.offset !== 1) return "offset"
+  if (args.limit != null && (!Number.isSafeInteger(args.limit) || args.limit < 1 || args.limit > readLimit)) return "limit"
+  return null
 }
 
 // The caller owns the isolated native session and a durable per-probe
@@ -78,7 +103,7 @@ export function createReadProbeGate({model, marker, deadline, reserve, readObser
       if (!state.requests) {
         if (scoped.tools?.length !== 1 || scoped.tools[0].name !== "read" ||
             advertised.size !== 1 || !advertised.has("read") || readObserved() !== 0) deny()
-        projected = {...projected, tools:scoped.tools, tool_choice:"auto", parallel_tool_calls:false}
+        projected = {...projected, tools:[projectProbeRead(scoped.tools[0])], tool_choice:"auto", parallel_tool_calls:false}
       } else {
         if (state.rounds[0].replay !== "complete" || readObserved() < 1 || history.size !== 1) deny()
         const result = scoped.input.find(x => x.type === "function_call_output")
@@ -106,7 +131,7 @@ export function createReadProbeGate({model, marker, deadline, reserve, readObser
       round = {status:response.status,contentType:classifyContentType(response.headers),
         requestBytes:Buffer.byteLength(payload),receivedBytes:0,
         validation:"pending",replay:"pending",replayedBytes:0,stageMs:{},
-        events:0,lastEvent:null,completionSeen:false,check:null}
+        events:0,lastEvent:null,completionSeen:false,check:null,readCheck:null}
       state.rounds.push(round)
       if (response.status !== 200) {
         await response.body?.cancel().catch(()=>{}); deny("http-status")
@@ -135,7 +160,9 @@ export function createReadProbeGate({model, marker, deadline, reserve, readObser
       if (state.requests === 1) {
         if (verified.calls.size !== 1) deny("expected-single-read")
         for (const [id,call] of verified.calls) {
-          if (call.name !== "read" || !readArgs(call.args)) deny("read-scope")
+          if (call.name !== "read") deny("read-scope")
+          round.readCheck = readArgsCheck(call.args)
+          if (round.readCheck !== null) deny("read-scope")
           history.set(id,call)
         }
         state.calls = 1

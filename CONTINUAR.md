@@ -1,3 +1,11 @@
+## R2 candidate — align native read projection with existing probe policy
+
+Operator reports offline PASS on e696689 (8 Node probe tests, portable reported 123/123 with one skip, pinned SDK fixture); the report also repeats older counts and run 46581056124, so exact-SHA CI is not independently established by that identifier. No captured real argument evidence proves readArgs caused the original provider-dispatch failure.
+
+Candidate narrows the existing native read declaration's pagination fields and descriptions to the already enforced single-file contract, keeps shared scopeRead and native SDK execution unchanged, and adds fixed readCheck classifications (path, offset, limit, unknown-key, shape) under tool-contract/read-scope. Existing bounds, model/destination admission, full SSE verification, reservations, no retry, and cleanup are unchanged. Unknown native schema properties fail before dispatch. No provider response rewriting, no new engine or tool. Added deterministic positive/negative projection and read-scope cases and explicit pagination in the pinned SDK fixture. These are candidate tests, not executed evidence from this editing environment. Require focused Node, portable and pinned SDK tests plus exact-SHA CI before integration; no real inference performed or authorized. R2 remains unqualified.
+
+---
+
 ## Native-first architecture policy — documentation checkpoint
 
 The mandatory native-first contract is now in [AGENTS.md](AGENTS.md) and [docs/AUDITORIA_REUTILIZACION_NATIVA.md](docs/AUDITORIA_REUTILIZACION_NATIVA.md). R2.1 report on c82536b does not prove readArgs was reached; preserve the existing read bounds. Current runtime baseline d62404d includes 08f7313 diagnostics and exact-ID cleanup. Next gate: validate the current SHA offline, then obtain separate approval for any real probe. No new runtime change, test execution or inference in this documentation checkpoint; existing qualification status unchanged.

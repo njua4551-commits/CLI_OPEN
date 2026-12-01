@@ -295,9 +295,16 @@ try {
     assert.equal(body.store,false)
     assert.deepEqual(body.tools.map((t:{name:string})=>t.name),first?["read"]:[])
     assert.equal(body.tool_choice,first?"auto":"none")
-    if(first) assert(!JSON.stringify(body).includes(marker))
-    else assert.equal(body.input.at(-1).output,marker)
-    const item=first?{type:"function_call",id:"fc_read",call_id:"call_read",name:"read",arguments:JSON.stringify({path:"input.txt"})}
+    if(first) {
+      assert(!JSON.stringify(body).includes(marker))
+      const schema=body.tools[0].parameters
+      assert.deepEqual(schema.properties.path.enum,["input.txt"])
+      assert.deepEqual(schema.properties.offset.enum,[1,null])
+      assert.equal(schema.properties.limit.minimum,1)
+      assert.equal(schema.properties.limit.maximum,2000)
+      assert.equal(schema.additionalProperties,false)
+    } else assert.equal(body.input.at(-1).output,marker)
+    const item=first?{type:"function_call",id:"fc_read",call_id:"call_read",name:"read",arguments:JSON.stringify({path:"input.txt",offset:1,limit:1})}
       :{type:"message",id:"msg_final",role:"assistant",content:[{type:"output_text",text:marker,annotations:[]}]}
     const events=[{type:"response.created",response:identity},
       {type:"response.output_item.added",output_index:0,item:first?{...item,arguments:""}:{...item,content:[]}},

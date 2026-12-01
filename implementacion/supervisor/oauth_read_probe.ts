@@ -144,7 +144,7 @@ export function nativeReadProbe(settings:Settings, fixture?:Fixture) {
         rounds:active.state.rounds.map(r=>({status:r.status,contentType:r.contentType,
           requestBytes:r.requestBytes,receivedBytes:r.receivedBytes,events:r.events,lastEvent:r.lastEvent,
           completionSeen:r.completionSeen,validation:r.validation,replay:r.replay,
-          replayedBytes:r.replayedBytes,check:r.check})),
+          replayedBytes:r.replayedBytes,check:r.check,readCheck:r.readCheck})),
       }))
     }
   }).pipe(Effect.timeout(settings.seconds*1000)))
