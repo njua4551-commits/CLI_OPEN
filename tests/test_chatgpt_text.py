@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 import runpy
+import sqlite3
+import tempfile
 from types import SimpleNamespace
 import unittest
 
@@ -23,6 +25,31 @@ class ChatGPTTextTests(unittest.TestCase):
         options.state = options.profile / "state"
         with self.assertRaises(ValueError):
             self.module["probe_preflight"](options)
+
+    @unittest.skipUnless(hasattr(__import__("os"), "O_NOFOLLOW"), "POSIX private owner record")
+    def test_probe_cleanup_checks_only_generated_resource_ids(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / "native.sqlite"
+            own = {"sessionID": "ses_" + "a" * 32, "workspaceID": "wrk_" + "b" * 32}
+            with sqlite3.connect(db) as connection:
+                connection.execute("CREATE TABLE session_v2 (id TEXT PRIMARY KEY)")
+                connection.execute("CREATE TABLE workspace (id TEXT PRIMARY KEY)")
+                connection.execute("INSERT INTO session_v2 VALUES (?)", ("ses_" + "c" * 32,))
+                connection.execute("INSERT INTO workspace VALUES (?)", ("wrk_" + "d" * 32,))
+            check = self.module["verify_probe_cleanup"]
+            self.assertEqual(check(db, root), "unverified")
+            owner = root / "probe-owner.json"
+            owner.write_text(json.dumps(own))
+            owner.chmod(0o600)
+            self.assertEqual(check(db, root), "verified-absent")
+            with sqlite3.connect(db) as connection:
+                connection.execute("INSERT INTO session_v2 VALUES (?)", (own["sessionID"],))
+            self.assertEqual(check(db, root), "remaining")
+            with sqlite3.connect(db) as connection:
+                self.assertEqual(connection.execute("SELECT count(*) FROM session_v2").fetchone()[0], 2)
+            owner.chmod(0o644)
+            self.assertEqual(check(db, root), "unverified")
 
     def test_probe_report_requires_two_verified_rounds_and_one_read(self):
         round = {"status":200,"validation":"complete","replay":"complete","receivedBytes":100,"replayedBytes":100}

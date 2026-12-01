@@ -15,12 +15,16 @@ type Fixture = { marker:string; send:typeof fetch }
 
 // A new, private state directory is admitted by the Python owner. Persist
 // each dispatch slot BEFORE network access; a failed probe is never resumed.
-function reserve(directory:string, round:number) {
-  const fd = openSync(join(directory, "dispatch-" + round + ".json"), "wx", 0o600)
-  try { writeFileSync(fd, JSON.stringify({round,reserved:true}) + "\n"); fsyncSync(fd) }
+function persistPrivate(directory:string, name:string, data:object) {
+  const fd = openSync(join(directory, name), "wx", 0o600)
+  try { writeFileSync(fd, JSON.stringify(data) + "\n"); fsyncSync(fd) }
   finally { closeSync(fd) }
   const parent = openSync(directory, "r")
   try { fsyncSync(parent) } finally { closeSync(parent) }
+}
+
+function reserve(directory:string, round:number) {
+  persistPrivate(directory,"dispatch-"+round+".json",{round,reserved:true})
 }
 
 export function nativeReadProbe(settings:Settings, fixture?:Fixture) {
@@ -28,6 +32,9 @@ export function nativeReadProbe(settings:Settings, fixture?:Fixture) {
     const deadline = Date.now() + settings.seconds * 1000
     const workspaceID = Workspace.ID.make("wrk_" + randomUUID().replaceAll("-", ""))
     const sessionID = Session.ID.make("ses_" + randomUUID().replaceAll("-", ""))
+    // Record only the IDs generated for this experiment, before any native
+    // resource creation. The owner can verify absence after the SDK exits.
+    persistPrivate(settings.state,"probe-owner.json",{sessionID,workspaceID})
     const workspaceProvider = "cli-open-probe-memory"
     const provider = fixture ? "supervised" : "openai"
     const marker = fixture?.marker ?? "cli-open-probe-" + randomUUID().replaceAll("-","")

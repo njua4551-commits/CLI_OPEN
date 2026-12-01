@@ -14,6 +14,8 @@ import re
 import resource
 import runpy
 import shutil
+import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -191,6 +193,34 @@ def probe_preflight(options):
     return state
 
 
+def verify_probe_cleanup(database, state):
+    """Read only exact synthetic resource IDs, never account records or transcripts."""
+    try:
+        fd = os.open(state / "probe-owner.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as owner_file:
+            info = os.fstat(owner_file.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1
+                    or not 1 <= info.st_size <= 512):
+                return "unverified"
+            record = json.loads(owner_file.read(513))
+        if (not isinstance(record, dict) or set(record) != {"sessionID", "workspaceID"}
+                or not isinstance(record["sessionID"], str)
+                or not re.fullmatch(r"ses_[a-f0-9]{32}", record["sessionID"])
+                or not isinstance(record["workspaceID"], str)
+                or not re.fullmatch(r"wrk_[a-f0-9]{32}", record["workspaceID"])):
+            return "unverified"
+        # Pinned native schema: session_v2 and workspace. No account/token
+        # table access and no database modifications. Do not delete anything.
+        with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=1) as connection:
+            connection.execute("PRAGMA query_only=ON")
+            session = connection.execute("SELECT 1 FROM session_v2 WHERE id = ?", (record["sessionID"],)).fetchone()
+            workspace = connection.execute("SELECT 1 FROM workspace WHERE id = ?", (record["workspaceID"],)).fetchone()
+        return "remaining" if session is not None or workspace is not None else "verified-absent"
+    except (OSError, ValueError, sqlite3.Error, RecursionError):
+        return "unverified"
+
+
 def validate_probe(result):
     if (not isinstance(result, dict) or result.get("mode") != "native-oauth-read-probe"
             or any(result.get(key) is not True for key in ("account_backed", "native_session", "synthetic_only", "marker_verified"))
@@ -352,6 +382,9 @@ def invoke(options, prompt=None):
             if time.monotonic() >= until:
                 raise NativeOperationError("Native operation timed out. No automatic retry.")
             time.sleep(0.05)
+        cleanup = verify_probe_cleanup(db, probe_state) if probe else None
+        if probe:
+            print("Native probe cleanup: " + cleanup, file=sys.stderr)
         if child.returncode:
             output.seek(0)
             raise native_failure(output.read(4097))
@@ -370,6 +403,9 @@ def invoke(options, prompt=None):
             raise NativeOperationError("ChatGPT returned an invalid or incomplete response.")
         if probe:
             validate_probe(result)
+            if cleanup != "verified-absent":
+                raise NativeOperationError("Native OAuth synthetic read probe failed; no automatic retry.")
+            result["cleanup_verified"] = cleanup
             with (probe_state / "result.json").open("x", encoding="utf-8") as report:
                 json.dump(result, report, ensure_ascii=True)
                 report.flush()
