@@ -4,6 +4,11 @@ import { registerPanel } from "./panel.mjs"
 export default {
   id: "cli-open.control-center",
   setup(context: any) {
+    if (context.options.nativeSession)
+      return import("./interactive_status.tsx").then(({ registerInteractiveStatus }) => {
+        registerInteractiveStatus(context)
+        return registerPanel(context)
+      })
     // Preserve the original OpenCode interface by default for every profile.
     // The experimental page is not a substitute for native session admission.
     if (context.options.previewChatPage !== true || !context.options.localProfile || !context.options.localModel)

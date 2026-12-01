@@ -1,8 +1,8 @@
 """Launch the pinned native OpenCode TUI with a project-owned operator plugin.
 
-The UI host is separate from the supervised execution path. Its native
-composer is not qualified as a CLI_OPEN session. Do not import credentials
-or project configuration into the UI host.
+The default preview remains unchanged. The explicit native-composer candidate
+attaches to a private supervised local SDK host; it does not import provider
+credentials or project configuration into the UI client.
 """
 import json
 import os
@@ -16,7 +16,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def launch_config(root, project, home, reports, profile, local_profile, environ, *, show_context_metrics=False, local_binding=None, preview_chat_page=False):
+def launch_config(root, project, home, reports, profile, local_profile, environ, *, show_context_metrics=False, local_binding=None, preview_chat_page=False, native_session=None):
     """Use explicit paths and a private native UI configuration."""
     options = {
         "runtime": str(root), "project": str(project),
@@ -30,6 +30,12 @@ def launch_config(root, project, home, reports, profile, local_profile, environ,
         "localModel": local_binding[1] if local_binding else None,
         "previewChatPage": preview_chat_page is True,
     }
+    if native_session is not None:
+        if preview_chat_page or not local_binding or profile is not None or native_session.get("model") != local_binding[1]:
+            raise ValueError("Native text composer requires one fixed local profile.")
+        if set(native_session) != {"session", "model", "scope", "status"} or native_session["scope"] != "text":
+            raise ValueError("Invalid native session display metadata.")
+        options["nativeSession"] = native_session
     env = {
         "PATH": "/usr/bin:/bin", "HOME": str(home),
         **{key: str(home / leaf) for key, leaf in (
@@ -69,6 +75,9 @@ def launch(options, check_runtime):
     local_binding = (runpy.run_path(str(Path(__file__).with_name("local_profile.py")))["load"](local_profile)
                      if local_profile else None)
     preview_chat_page = getattr(options, "preview_chat_page", False)
+    native_composer = getattr(options, "native_composer", False)
+    if native_composer and (not local_binding or preview_chat_page or profile is not None):
+        raise ValueError("The native composer candidate requires --local-profile, without an account profile or parallel chat page.")
     if preview_chat_page and not local_binding:
         raise ValueError("The experimental chat page requires --local-profile.")
     checks = check_runtime()
@@ -84,21 +93,32 @@ def launch(options, check_runtime):
         raise ValueError("Private report directory must be outside the project and OAuth profile.")
     print("CLI_OPEN native TUI preview. Open /cli-open or Ctrl+P > CLI_OPEN control center.",
           file=sys.stderr)
-    if preview_chat_page:
+    if native_composer:
+        print("Experimental native composer: fixed local text model " + local_binding[1], file=sys.stderr)
+        print("Native text history is stored in the private reports directory. The session is bounded; no file or remote access.", file=sys.stderr)
+    elif preview_chat_page:
         print("Experimental supervised chat page: " + local_binding[1], file=sys.stderr)
     else:
         print("Original OpenCode interface. CLI_OPEN supervisor actions remain in the control center.", file=sys.stderr)
         if local_binding:
             print("Configured supervised local model: " + local_binding[1], file=sys.stderr)
-    print("The original native composer is NOT yet a "
-          "supervised CLI_OPEN session. No account credentials are imported into the UI host.",
-          file=sys.stderr)
+    if not native_composer:
+        print("The default native composer is NOT a supervised CLI_OPEN session.", file=sys.stderr)
+    else:
+        print("Candidate native session: not yet qualified for production. No automatic fallback.", file=sys.stderr)
+    print("No account credentials are imported into the UI host.", file=sys.stderr)
     print("Private reports remain at " + str(reports), file=sys.stderr)
     try:
         with tempfile.TemporaryDirectory(prefix="cli-open-tui-host-", dir="/tmp") as temp:
             home = Path(temp)
             workspace = home / "workspace"
             workspace.mkdir(mode=0o700)
+            if native_composer:
+                native = runpy.run_path(str(Path(__file__).with_name("native_interactive.py")))
+                return native["launch"](ROOT, binary, home, workspace, reports, local_binding, options,
+                    lambda session: launch_config(ROOT, project, home, reports, profile, local_profile, os.environ,
+                        show_context_metrics=getattr(options, "show_context_metrics", False),
+                        local_binding=local_binding, native_session=session))
             env = launch_config(ROOT, project, home, reports, profile, local_profile, os.environ,
                                 show_context_metrics=getattr(options, "show_context_metrics", False),
                                 local_binding=local_binding, preview_chat_page=preview_chat_page)

@@ -1,5 +1,13 @@
 # Cambios
 
+## R4 guarded native text composer — interactive candidate
+
+- Add the opt-in authenticated interactive gateway contract using the existing ledger and strict complete-stream validation; preserve prior modes.
+- Add a supervisor-owned native SDK host with fixed local provider, isolated memory workspace, narrow native route admission and managed lifecycle.
+- Attach the original TUI to the native host with an explicit flag; append a status-only footer and preserve the existing control center.
+- Add bounded context projection, adaptive output ceiling, native conversation provenance and synthetic positive/negative regression fixtures.
+- No live account request or real inference; existing default unchanged. Parent `e68415ed837c6c384792173005672d6469b77776` passed all three GitHub Actions profiles in [run 46747100575](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46747100575), including D079. New exact-head validation is pending. No real provider request, terminal rendering or local integration execution was performed in this editing environment.
+
 ## R4 native composer — default variant compatibility candidate
 
 - Align inert composer model variant comparisons with native OpenCode default normalization.

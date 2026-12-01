@@ -55,6 +55,24 @@ class NativeTuiConfig(unittest.TestCase):
         self.assertEqual(json.loads(env["OPENCODE_CONFIG_CONTENT"])["permissions"],
                          [{"action": "*", "resource": "*", "effect": "deny"}])
 
+    def test_native_composer_is_explicit_and_display_only(self):
+        args = (ROOT, Path("/project"), Path("/private-ui"), Path("/reports"),
+                None, Path("/local.json"), {"HOME": "/home/operator", "OPENAI_API_KEY": "private"})
+        metadata = {"session": "ses_fixture", "model": "fixture", "scope": "text",
+                    "status": "/reports/interactive-status.json"}
+        env = TUI["launch_config"](*args, local_binding=(8080, "fixture"), native_session=metadata)
+        config = json.loads(env["OPENCODE_CLI_CONFIG_CONTENT"])["plugins"][0]["options"]
+        self.assertEqual(config["nativeSession"], metadata)
+        self.assertFalse(config["previewChatPage"])
+        self.assertNotIn("OPENAI_API_KEY", env)
+        self.assertNotIn("OPENCODE_PASSWORD", env)
+        self.assertNotIn("providers", json.loads(env["OPENCODE_CONFIG_CONTENT"]))
+        with self.assertRaises(ValueError):
+            TUI["launch_config"](*args, local_binding=(8080, "other"), native_session=metadata)
+        with self.assertRaises(ValueError):
+            TUI["launch_config"](*args, local_binding=(8080, "fixture"), native_session=metadata,
+                                 preview_chat_page=True)
+
 
 if __name__ == "__main__":
     unittest.main()

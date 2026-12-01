@@ -165,6 +165,9 @@ class Ledger:
     def __init__(self, db, identity, settings, seconds, create, owner, credential, binding=None):
         self.requests, self.input_bytes, self.output_tokens, self.model, self.port = settings
         self.fresh_instruction = binding is not None and "prompt_sha256" in json.loads(binding)
+        self.interactive = self.model.endswith("|interactive")
+        if self.interactive and (not create or owner is None or binding is not None):
+            raise ValueError("interactive ledger must be fresh, owned and local")
         if db.execute("PRAGMA quick_check").fetchone() != ("ok",):
             raise ValueError("invalid task database")
         version = 2 if binding is not None else int(owner is not None)
@@ -190,6 +193,8 @@ class Ledger:
                     completion_tokens INTEGER CHECK(completion_tokens >= 0)
                 );
             """)
+            if self.interactive:
+                db.execute("CREATE TABLE interactive_request (digest TEXT PRIMARY KEY NOT NULL)")
             db.execute("INSERT INTO task VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
                        (identity, *settings, seconds, now, now + seconds))
             if owner is not None:
@@ -258,7 +263,7 @@ class Ledger:
         finally:
             db.close()
 
-    def reserve(self, size, tokens, *, responses_body=None, denied=lambda _: None):
+    def reserve(self, size, tokens, *, responses_body=None, request_key=None, denied=lambda _: None):
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             requests, input_bytes, output_tokens = self.reserved(db)
@@ -273,7 +278,7 @@ class Ledger:
                 if pending != [(requests + 1, hashlib.sha256(responses_body).hexdigest())]:
                     return denied("journal_binding")
             # Never dispatch another remote operation after uncertainty.
-            if ("|https|" in self.model or self.fresh_instruction) and db.execute(
+            if ("|https|" in self.model or self.fresh_instruction or self.interactive) and db.execute(
                     "SELECT 1 FROM operation WHERE status != 'complete' LIMIT 1").fetchone():
                 return denied("unresolved_operation")
             if db.execute("SELECT closed FROM task").fetchone() != (0,) or time.time() >= self.expires:
@@ -283,6 +288,12 @@ class Ledger:
                                          ("task_output_tokens", output_tokens + tokens, self.output_tokens)):
                 if used > maximum:
                     return denied(field)
+            if self.interactive:
+                if not isinstance(request_key, str) or not re.fullmatch(r"[a-f0-9]{64}", request_key):
+                    return denied("interactive_request_identity")
+                if db.execute("SELECT 1 FROM interactive_request WHERE digest = ?", (request_key,)).fetchone():
+                    return denied("duplicate_request")
+                db.execute("INSERT INTO interactive_request VALUES (?)", (request_key,))
             return db.execute(
                 "INSERT INTO operation (input_bytes, output_limit, status) VALUES (?, ?, 'reserved')",
                 (size, tokens),

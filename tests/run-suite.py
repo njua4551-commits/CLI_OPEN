@@ -124,6 +124,7 @@ def preflight(skip_oauth=False):
         run(bun, "--no-install", "tests/task-tool-journal.ts")
         run(bun, "--no-install", "tests/tui-native-loader.ts")
         python("tests/d079-sdk-admission.py")
+        python("tests/fase6-interactive.py")
         native_discovery_preflight()
         python("tests/cachyos-run.py")
         python("tests/cachyos-loop.py")

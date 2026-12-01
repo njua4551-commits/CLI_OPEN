@@ -1,0 +1,180 @@
+"""Own a fresh native text session and its authenticated, persistent local gateway.
+
+The upstream is a separately started loopback model; the supervisor never
+starts, reconfigures or kills an unrelated model server. No remote credentials.
+"""
+from contextlib import closing, contextmanager
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import secrets
+import select
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+
+HERE = Path(__file__).resolve().parent
+
+
+def wait_ready(child, seconds=15):
+    end = time.monotonic() + seconds
+    raw = bytearray()
+    while time.monotonic() < end and child.poll() is None:
+        if not select.select([child.stdout], [], [], 0.1)[0]:
+            continue
+        data = os.read(child.stdout.fileno(), 64)
+        if not data:
+            break
+        raw.extend(data)
+        if b"\n" in raw or len(raw) > 64:
+            match = re.fullmatch(rb"LISTEN ([0-9]+)\n", raw)
+            if match is not None and 1 <= int(match[1]) <= 65535:
+                return int(match[1])
+            break
+    raise ValueError("Interactive child failed readiness; no fallback started.")
+
+
+def budget_status(ledger, model, session):
+    """Read-only presentation; the live ledger remains the authority."""
+    with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True, timeout=0.2)) as db:
+        with db:
+            db.execute("BEGIN")
+            limits = db.execute("SELECT request_limit,byte_limit,token_limit,expires,closed FROM task").fetchall()
+            if len(limits) != 1:
+                raise ValueError("Invalid interactive ledger")
+            requests, size, tokens, expires, closed = limits[0]
+            used, input_bytes, output_tokens, pending, failed = db.execute("""
+                SELECT count(*),coalesce(sum(input_bytes),0),coalesce(sum(output_limit),0),
+                       coalesce(sum(status='reserved'),0),
+                       coalesce(sum(status NOT IN ('reserved','complete')),0) FROM operation
+            """).fetchone()
+    state = ("expired" if time.time() >= expires else "closed" if closed else
+             "blocked" if failed else "pending" if pending else
+             "exhausted" if used >= requests or input_bytes >= size or output_tokens >= tokens else "active")
+    return {"version": 1, "session": session, "model": model, "scope": "text",
+            "state": state, "expires": expires, "requests": [used, requests],
+            "input_bytes": [input_bytes, size], "output_reserved": [output_tokens, tokens]}
+
+
+def publish_status(ledger, target, model, session, *, closed=False):
+    try:
+        report = budget_status(ledger, model, session)
+    except (OSError, sqlite3.Error, ValueError):
+        report = {"version": 1, "session": session, "model": model, "scope": "text", "state": "unknown"}
+    if closed:
+        report["state"] = "closed"
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent,
+                                         prefix=".interactive-status-", delete=False) as stream:
+            temp = Path(stream.name)
+            json.dump(report, stream, ensure_ascii=True, separators=(",", ":"))
+        os.replace(temp, target)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
+
+def confirm_gateway(port, token):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        connection.request("HEAD", "/v1/chat/completions", headers={"Authorization": "Bearer " + token})
+        with connection.getresponse() as response:
+            if response.status != 204:
+                raise ValueError("Interactive gateway did not confirm its owned ledger.")
+    finally:
+        connection.close()
+
+
+@contextmanager
+def open_session(root, home, workspace, reports, binding, options):
+    upstream_port, model = binding
+    seconds = getattr(options, "native_session_seconds", 300)
+    requests = getattr(options, "native_session_requests", 16)
+    output = getattr(options, "native_session_output_tokens", 8192)
+    if type(seconds) is not int or not 1 <= seconds <= 300:
+        raise ValueError("Interactive lifetime must be between 1 and 300 seconds.")
+    budgets = runpy.run_path(str(HERE / "text_budgets.py"))
+    budget = budgets["native_budget"](SimpleNamespace(
+        budget_profile="normal", max_requests=requests, max_output_tokens=output,
+        stream_bytes=1024 * 1024), user_instruction=True)
+    managed = runpy.run_path(str(HERE / "task_owner.py"))["managed"]
+    pins = json.loads((root / "implementacion/pins.json").read_text())
+    bun = root / ".fase1" / pins["bun"]["relative"]
+    sdk = root / ".fase1/opencode/packages/sdk"
+    ledger = reports / "interactive.sqlite"
+    status = reports / "interactive-status.json"
+    identity = secrets.token_hex(16)
+    session, placement = "ses_" + secrets.token_hex(16), "wrk_" + secrets.token_hex(16)
+    token, password = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    stage = home / "native-host"
+    stage.mkdir(mode=0o700)
+    (stage / "node_modules/@opencode").mkdir(parents=True)
+    for name, target in {"@opencode/sdk": sdk, "@opencode/core": sdk.parent / "core",
+                         "@opencode/ai": sdk.parent / "ai", "@opencode/schema": sdk.parent / "schema",
+                         "effect": sdk / "node_modules/effect"}.items():
+        (stage / "node_modules" / name).symlink_to(target)
+    for module in ("native_interactive.ts", "task_sdk.ts"):
+        shutil.copyfile(HERE / module, stage / module)
+    clean_env = {"PATH": "/usr/bin:/bin", "HOME": str(home),
+                 **{key: str(home / leaf) for key, leaf in (
+                     ("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"),
+                     ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache"))},
+                 "OPENCODE_CONFIG_PROJECT_DISABLE": "true", "OPENCODE_DISABLE_CLAUDE_CODE": "true",
+                 "OPENCODE_DISABLE_MODELS_FETCH": "true", "OPENCODE_DISABLE_FILEWATCHER": "true"}
+    gateway_args = [sys.executable, "-I", "-B", str(root / "implementacion/gateway"),
+                    "--interactive", "--listen", "0", "--port", str(upstream_port), "--model", model,
+                    "--task-id", identity, "--task-state", str(ledger), "--task-owner", session, placement,
+                    "--create-task", "--task-budget", *map(str, (budget["task_requests"],
+                    budget["task_input_bytes"], budget["task_output_tokens"])), "--task-seconds", str(seconds)]
+    gateway_env = {**clean_env, "CLI_OPEN_GATEWAY_TASK_TOKEN": token,
+                   "CLI_OPEN_GATEWAY_TIMEOUT_SECONDS": str(min(seconds, 120)),
+                   **{name: str(budget[key]) for key, name in budgets["GATEWAY_ENV"].items()}}
+    try:
+        with managed(gateway_args, env=gateway_env, stdout=subprocess.PIPE, umask=0o077) as gateway:
+            gateway_port = wait_ready(gateway)
+            if gateway_port == upstream_port:
+                raise ValueError("Gateway cannot own its upstream port.")
+            confirm_gateway(gateway_port, token)
+            host_env = {**clean_env, "CLI_OPEN_INTERACTIVE_DIRECTORY": str(workspace),
+                        "CLI_OPEN_INTERACTIVE_DATABASE": str(reports / "native.sqlite"),
+                        "CLI_OPEN_INTERACTIVE_SDK": str(sdk), "CLI_OPEN_INTERACTIVE_MODEL": model,
+                        "CLI_OPEN_INTERACTIVE_SESSION": session, "CLI_OPEN_INTERACTIVE_WORKSPACE": placement,
+                        "CLI_OPEN_INTERACTIVE_BEARER": token, "CLI_OPEN_INTERACTIVE_PASSWORD": password,
+                        "CLI_OPEN_INTERACTIVE_GATEWAY": str(gateway_port),
+                        "CLI_OPEN_INTERACTIVE_OUTPUT": str(budget["generation_tokens"]),
+                        "CLI_OPEN_INTERACTIVE_CONTEXT": str(budget["context_tokens"])}
+            with managed([str(bun), "--no-install", str(stage / "native_interactive.ts")],
+                         graceful=True, env=host_env, cwd=workspace, stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, umask=0o077) as host:
+                host_port = wait_ready(host)
+                publish_status(ledger, status, model, session)
+                yield SimpleNamespace(host_port=host_port, session=session, model=model,
+                    password=password, status=status, ledger=ledger, gateway=gateway, host=host,
+                    managed=managed)
+    finally:
+        publish_status(ledger, status, model, session, closed=True)
+
+
+def launch(root, binary, home, workspace, reports, binding, options, ui_environment):
+    with open_session(root, home, workspace, reports, binding, options) as lease:
+        ui_env = ui_environment({"session": lease.session, "model": lease.model,
+                                 "scope": "text", "status": str(lease.status)})
+        # Temporary native-server lease, not a provider credential.
+        ui_env["OPENCODE_PASSWORD"] = lease.password
+        args = [str(binary), "--server", "http://127.0.0.1:" + str(lease.host_port),
+                "--session", lease.session]
+        with lease.managed(args, graceful=True, cwd=workspace, env=ui_env, umask=0o077) as tui:
+            while tui.poll() is None:
+                if lease.gateway.poll() is not None or lease.host.poll() is not None:
+                    raise ValueError("Interactive host or gateway stopped; session closed without fallback.")
+                publish_status(lease.ledger, lease.status, lease.model, lease.session)
+                time.sleep(0.5)
+            return tui.returncode

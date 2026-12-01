@@ -1,5 +1,11 @@
 # Pruebas y evidencia
 
+## R4 guarded native text composer — interactive candidate
+
+Parent `e68415ed837c6c384792173005672d6469b77776` passed all three GitHub Actions profiles in [run 46747100575](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46747100575), including D079. New exact-head validation is pending. No real provider request, terminal rendering or local integration execution was performed in this editing environment.
+
+New acceptance tests (pending): `tests/test_interactive_gateway.py` verifies model and text-only projection, recent-pair context, output cap, canonical duplicate digest, strict SSE completion and usage, rejected tool delta/overshoot/missing framing, and durable denial after failed or duplicate reservations. `tests/test_tui.py` verifies explicit display-only binding and no inherited credentials. `tests/fase6-interactive.py` exercises the native SDK HTTP prompt route through the actual authenticated gateway against a synthetic loopback SSE upstream, confirms native assistant history, fixed model, recorded usage and alternate-route denials; registered in the pinned opencode integration profile. This does not substitute for real terminal rendering, native route coverage, native retry/cancel qualification or actual model acceptance.
+
 ## R4 native composer — default variant compatibility candidate
 
 Parent `2a62ae47453772dcd1d27cc8464e2b6ab224bfa1` [CI 46741486628](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46741486628): portable PASS, Linux PASS, Linux / opencode FAIL. Job 142979565638 logged native inbox persistence/cancellation PASS, intended model mismatch rejection, and failed assertion at D079 line 182 (actual "default", expected undefined). This is direct evidence of the variant mismatch, not network failure. New candidate D079 asserts canonical default, denial of explicit high, empty inbox after denial, successful return to default, duplicate denial and zero provider calls. New tests not yet executed in this editing environment; exact-SHA CI required.

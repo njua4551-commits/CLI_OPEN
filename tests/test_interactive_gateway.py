@@ -1,0 +1,124 @@
+"""Deterministic interactive projection, stream and ledger contracts."""
+import io
+import json
+import os
+from pathlib import Path
+import runpy
+import tempfile
+import threading
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+POLICY = runpy.run_path(str(ROOT / "implementacion/gateway/interactive_policy.py"))
+GATEWAY = runpy.run_path(str(ROOT / "implementacion/gateway/__main__.py"))
+
+
+def request(messages=None, **extra):
+    return {"model": "fixture", "stream": True, "max_tokens": 512,
+            "messages": messages or [{"role": "user", "content": "hello"}], **extra}
+
+
+def frames(*chunks):
+    return b"".join(b"data: " + json.dumps(chunk).encode() + b"\n\n" for chunk in chunks) + b"data: [DONE]\n\n"
+
+
+def chunk(delta, finish=None, **extra):
+    return {"id": "fixture-1", "model": "fixture",
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}], **extra}
+
+
+class Response(io.BytesIO):
+    status = 200
+    def getheader(self, name, default=None):
+        return "text/event-stream"
+
+
+class InteractiveProjection(unittest.TestCase):
+    def test_text_projection_drops_tools_and_preserves_latest_pairs(self):
+        messages = [{"role": "system", "content": "Native instructions"}]
+        for n in range(10):
+            messages.extend([{"role": "user", "content": "q" + str(n)},
+                             {"role": "assistant", "content": "a" + str(n)}])
+        messages.append({"role": "user", "content": "latest"})
+        out = POLICY["project"](request(messages, tools=[{"type": "function", "function": {"name": "read"}}],
+                                         tool_choice="auto", reasoning_effort="high"), "fixture", 512)
+        self.assertNotIn("tools", out)
+        self.assertNotIn("reasoning_effort", out)
+        self.assertEqual(out["messages"][0], messages[0])
+        self.assertEqual(out["messages"][-1], messages[-1])
+        self.assertIn("omitted", out["messages"][1]["content"])
+        self.assertNotIn({"role": "user", "content": "q0"}, out["messages"])
+        self.assertEqual(out["max_tokens"], 256)
+        self.assertEqual(out["stream_options"], {"include_usage": True})
+        self.assertIs(out["store"], False)
+        self.assertEqual(POLICY["project"](request([{"role":"user", "content":"x"*200}]), "fixture", 512)["max_tokens"], 512)
+
+    def test_scope_and_model_denied(self):
+        for body in (request(model="other"), request(stream=False), request(store=True),
+                     request([{"role":"tool","content":"result"}]),
+                     request([{"role":"assistant","content":"x","tool_calls":[{}]}])):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                POLICY["project"](body, "fixture", 512)
+
+    def test_canonical_duplicate_hash(self):
+        self.assertEqual(POLICY["request_key"](b'{"a":1,"b":2}'),
+                         POLICY["request_key"](b'{"b":2,"a":1}'))
+
+
+class InteractiveStream(unittest.TestCase):
+    def relay(self, data):
+        output = bytearray()
+        status, usage = GATEWAY["relay_stream"](Response(data), "fixture", output.extend,
+            threading.Event(), require_done=True, text_guard=POLICY["StreamGuard"]("fixture", 10))
+        return status, usage, bytes(output)
+
+    def test_complete_stream_and_usage(self):
+        data = frames(chunk({"role":"assistant","content":"hello"}),
+                      chunk({}, "stop"), {"id":"fixture-1","model":"fixture","choices":[],
+                      "usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}})
+        self.assertEqual(self.relay(data), ("complete", (3,2), data))
+
+    def test_missing_usage_tool_delta_overbudget_and_frame_rejected(self):
+        bad = [
+            frames(chunk({"content":"partial"})),
+            frames(chunk({"content":"partial"}), chunk({}, "stop")),
+            frames(chunk({"tool_calls":[{}]})),
+            frames(chunk({"content":"x"}), chunk({}, "stop", usage={"prompt_tokens":1,"completion_tokens":11})),
+            frames(chunk({"content":"x"}), chunk({}, "stop", usage={"prompt_tokens":1,"completion_tokens":2})).replace(b"\n\ndata:", b"\ndata:", 1),
+            frames(chunk({"content":"x"}), chunk({}, "stop", usage={"prompt_tokens":1,"completion_tokens":2}))[:-1],
+        ]
+        for data in bad:
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                self.relay(data)
+
+
+@unittest.skipUnless(os.name == "posix", "private ledger uses POSIX locks")
+class InteractiveLedger(unittest.TestCase):
+    def test_reservation_duplicate_and_uncertain_fail_closed(self):
+        ledger = runpy.run_path(str(ROOT / "implementacion/gateway/task_ledger.py"))["Ledger"]
+        def denied(field):
+            raise ValueError(field)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "task.sqlite"
+            with ledger.open(path, "fixture", (3, 65536, 1024, "fixture|interactive", 8080), 30,
+                             create=True, owner=("ses_fixture","wrk_fixture"), credential=b"synthetic") as state:
+                one = state.reserve(100, 10, request_key="a"*64, denied=denied)
+                with self.assertRaisesRegex(ValueError, "unresolved_operation"):
+                    state.reserve(100, 10, request_key="b"*64, denied=denied)
+                state.finish(one, "complete", (3,2))
+                with self.assertRaisesRegex(ValueError, "duplicate_request"):
+                    state.reserve(100, 10, request_key="a"*64, denied=denied)
+                two = state.reserve(100, 10, request_key="b"*64, denied=denied)
+                state.finish(two, "failed", (None,None))
+                with self.assertRaisesRegex(ValueError, "unresolved_operation"):
+                    state.reserve(100, 10, request_key="c"*64, denied=denied)
+                with state.connection() as db:
+                    self.assertEqual(state.reserved(db), (2,200,20))
+            with self.assertRaises(ValueError):
+                with ledger.open(path, "fixture", (3,65536,1024,"fixture|interactive",8080),30,
+                                 owner=("ses_fixture","wrk_fixture"), credential=b"rotated"):
+                    pass
+
+
+if __name__ == "__main__":
+    unittest.main()

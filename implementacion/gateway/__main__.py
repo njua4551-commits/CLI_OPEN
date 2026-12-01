@@ -295,7 +295,7 @@ def cancel_on_disconnect(downstream, upstream):
 
 
 def complete_streaming(port, model, request, sink, downstream, *, require_done=False, responses=None, remote=None,
-                       payload=None):
+                       payload=None, text_guard=None):
     """Relay an upstream response to ``sink`` without buffering it whole.
 
     Validates every SSE event as it arrives and enforces the same size and
@@ -330,7 +330,7 @@ def complete_streaming(port, model, request, sink, downstream, *, require_done=F
                         return responses["relay"](response, model, downstream_sink, cancelled, MAX_STREAM, check_usage,
                                                   max_event_bytes=MAX_EVENT, max_events=MAX_EVENTS,
                                                   budget_rejected=BudgetRejected)
-                    return relay_stream(response, model, downstream_sink, cancelled, require_done=require_done)
+                    return relay_stream(response, model, downstream_sink, cancelled, require_done=require_done, text_guard=text_guard)
             except (OSError, http.client.HTTPException):
                 # Shutdown can interrupt a blocked HTTP read before the relay
                 # reaches its normal cancellation check.
@@ -341,10 +341,11 @@ def complete_streaming(port, model, request, sink, downstream, *, require_done=F
         connection.close()
 
 
-def relay_stream(response, model, sink, cancelled, *, require_done=False):
+def relay_stream(response, model, sink, cancelled, *, require_done=False, text_guard=None):
     total = events = 0
     buffer = bytearray()
     seen_event = False
+    frame_pending = False
     done = False
     usage = UNKNOWN_USAGE
     if response.status != 200:
@@ -372,9 +373,15 @@ def relay_stream(response, model, sink, cancelled, *, require_done=False):
                 end += 1
                 start = end
                 if not line:
+                    frame_pending = False
                     continue
+                if text_guard is not None and frame_pending:
+                    raise Rejected("interactive SSE event has no delimiter")
                 if not line.startswith(b"data: "):
+                    if text_guard is not None:
+                        raise Rejected("interactive unexpected SSE field")
                     continue
+                frame_pending = True
                 events += 1
                 if events > MAX_EVENTS:
                     raise BudgetRejected("max_events")
@@ -386,10 +393,12 @@ def relay_stream(response, model, sink, cancelled, *, require_done=False):
                         raise Rejected("stream ended without events")
                     done = True
                     continue
-                parsed = json.loads(raw)
+                parsed = load_json(raw) if text_guard is not None else json.loads(raw)
                 if not isinstance(parsed, dict) or not model_matches(parsed.get("model"), model):
                     raise Rejected("invalid stream or unexpected model")
                 check_usage(parsed.get("usage") or {})
+                if text_guard is not None:
+                    text_guard.observe(parsed)
                 if parsed.get("usage") is not None:
                     usage = reported_usage(parsed["usage"])
                 seen_event = True
@@ -408,6 +417,10 @@ def relay_stream(response, model, sink, cancelled, *, require_done=False):
         raise Rejected("empty stream")
     if require_done and not done:
         raise Rejected("missing stream terminator")
+    if text_guard is not None:
+        if frame_pending:
+            raise Rejected("interactive SSE final event has no delimiter")
+        usage = text_guard.finish()
     return "complete", usage if done else UNKNOWN_USAGE
 
 
@@ -461,18 +474,19 @@ class TaskBudget:
         self.output_tokens = output_tokens
         self.lock = threading.Lock()
         self.ledger = None
+        self.interactive = False
 
     def allows(self, headers):
         return (len(headers) == 1
                 and hmac.compare_digest(headers[0].encode("latin-1"), self.authorization))
 
-    def reserve(self, size, tokens, *, responses_body=None):
+    def reserve(self, size, tokens, *, responses_body=None, request_key=None):
         def denied(field):
             raise BudgetRejected(field)
 
         with self.lock:
             if self.ledger is not None:
-                return self.ledger.reserve(size, tokens, responses_body=responses_body, denied=denied)
+                return self.ledger.reserve(size, tokens, responses_body=responses_body, request_key=request_key, denied=denied)
             for field, used, maximum in (("task_requests", 1, self.requests),
                                          ("task_input_bytes", size, self.input_bytes),
                                          ("task_output_tokens", tokens, self.output_tokens)):
@@ -488,6 +502,9 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
     if not MODEL_NAME.fullmatch(model):
         raise Rejected("invalid model")
     route = "/v1/responses" if responses is not None else "/v1/chat/completions"
+
+    interactive = (runpy.run_path(str(Path(__file__).with_name("interactive_policy.py")))
+                   if task is not None and task.interactive else None)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -539,6 +556,8 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                 raw = read_body(self)
                 if responses is None:
                     request = parse_request(raw, clamp=task is None)
+                    if interactive is not None:
+                        request = interactive["project"](request, model, MAX_TOKENS)
                     tokens = request["max_tokens"]
                 else:
                     request = responses["parse"](raw, model, MAX_TOKENS, max_items=MAX_MESSAGES,
@@ -554,7 +573,8 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                 if task is not None:
                     try:
                         operation = task.reserve(max(len(raw), len(payload)), tokens,
-                                                 responses_body=raw if responses is not None else None)
+                                                 responses_body=raw if responses is not None else None,
+                                                 request_key=interactive["request_key"](payload) if interactive else None)
                     except BudgetRejected as exc:
                         self.close_connection = True
                         self.reply(429, json.dumps({"error": str(exc), "phase": "reservation"}).encode("ascii"),
@@ -574,11 +594,19 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                         self.wfile.flush()
 
                     try:
+                        pending = bytearray() if interactive is not None else None
                         outcome, usage = complete_streaming(
-                            port, model, request, sink, self.connection, require_done=task is not None,
+                            port, model, request, pending.extend if pending is not None else sink,
+                            self.connection, require_done=task is not None,
                             responses=responses, payload=payload,
                             **({"remote": remote} if remote is not None else {}),
+                            **({"text_guard": interactive["StreamGuard"](model, tokens)} if interactive else {}),
                         )
+                        if pending is not None and outcome == "complete":
+                            # Release no provider bytes before validation and durable settlement.
+                            task.ledger.finish(operation, outcome, usage)
+                            operation = None
+                            sink(pending)
                     except (Rejected, ValueError, OSError, http.client.HTTPException, RecursionError) as exc:
                         diagnostic = str(exc) if isinstance(exc, BudgetRejected) else type(exc).__name__
                         print(f"rejected: stream/{diagnostic}", file=sys.stderr, flush=True)
@@ -733,6 +761,7 @@ def main():
                         help="Bind a persistent task to one native session and workspace; rotate credentials on restart")
     parser.add_argument("--create-task", action="store_true", help="Create a new persistent budget")
     parser.add_argument("--responses", action="store_true", help="Enable only Responses SSE on loopback")
+    parser.add_argument("--interactive", action="store_true", help="Fresh bounded local text session; no recovery or remote")
     args = parser.parse_args()
     if not hasattr(signal, "SIGALRM"):
         print("The local gateway is unqualified in this environment.", file=sys.stderr)
@@ -766,6 +795,9 @@ def main():
             raise Rejected("incomplete task state configuration")
         if args.responses and not persistent:
             raise Rejected("Responses requires a persistent authenticated task")
+        if args.interactive and (not persistent or not args.create_task or not args.task_owner
+                                 or args.responses or args.remote_url is not None or binding is not None):
+            raise Rejected("interactive mode requires a fresh owned local text ledger")
         responses = runpy.run_path(str(Path(__file__).with_name("responses.py"))) if args.responses else None
         seconds = 120 if args.task_seconds is None else args.task_seconds
         if args.task_seconds is not None and (args.task_budget is None or not 1 <= seconds <= 300):
@@ -774,6 +806,7 @@ def main():
             if args.listen is None:
                 raise Rejected("task profile requires an HTTP listener")
             task = TaskBudget(os.environ.get("CLI_OPEN_GATEWAY_TASK_TOKEN", ""), *args.task_budget)
+            task.interactive = args.interactive
         if binding is not None and "inference_budget" in binding:
             profile = binding["inference_budget"]
             expected = dict(request_bytes=MAX_REQUEST, response_bytes=MAX_RESPONSE, stream_bytes=MAX_STREAM,
@@ -794,6 +827,8 @@ def main():
                     if persistent:
                         ledger_type = runpy.run_path(str(Path(__file__).with_name("task_ledger.py")))["Ledger"]
                         ledger_model = args.model + "|responses" if args.responses else args.model
+                        if args.interactive:
+                            ledger_model += "|interactive"
                         if remote is not None:
                             ledger_model = args.model + "|https|" + args.remote_url
                         with ledger_type.open(args.task_state, args.task_id, (*args.task_budget, ledger_model, args.port),
