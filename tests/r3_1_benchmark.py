@@ -1,6 +1,6 @@
 """R3.1 synthetic comparative benchmarks: short/long conversations, tools, ES/EN.
 
-Measures request bytes and estimated tokens before/after existing policies.
+Measures assembled local prompts; injected sizes are scenario assumptions, not provider request bytes.
 Zero real inference. No private content retained in reports (sizes/counts only).
 """
 import json
@@ -37,6 +37,8 @@ def run_case(name, prompt, envelope, identity_bytes, tools_bytes):
         "case": name,
         "prompt_bytes": len(prompt.encode("utf-8")),
         "envelope_entries": len(envelope.get("entries", [])),
+        "measurement_scope": result["measurement_scope"],
+        "injected_bytes": result["injected_bytes"],
         "component_bytes": result["component_bytes"],
         "estimated_tokens": result["estimated_tokens"],
         "budget_utilization": result["budget_utilization"],

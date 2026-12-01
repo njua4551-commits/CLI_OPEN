@@ -282,7 +282,11 @@ export function prepareRequest(body, policy) {
     prepared = {...prepared, messages}
   }
   // R3.1: measure component sizes (before/after policies) without altering behavior
-  const measurement = measureRequestComponents(prepared, String(policy.identity ?? ""), kept.map(toolName).filter(Boolean))
+  const measurement = {
+    before: measureRequestComponents(body, policy.identity, policy.allowedTools),
+    after: measureRequestComponents(prepared, policy.identity, policy.allowedTools),
+  }
+  measurement.delta_bytes = measurement.after.serialized_request_bytes - measurement.before.serialized_request_bytes
   return { body: prepared, removed, exposure: describeExposure(body, prepared, policy.allowedTools ?? []), measurement }
 }
 
@@ -337,41 +341,32 @@ export { IDENTITY_MARKER, toolName }
  * Returns byte sizes and estimated token counts for each component.
  * No raw prompt, tool schema, or private data retained — only sizes/counts.
  */
+// Measure serialized policy-boundary objects, not final wire bytes or billing.
+// Identity observations are counts, not additional additive bytes.
 export function measureRequestComponents(body, identity, allowedTools) {
-  const IDENTITY_MARKER_BYTES = Buffer.byteLength(IDENTITY_MARKER, "utf8")
-  const IDENTITY_END_BYTES = Buffer.byteLength(IDENTITY_END, "utf8")
-  const tools = Array.isArray(body?.tools) ? body.tools : []
-  const input = Array.isArray(body?.input) ? body.input : []
-  // Identity bytes: use the identity parameter if provided, else body.instructions
-  const identityText = typeof identity === "string" ? identity :
-    (typeof body?.instructions === "string" ? body.instructions : "")
-  const identityBytes = Buffer.byteLength(identityText, "utf8")
-  const toolsBytes = Buffer.byteLength(JSON.stringify(tools), "utf8")
-  let historyBytes = 0
-  for (const item of input) {
-    if (item?.type === "message" && item.role !== "system") {
-      historyBytes += Buffer.byteLength(JSON.stringify(item), "utf8")
-    }
-  }
-  const totalBytes = identityBytes + toolsBytes + historyBytes
-  function estTokens(b) { return (b + 3) >> 2 }
+  const serialized = JSON.stringify(body)
+  const actual = JSON.parse(serialized)
+  const total = Buffer.byteLength(serialized, "utf8")
+  const sizeOfField = key => Object.hasOwn(actual, key)
+    ? Buffer.byteLength(JSON.stringify(key) + ":" + JSON.stringify(actual[key]), "utf8") : 0
+  const conversation = sizeOfField("messages") + sizeOfField("input")
+  const instructions = sizeOfField("instructions")
+  const tools = sizeOfField("tools")
+  const other = total - conversation - instructions - tools
+  const components = {conversation, instructions, tools, other, total}
+  const messages = [...(Array.isArray(actual.messages) ? actual.messages : []),
+    ...(Array.isArray(actual.input) ? actual.input : [])]
   return {
-    component_bytes: {
-      identity: identityBytes,
-      tools: toolsBytes,
-      history: historyBytes,
-      total: totalBytes,
-    },
-    estimated_tokens: {
-      identity: estTokens(identityBytes),
-      tools: estTokens(toolsBytes),
-      history: estTokens(historyBytes),
-      total: estTokens(totalBytes),
-    },
-    tool_count: tools.length,
-    message_count: input.length,
-    allowed_tool_count: Array.isArray(allowedTools) ? allowedTools.length : 0,
-    identity_marker_count: (identityText.split(IDENTITY_MARKER).length - 1),
+    measurement_scope: "serialized-policy-object",
+    serialized_request_bytes: total,
+    component_bytes: components,
+    estimated_tokens: Object.fromEntries(Object.entries(components)
+      .map(([key, bytes]) => [key, Math.ceil(bytes / 4)])),
+    estimate_method: "heuristic-4-bytes-per-token",
+    tool_count: requestToolNames(actual).length,
+    message_count: messages.filter(item => item?.role || item?.type === "message").length,
+    allowed_tool_count: boundedNames(allowedTools).length,
+    ...(typeof identity === "string" ? observeIdentity(actual, identity) : {}),
   }
 }
 

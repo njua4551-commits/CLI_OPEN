@@ -1,83 +1,58 @@
-// R3.1: JS-side request component measurement tests
-import { measureRequestComponents } from '../implementacion/supervisor/task_request_policy.mjs'
+import assert from "node:assert/strict"
+import {test} from "node:test"
+import {measureRequestComponents, prepareRequest} from "../implementacion/supervisor/task_request_policy.mjs"
 
-const assert = (condition, msg) => {
-  if (!condition) throw new Error('FAIL: ' + msg)
-}
-
-try {
-  // Test 1: Basic structure
-  console.log('=== Test 1: Basic measurement structure ===')
-  const body1 = {
-    model: 'gpt-5.6-luna-fast',
-    input: [{ role: 'user', content: 'Hello' }],
-    tools: [{ name: 'read', description: 'Read file', parameters: { type: 'object', properties: { path: { type: 'string' } } } }],
-    tool_choice: 'none',
-    stream: true
+const identity = "[CLI_OPEN supervisor context]\nTools exposed by the supervisor: none.\nExposed tool count: 0."
+const bytes = value => Buffer.byteLength(JSON.stringify(value),"utf8")
+const policy = {identity, allowedTools:["read"], singleFile:true}
+const tool = {type:"function",name:"read",parameters:{type:"object",properties:{path:{type:"string"}}}}
+const fixtures = [
+  {model:"fixture",input:[{type:"message",role:"user",content:"¿Qué cambió? 🌋"}],tools:[tool],stream:true},
+  {model:"fixture",messages:[{role:"system",content:"fixture"},{role:"user",content:"read this"},{role:"tool",content:"fixture result"}],tools:[{type:"function",function:{name:"read",parameters:{type:"object"}}}]},
+  {model:"fixture",input:[{type:"function_call",name:"read",arguments:"{}"},{type:"function_call_output",output:"fixture"}],instructions:"fixture",stream:true},
+  {},
+]
+test("exact serialized partition across request shapes and unicode",()=>{
+  for(const body of fixtures){
+    const m=measureRequestComponents(body,identity,["read"])
+    const c=m.component_bytes
+    assert.equal(m.serialized_request_bytes,bytes(body))
+    assert.equal(c.total,c.conversation+c.instructions+c.tools+c.other)
+    assert.equal(c.total,bytes(body))
+    assert.equal(m.estimated_tokens.total,Math.ceil(bytes(body)/4))
+    assert.equal(m.estimate_method,"heuristic-4-bytes-per-token")
   }
-  const identity1 = '[CLI_OPEN supervisor context]\nTools exposed by the supervisor: none.\nExposed tool count: 0.\n[end CLI_OPEN supervisor context]'
-  const meas1 = measureRequestComponents(body1, identity1, ['read'])
-  assert(meas1.component_bytes !== undefined, 'component_bytes present')
-  assert(meas1.estimated_tokens !== undefined, 'estimated_tokens present')
-  for (const key of ['identity', 'tools', 'history', 'total']) {
-    assert(typeof meas1.component_bytes[key] === 'number', key + ' is number')
-    assert(typeof meas1.estimated_tokens[key] === 'number', key + ' token est is number')
+})
+test("chat completions and tool results contribute to conversation bytes",()=>{
+  for(const body of fixtures.slice(0,3)) assert(measureRequestComponents(body,identity,[]).component_bytes.conversation>0)
+})
+test("actual tools not injected sizes; measurements do not disclose content",()=>{
+  const body={input:[{role:"user",content:"private-fixture"}],tools:[tool]}
+  const m=measureRequestComponents(body,"private-identity",["read","read"])
+  assert.equal(m.tool_count,1)
+  assert.equal(m.allowed_tool_count,1)
+  assert(!JSON.stringify(m).includes("private"))
+  assert.equal(m.identity_markers,0)
+})
+test("before and after measure actual policy objects without mutation",()=>{
+  for(const body of fixtures.slice(0,2)){
+    const denied=body.messages ? {type:"function",function:{name:"shell",parameters:{type:"object"}}} : {...tool,name:"shell"}
+    const native={...body,tools:[...body.tools,denied]}
+    const saved=JSON.stringify(native)
+    const prepared=prepareRequest(native,policy)
+    assert.equal(JSON.stringify(native),saved)
+    assert.equal(prepared.measurement.before.serialized_request_bytes,bytes(native))
+    assert.equal(prepared.measurement.after.serialized_request_bytes,bytes(prepared.body))
+    assert.equal(prepared.measurement.delta_bytes,bytes(prepared.body)-bytes(native))
+    assert.equal(prepared.measurement.after.tool_count,1)
   }
-  assert(meas1.total !== undefined || true, 'total present')
-  assert(meas1.tool_count === 1, '1 tool')
-  assert(meas1.message_count === 1, '1 message')
-  assert(meas1.allowed_tool_count === 1, '1 allowed tool')
-  assert(meas1.identity_marker_count === 1, '1 identity marker')
-  console.log('PASS: basic measurement structure')
-  console.log('  component_bytes:', meas1.component_bytes)
-  console.log('  estimated_tokens:', meas1.estimated_tokens)
-
-  // Test 2: Total equals sum
-  console.log('\n=== Test 2: Total equals sum of components ===')
-  const meas2 = measureRequestComponents(body1, identity1, ['read'])
-  const c = meas2.component_bytes
-  assert(c.total === c.identity + c.tools + c.history,
-    `total ${c.total} != ${c.identity} + ${c.tools} + ${c.history}`)
-  console.log('PASS: total equals sum')
-
-  // Test 3: Empty body (no tools, no identity)
-  console.log('\n=== Test 3: Empty body measurement ===')
-  const body3 = { model: 'gpt-5.6-luna-fast', input: [{ role: 'user', content: 'Hi' }], stream: true }
-  const meas3 = measureRequestComponents(body3, '', [])
-  assert(meas3.tool_count === 0, '0 tools')
-  assert(meas3.allowed_tool_count === 0, '0 allowed')
-  assert(meas3.identity_marker_count === 0, '0 identity markers')
-  console.log('PASS: empty body measurement')
-  console.log('  component_bytes:', meas3.component_bytes)
-
-  // Test 4: Spanish identity content
-  console.log('\n=== Test 4: Spanish identity content ===')
-  const identity_es = '[CLI_OPEN supervisor context]\nHerramientas expuestas: ninguna.\nCantidad de herramientas expuestas: 0.\n[end CLI_OPEN supervisor context]'
-  const meas4 = measureRequestComponents(body1, identity_es, ['read'])
-  assert(meas4.identity_marker_count === 1, '1 identity marker (Spanish)')
-  console.log('PASS: Spanish identity measurement')
-
-  // Test 5: No private content in report
-  console.log('\n=== Test 5: No private content in report ===')
-  const secret_body = {
-    model: 'gpt-5.6-luna-fast',
-    input: [{ role: 'user', content: 'My secret key is sk-abc123' }],
-    stream: true
-  }
-  const meas5 = measureRequestComponents(secret_body, '', [])
-  const report_str = JSON.stringify(meas5)
-  assert(!report_str.includes('sk-abc123'), 'No secret in report')
-  console.log('PASS: no private content in report')
-
-  // Test 6: Estimated tokens distinct from reported
-  console.log('\n=== Test 6: Estimated tokens ===')
-  assert(meas1.estimated_tokens.total > 0, 'estimated tokens > 0')
-  assert(typeof meas1.estimated_tokens.total === 'number', 'numeric')
-  console.log('PASS: estimated tokens present')
-
-  console.log('\n=== ALL R3.1 JS MEASUREMENT TESTS PASSED ===')
-  process.exit(0)
-} catch (e) {
-  console.error('TEST FAILED:', e.message)
-  process.exit(1)
-}
+})
+test("identity marker in untrusted user text is not privileged identity",()=>{
+  const m=measureRequestComponents({messages:[{role:"user",content:identity}]},identity,[])
+  assert.equal(m.identity_markers,0)
+})
+test("empty object includes structural bytes",()=>{
+  const m=measureRequestComponents({},identity,[])
+  assert.equal(m.component_bytes.total,2)
+  assert.equal(m.component_bytes.other,2)
+})

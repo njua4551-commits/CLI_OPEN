@@ -96,7 +96,10 @@ def incorporate_prompt(user_prompt, envelope, max_bytes=DEFAULT_CONTEXT_BYTES):
     Token estimates are separated from provider-reported tokens.
     All values are byte sizes or estimated counts; no raw prompt/text stored.
     """
-    valid = validate_envelope(envelope, max_bytes)
+    return render_prompt(user_prompt, validate_envelope(envelope, max_bytes))
+
+
+def render_prompt(user_prompt, valid):
     encoded = encode(valid)
     path_note = (
         "Paths are partial lexical hints. Verify locations with grep and read in pages.\n"
@@ -115,45 +118,33 @@ def incorporate_prompt(user_prompt, envelope, max_bytes=DEFAULT_CONTEXT_BYTES):
 
 
 def measure_context_components(user_prompt, envelope, identity_bytes=0, tools_bytes=0,
-                             max_bytes=DEFAULT_CONTEXT_BYTES):
-    """R3.1: Measure component sizes without storing private content.
+                               max_bytes=DEFAULT_CONTEXT_BYTES):
+    """Measure local prompt assembly, not provider requests or tokens.
 
-    Returns a dict with byte sizes and estimated token counts for each
-    component: history (user_prompt), identity (identity_bytes), tools
-    (tools_bytes), memory (encoded envelope), and total. Token estimates
-    use a simple 4-bytes-per-token heuristic (distinct from provider-reported
-    tokens which come from the SSE stream usage field).
-
-    No raw prompt, envelope content, or private data is retained in the
-    returned report. Only sizes and counts.
+    The memory budget applies only to the validated envelope and its newline.
+    Injected identity and tool sizes are separate scenario observations.
     """
+    for value in (identity_bytes, tools_bytes):
+        if type(value) is not int or value < 0:
+            raise ValueError("Injected byte counts must be nonnegative integers")
     valid = validate_envelope(envelope, max_bytes)
-    encoded = encode(valid)
-    memory_bytes = len(encoded)
-    history_bytes = len(user_prompt.encode("utf-8")) if isinstance(user_prompt, str) else 0
-    total_bytes = history_bytes + identity_bytes + tools_bytes + memory_bytes
-
-    # Estimate tokens: ~4 bytes per token (rough heuristic, NOT provider truth)
-    def est_tokens(b):
-        return (b + 3) // 4
-
+    prompt_bytes = len(render_prompt(user_prompt, valid).encode("utf-8"))
+    question_bytes = len(user_prompt.strip().encode("utf-8"))
+    memory_bytes = len(encode(valid).encode("utf-8"))
+    components = {
+        "user_prompt": question_bytes,
+        "memory": memory_bytes,
+        "wrapper": prompt_bytes - question_bytes - memory_bytes,
+        "total": prompt_bytes,
+    }
     return {
-        "component_bytes": {
-            "history": history_bytes,
-            "identity": identity_bytes,
-            "tools": tools_bytes,
-            "memory": memory_bytes,
-            "total": total_bytes,
-        },
-        "estimated_tokens": {
-            "history": est_tokens(history_bytes),
-            "identity": est_tokens(identity_bytes),
-            "tools": est_tokens(tools_bytes),
-            "memory": est_tokens(memory_bytes),
-            "total": est_tokens(total_bytes),
-        },
+        "measurement_scope": "assembled-local-prompt",
+        "component_bytes": components,
+        "estimated_tokens": {key: (value + 3) // 4 for key, value in components.items()},
+        "estimate_method": "heuristic-4-bytes-per-token",
+        "injected_bytes": {"identity": identity_bytes, "tools": tools_bytes},
         "budget_bytes": max_bytes,
-        "budget_utilization": round(total_bytes / max(max_bytes, 1), 4),
-        "memory_entries": len(valid.get("entries", [])),
+        "budget_utilization": round((memory_bytes + 1) / max_bytes, 4),
+        "memory_entries": len(valid["entries"]),
         "memory_paths": len(valid.get("paths", [])),
     }

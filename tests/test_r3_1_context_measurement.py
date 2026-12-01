@@ -19,11 +19,11 @@ class R31ContextMeasurementTests(unittest.TestCase):
         self.assertIn("memory_entries", result)
         self.assertIn("memory_paths", result)
         # Component keys
-        for key in ("history", "identity", "tools", "memory", "total"):
+        for key in ("user_prompt", "wrapper", "memory", "total"):
             self.assertIn(key, result["component_bytes"])
             self.assertIn(key, result["estimated_tokens"])
         # Values are non-negative integers
-        for key in ("history", "identity", "tools", "memory", "total"):
+        for key in ("user_prompt", "wrapper", "memory", "total"):
             self.assertIsInstance(result["component_bytes"][key], int)
             self.assertGreaterEqual(result["component_bytes"][key], 0)
             self.assertIsInstance(result["estimated_tokens"][key], int)
@@ -36,8 +36,7 @@ class R31ContextMeasurementTests(unittest.TestCase):
         result = measure("Hello world", envelope, identity_bytes=100, tools_bytes=200)
         components = result["component_bytes"]
         self.assertEqual(components["total"],
-                        components["history"] + components["identity"] +
-                        components["tools"] + components["memory"])
+                        components["user_prompt"] + components["wrapper"] + components["memory"])
 
     def test_measure_short_vs_long(self):
         """Longer prompt has larger byte size and estimated tokens."""
@@ -68,8 +67,8 @@ class R31ContextMeasurementTests(unittest.TestCase):
         measure = context["measure_context_components"]
         env = {"authority": "none", "source": "project-memory", "entries": [], "paths": []}
         result = measure("Preserva el constante MAX_FILE = 10", env)
-        self.assertGreater(result["component_bytes"]["history"], 0)
-        self.assertGreater(result["estimated_tokens"]["history"], 0)
+        self.assertGreater(result["component_bytes"]["user_prompt"], 0)
+        self.assertGreater(result["estimated_tokens"]["user_prompt"], 0)
 
     def test_measure_budget_utilization(self):
         """Budget utilization is a fraction between 0 and 1."""
@@ -90,7 +89,7 @@ class R31ContextMeasurementTests(unittest.TestCase):
         self.assertNotIn("sk-abc123", result_str)
         self.assertNotIn("xyz789", result_str)
         # But sizes are present
-        self.assertGreater(result["component_bytes"]["history"], 0)
+        self.assertGreater(result["component_bytes"]["user_prompt"], 0)
 
     def test_measure_estimated_tokens_distinct_from_reported(self):
         """Estimated tokens use heuristic; reported tokens come from provider."""
@@ -98,8 +97,8 @@ class R31ContextMeasurementTests(unittest.TestCase):
         env = {"authority": "none", "source": "project-memory", "entries": [], "paths": []}
         result = measure("Hello world", env)
         # Estimated tokens should be approximate (4 bytes/token)
-        est = result["estimated_tokens"]["history"]
-        bytes_size = result["component_bytes"]["history"]
+        est = result["estimated_tokens"]["user_prompt"]
+        bytes_size = result["component_bytes"]["user_prompt"]
         # Roughly 4 bytes per token
         self.assertLessEqual(est, bytes_size + 1)
         self.assertGreaterEqual(est, 1)
@@ -109,14 +108,14 @@ class R31ContextMeasurementTests(unittest.TestCase):
         measure = context["measure_context_components"]
         env = {"authority": "none", "source": "project-memory", "entries": [], "paths": []}
         result = measure("test", env, identity_bytes=500)
-        self.assertEqual(result["component_bytes"]["identity"], 500)
+        self.assertEqual(result["injected_bytes"]["identity"], 500)
 
     def test_measure_tools_bytes_param(self):
         """Tools bytes parameter is correctly reported."""
         measure = context["measure_context_components"]
         env = {"authority": "none", "source": "project-memory", "entries": [], "paths": []}
         result = measure("test", env, tools_bytes=1000)
-        self.assertEqual(result["component_bytes"]["tools"], 1000)
+        self.assertEqual(result["injected_bytes"]["tools"], 1000)
 
     def test_measure_memory_entries_count(self):
         """Memory entries count is correctly reported."""
@@ -135,6 +134,18 @@ class R31ContextMeasurementTests(unittest.TestCase):
                "entries": [], "paths": ["input.txt", "a.py"]}
         result = measure("test", env)
         self.assertEqual(result["memory_paths"], 2)
+
+
+    def test_exact_assembled_prompt_and_memory_budget(self):
+        env = {"authority": "none", "source": "project-memory", "entries": [], "paths": []}
+        prompt = "  ¿Qué cambió? 🌋  "
+        report = context["measure_context_components"](prompt, env, identity_bytes=100, tools_bytes=200)
+        self.assertEqual(report["component_bytes"]["total"], len(context["incorporate_prompt"](prompt, env).encode("utf-8")))
+        self.assertEqual(report["component_bytes"]["user_prompt"], len(prompt.strip().encode("utf-8")))
+        self.assertEqual(report["budget_utilization"], round((report["component_bytes"]["memory"] + 1) / report["budget_bytes"], 4))
+        for value in (-1, True, "8"):
+            with self.assertRaises(ValueError):
+                context["measure_context_components"](prompt, env, identity_bytes=value)
 
 
 if __name__ == "__main__":

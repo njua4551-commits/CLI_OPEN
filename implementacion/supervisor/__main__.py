@@ -719,8 +719,8 @@ def main(argv=None, *, local_stage=False):
             )
             print(prompt)
             print(
-                f"[R3.1 measure] history={meas['component_bytes']['history']}b ",
-                f"identity={meas['component_bytes']['identity']}b tools={meas['component_bytes']['tools']}b memory={meas['component_bytes']['memory']}b total={meas['component_bytes']['total']}b",
+                f"[R3.1 local-prompt] user={meas['component_bytes']['user_prompt']}b ",
+                f"wrapper={meas['component_bytes']['wrapper']}b memory={meas['component_bytes']['memory']}b total={meas['component_bytes']['total']}b",
                 file=sys.stderr,
             )
         except (ValueError, RecursionError) as exc:
