@@ -127,6 +127,27 @@ export function startSupervisor(config, argv, input = "", memory = false) {
   return { cancel, done }
 }
 
+// Read the existing supervisor report only. Never infer usage or grant
+// permissions from measurement metadata.
+export function formatRequestMeasurement(native) {
+  const report = native?.request_measurement
+  if (report?.scope !== "accepted-policy-objects") return ""
+  const last = report.last
+  const before = last?.before?.serialized_request_bytes
+  const after = last?.after?.serialized_request_bytes
+  const estimate = last?.after?.estimated_tokens?.total
+  const valid = value => Number.isSafeInteger(value) && value >= 0
+  if (!valid(before) || !valid(after) || !valid(estimate) ||
+      last.before.measurement_scope !== "serialized-policy-object" ||
+      last.after.measurement_scope !== "serialized-policy-object" ||
+      last.after.estimate_method !== "heuristic-4-bytes-per-token" ||
+      last.delta_bytes !== after - before || estimate !== Math.ceil(after / 4))
+    return "\nContext measurement: unavailable."
+  return "\nContext (last accepted policy objects): " + before + " B → " + after + " B (" +
+    (after - before > 0 ? "+" : "") + (after - before) + " B)." +
+    "\nEstimated input size: ~" + estimate + " tokens (4 B/token heuristic; not provider usage)."
+}
+
 export function registerPanel(context, execute = startSupervisor) {
   const config = context.options
   const dialog = context.ui.dialog
@@ -166,7 +187,7 @@ export function registerPanel(context, execute = startSupervisor) {
         "\nRegistry: " + clean(String(native.registry?.status ?? "unavailable")) +
         "; registration is not permission."
       : ""
-    await dialog.alert({ title, message: clipped(summary) + usage + clipped(observation, 600) + "\n\nPrivate report: " + result.path })
+    await dialog.alert({ title, message: clipped(summary) + usage + clipped(observation, 600) + formatRequestMeasurement(native) + "\n\nPrivate report: " + result.path })
   }
   const model = async () => {
     if (!config.profile) throw new Error("Relaunch with --profile pointing to the existing private OAuth profile.")

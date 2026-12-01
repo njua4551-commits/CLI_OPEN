@@ -282,11 +282,7 @@ export function prepareRequest(body, policy) {
     prepared = {...prepared, messages}
   }
   // R3.1: measure component sizes (before/after policies) without altering behavior
-  const measurement = {
-    before: measureRequestComponents(body, policy.identity, policy.allowedTools),
-    after: measureRequestComponents(prepared, policy.identity, policy.allowedTools),
-  }
-  measurement.delta_bytes = measurement.after.serialized_request_bytes - measurement.before.serialized_request_bytes
+  const measurement = compareRequestComponents(body, prepared, policy.identity, policy.allowedTools)
   return { body: prepared, removed, exposure: describeExposure(body, prepared, policy.allowedTools ?? []), measurement }
 }
 
@@ -368,6 +364,12 @@ export function measureRequestComponents(body, identity, allowedTools) {
     allowed_tool_count: boundedNames(allowedTools).length,
     ...(typeof identity === "string" ? observeIdentity(actual, identity) : {}),
   }
+}
+
+export function compareRequestComponents(original, prepared, identity, allowedTools) {
+  const before = measureRequestComponents(original, identity, allowedTools)
+  const after = measureRequestComponents(prepared, identity, allowedTools)
+  return {before, after, delta_bytes: after.serialized_request_bytes - before.serialized_request_bytes}
 }
 
 /** Final text-only request after verified native delivery. The previous

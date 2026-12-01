@@ -7,7 +7,7 @@ import { identityPlugin as createIdentityPlugin } from "./task_identity"
 import { createTaskHost } from "./task_sdk"
 import { projectScope } from "./task_project"
 import type { localToolGuard } from "./responses_tool_guard.mjs"
-import { observeLoop, prepareRequest, rescueRequest, describeExposure, describeRegistry, prepareReadAnswer, prepareLocalGeneration } from "./task_request_policy.mjs"
+import { observeLoop, prepareRequest, rescueRequest, describeExposure, describeRegistry, prepareReadAnswer, prepareLocalGeneration, compareRequestComponents } from "./task_request_policy.mjs"
 import { observeChatFinish } from "./sse_frames.mjs"
 import type { Delegation } from "./task_delegation"
 import type { Permission } from "@opencode/core/permission"
@@ -156,6 +156,8 @@ const identityPlugin = capabilityPolicy ? createIdentityPlugin(capabilityPolicy,
 let firstExposure: ReturnType<typeof describeExposure> | undefined
 let lastExposure: ReturnType<typeof describeExposure> | undefined
 let exposureRequests = 0
+let firstMeasurement: ReturnType<typeof compareRequestComponents> | undefined
+let lastMeasurement: ReturnType<typeof compareRequestComponents> | undefined
 let identityObservation = {requests:0, min:0, max:0, noncanonical:0}
 let outputTruncated = false
 let jsonAnswerSent = false
@@ -438,6 +440,18 @@ try {
             min:previous.requests ? Math.min(previous.min,blocks) : blocks,
             max:Math.max(previous.max,blocks),
             noncanonical:previous.noncanonical + Number(blocks !== 1 || markers !== 1)}
+          // Measure the same accepted before/after objects as exposure,
+          // including the final projection. No extra inference or raw logs.
+          // An unavailable diagnostic never grants or denies execution.
+          lastMeasurement = undefined
+          try {
+            const measurement = compareRequestComponents(originalRequest, finalRequest,
+              settings.capabilities.identity, settings.capabilities.allowedTools)
+            if (exposureRequests === 0) firstMeasurement = measurement
+            lastMeasurement = measurement
+          } catch {
+            // No raw values or error text retained.
+          }
           firstExposure ??= observed
           lastExposure = observed
           exposureRequests++
@@ -576,6 +590,11 @@ try {
       profile: settings.capabilities.profile,
       identity_hooks: identityHooks,
       identity_observation: identityObservation,
+      request_measurement: {
+        scope: "accepted-policy-objects",
+        first: firstMeasurement ?? null,
+        last: lastMeasurement ?? null,
+      },
       scope_policy: "supervisor allowlist plus native enforcement; no authorization inferred from registration",
     },
   } : {}) }))

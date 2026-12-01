@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { registerPanel } from "../implementacion/tui/panel.mjs"
+import { registerPanel, formatRequestMeasurement } from "../implementacion/tui/panel.mjs"
 
-function fixture(action, prompts = [], selections = [], approvals = [], recommendation = "ok") {
+function fixture(action, prompts = [], selections = [], approvals = [], recommendation = "ok", resultData = undefined) {
   const calls = [], alerts = [], toasts = []
   let commands
   const context = {
@@ -21,7 +21,7 @@ function fixture(action, prompts = [], selections = [], approvals = [], recommen
     return { cancel() {}, done: Promise.resolve({ path: "/reports/test.json",
       data: argv[0] === "chatgpt-models" ? { models: [{ id: "fixture", upstream: "fixture" }] } :
         argv.includes("--guided") ? { answer: "recommendation", guidance: JSON.parse(recommendation) } :
-        { answer: argv.includes("--informational") && calls.length === 1 ? recommendation : "ok" } }) }
+        { answer: argv.includes("--informational") && calls.length === 1 ? recommendation : "ok", ...resultData } }) }
   }
   const dispose = registerPanel(context, execute)
   return { calls, alerts, toasts, commands, dispose, open: () => commands[0].run() }
@@ -234,4 +234,32 @@ test("guided conversation activates selected scope only for approved turn", asyn
   assert(x.calls[1].argv.includes("--include=a.py"))
   assert(!x.calls[2].argv.some(v => v.startsWith("--include=")))
   assert.equal(x.calls[1].argv[0], "local-chat")
+})
+
+const measurementFixture = {
+  scope: "accepted-policy-objects",
+  last: {
+    before: {measurement_scope:"serialized-policy-object",serialized_request_bytes:800},
+    after: {measurement_scope:"serialized-policy-object",serialized_request_bytes:600,
+      estimate_method:"heuristic-4-bytes-per-token",estimated_tokens:{total:150}},
+    delta_bytes:-200,
+  },
+}
+test("supervised native panel displays policy measurement separately from usage", async()=>{
+  const x = fixture(["local"], ["a.py", "inspect"], ["read-only", "small"], [true], "ok", {
+    usage:{input_tokens:42},
+    native_capabilities:{request_measurement:measurementFixture},
+  })
+  await x.open()
+  assert.equal(x.calls.length,1)
+  assert.match(x.alerts[0].message,/800 B → 600 B/)
+  assert.match(x.alerts[0].message,/~150 tokens/)
+  assert.match(x.alerts[0].message,/not provider usage/)
+  assert.match(x.alerts[0].message,/input_tokens/)
+})
+test("older and malformed reports do not fabricate usage or render private data",()=>{
+  assert.equal(formatRequestMeasurement(undefined),"")
+  const bad={...measurementFixture,last:{...measurementFixture.last,delta_bytes:"private-fixture"}}
+  assert.equal(formatRequestMeasurement({request_measurement:bad}),"\nContext measurement: unavailable.")
+  assert.equal(formatRequestMeasurement({request_measurement:{scope:"accepted-policy-objects",last:null}}),"\nContext measurement: unavailable.")
 })
