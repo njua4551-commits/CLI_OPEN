@@ -40,7 +40,7 @@ def main():
         ]
         for _, target in mounts[3:]:
             local = stage / Path(target).relative_to("/stage")
-            local.parent.mkdir(parents=True)
+            local.parent.mkdir(parents=True, exist_ok=True)
             local.touch()
         command = supervisor["bubblewrap_command"](backend, mounts, [
             "/usr/bin/env", "HOME=/tmp", "/fixture/bun", "--no-install", "/stage/tests/d079-sdk-admission.ts",
