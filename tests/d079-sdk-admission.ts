@@ -274,3 +274,45 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   assert.deepEqual(counts,{context:1,compaction:1,generate:1})
 }).pipe(Effect.provide(hookNode))))
 console.log("PASS native request preparation: context, compaction, generate share one identity; no provider")
+
+// Run the same native session and guarded HTTPS request projection against an
+// injected deterministic Responses stream. No real credentials or network.
+const probeHome=mkdtempSync("/tmp/cli-open-oauth-read-fixture-")
+try {
+  const {nativeReadProbe}=await import("../implementacion/supervisor/oauth_read_probe")
+  const marker="cli-open-probe-"+"b".repeat(32)
+  let sends=0
+  const result=await Effect.runPromise(nativeReadProbe({
+    database:join(probeHome,"native.sqlite"),directory:probeHome,state:probeHome,model:"fixture",seconds:25,
+  },{marker,send:async(url,init)=>{
+    assert.equal(String(url),"https://api.openai.com/v1/responses")
+    assert.equal(init?.redirect,"error")
+    const body=JSON.parse(String(init?.body))
+    sends++
+    const identity={id:"resp_"+sends,model:"fixture",output:[]}
+    const first=sends===1
+    assert(sends<=2)
+    assert.equal(body.store,false)
+    assert.deepEqual(body.tools.map((t:{name:string})=>t.name),first?["read"]:[])
+    assert.equal(body.tool_choice,first?"auto":"none")
+    if(first) assert(!JSON.stringify(body).includes(marker))
+    else assert.equal(body.input.at(-1).output,marker)
+    const item=first?{type:"function_call",id:"fc_read",call_id:"call_read",name:"read",arguments:JSON.stringify({path:"input.txt"})}
+      :{type:"message",id:"msg_final",role:"assistant",content:[{type:"output_text",text:marker,annotations:[]}]}
+    const events=[{type:"response.created",response:identity},
+      {type:"response.output_item.added",output_index:0,item:first?{...item,arguments:""}:{...item,content:[]}},
+      ...(first?[{type:"response.function_call_arguments.delta",item_id:item.id,output_index:0,delta:item.arguments},
+        {type:"response.function_call_arguments.done",item_id:item.id,output_index:0,arguments:item.arguments}]
+        :[{type:"response.output_text.delta",item_id:item.id,output_index:0,content_index:0,delta:marker}]),
+      {type:"response.output_item.done",output_index:0,item},
+      {type:"response.completed",response:{...identity,status:"completed",output:[item],usage:{input_tokens:13,output_tokens:7,total_tokens:20}}}]
+    return new Response(events.map(e=>"data: "+JSON.stringify(e)+"\n\n").join(""),{headers:{"content-type":"text/event-stream"}})
+  }}))
+  assert.equal(sends,2)
+  assert.equal(result.account_backed,false)
+  assert.equal(result.native_session,true)
+  assert.equal(result.tool_calls,1)
+  assert.equal(result.marker_verified,true)
+  assert.equal(result.cleanup,"complete")
+  console.log("PASS native synthetic read with guarded OAuth-shaped projection; zero account inference")
+} finally { rmSync(probeHome,{recursive:true,force:true}) }

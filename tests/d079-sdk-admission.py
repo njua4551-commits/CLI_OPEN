@@ -37,6 +37,11 @@ def main():
             (ROOT / "implementacion/supervisor/task_sdk.ts", "/stage/implementacion/supervisor/task_sdk.ts"),
             (ROOT / "implementacion/supervisor/task_identity.ts", "/stage/implementacion/supervisor/task_identity.ts"),
             (ROOT / "implementacion/supervisor/task_request_policy.mjs", "/stage/implementacion/supervisor/task_request_policy.mjs"),
+            (ROOT / "implementacion/supervisor/oauth_read_probe.ts", "/stage/implementacion/supervisor/oauth_read_probe.ts"),
+            (ROOT / "implementacion/supervisor/oauth_read_probe.mjs", "/stage/implementacion/supervisor/oauth_read_probe.mjs"),
+            (ROOT / "implementacion/supervisor/chatgpt_text_transport.mjs", "/stage/implementacion/supervisor/chatgpt_text_transport.mjs"),
+            (ROOT / "implementacion/supervisor/responses_tool_guard.mjs", "/stage/implementacion/supervisor/responses_tool_guard.mjs"),
+            (ROOT / "implementacion/supervisor/sse_frames.mjs", "/stage/implementacion/supervisor/sse_frames.mjs"),
         ]
         for _, target in mounts[3:]:
             local = stage / Path(target).relative_to("/stage")
@@ -45,7 +50,7 @@ def main():
         command = supervisor["bubblewrap_command"](backend, mounts, [
             "/usr/bin/env", "HOME=/tmp", "/fixture/bun", "--no-install", "/stage/tests/d079-sdk-admission.ts",
         ])
-        subprocess.run(command, env={}, check=True, timeout=75)
+        subprocess.run(command, env={}, check=True, timeout=105)
 
 
 if __name__ == "__main__":
