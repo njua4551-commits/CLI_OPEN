@@ -111,3 +111,13 @@ export const createTaskHost = <E, R>(
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     )
   })
+
+// Account text hosts must never resume a persisted native turn. An interrupted
+// synthetic probe may leave private session records; only a new explicitly
+// admitted invocation can dispatch. No workspace is available to text hosts.
+export function createInertAccountHost(options: Omit<OpenCode.CreateOptions,"workspaceProviders">) {
+  const deny = () => Effect.die("account text host cannot open workspaces")
+  return createTaskHost(options,"cli-open-inert-account",{
+    create:deny,connect:deny,suspendForIdle:deny,destroy:deny,
+  },()=>Effect.void,false)
+}

@@ -43,6 +43,7 @@ NATIVE_DIAGNOSTICS = frozenset((
     "ChatGPT authentication is missing or incompatible. Run chatgpt-login with a dedicated profile.",
     "Native model catalog unavailable.",
     "Native capability discovery failed; no inference dispatched.",
+    "Native OAuth synthetic read probe failed; no automatic retry.",
     "Selected model unavailable. Run chatgpt-models.",
     "Native generation failed before a verified response.",
     "ChatGPT authorization expired or was revoked. Sign in with a new private profile.",
@@ -176,7 +177,48 @@ def validate_discovery(value):
     return value
 
 
+def probe_preflight(options):
+    if not all(getattr(options, key, False) for key in
+               ("approve_chatgpt", "accept_plan_output", "approve_native_probe")):
+        raise ValueError("explicit synthetic probe and plan-usage approval required")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", options.model):
+        raise ValueError("use an exact ChatGPT catalog ID")
+    state = options.state.absolute()
+    profile = options.profile.absolute()
+    if (state.resolve() != state or state.is_relative_to(ROOT) or ROOT.is_relative_to(state)
+            or state.is_relative_to(profile) or profile.is_relative_to(state)):
+        raise ValueError("probe state must be a new canonical directory outside the checkout and account profile")
+    return state
+
+
+def validate_probe(result):
+    if (not isinstance(result, dict) or result.get("mode") != "native-oauth-read-probe"
+            or any(result.get(key) is not True for key in ("account_backed", "native_session", "synthetic_only", "marker_verified"))
+            or result.get("strict_output_token_cap") is not False or result.get("cleanup") != "complete"
+            or type(result.get("requests")) is not int or result["requests"] != 2
+            or type(result.get("tool_calls")) is not int or result["tool_calls"] != 1
+            or type(result.get("native_reads")) is not int or not 1 <= result["native_reads"] <= 8
+            or result.get("native_snapshot") != ["read"] or result.get("exposed") != [["read"], []]):
+        raise ValueError("native probe result not verified")
+    rounds = result.get("rounds")
+    if not isinstance(rounds, list) or len(rounds) != 2:
+        raise ValueError("native probe rounds not verified")
+    for item in rounds:
+        if (not isinstance(item, dict) or item.get("status") != 200
+                or item.get("validation") != "complete" or item.get("replay") != "complete"
+                or type(item.get("receivedBytes")) is not int or not 1 <= item["receivedBytes"] <= 1024 * 1024
+                or type(item.get("replayedBytes")) is not int or item["replayedBytes"] != item["receivedBytes"]):
+            raise ValueError("native probe stream not verified")
+    usage = result.get("usage")
+    if (not isinstance(usage, dict) or set(usage) != {"input", "output"}
+            or any(type(value) is not int or not 0 <= value <= 2**31 - 1 for value in usage.values())
+            or usage["output"] > 8192):
+        raise ValueError("native probe usage not verified")
+    return result
+
+
 def invoke(options, prompt=None):
+    probe_state = probe_preflight(options) if options.command == "chatgpt-read-probe" else None
     budget = BUDGETS["selected"](options)
     if prompt is not None:
         BUDGETS["check_prompt"](prompt, budget)
@@ -202,16 +244,18 @@ def invoke(options, prompt=None):
     if reason is not None:
         raise NativeOperationError("SDK initialization failed: pinned source mismatch.", dispatches=0)
     operation = {"chatgpt-login": "login", "chatgpt-models": "models", "chatgpt-check": "check",
-                 "chatgpt-propose": "propose", "chatgpt-capabilities": "discover"}.get(options.command)
+                 "chatgpt-propose": "propose", "chatgpt-capabilities": "discover",
+                 "chatgpt-read-probe": "read-probe"}.get(options.command)
     if operation is None or (operation == "propose") != (prompt is not None):
         raise ValueError("invalid native operation")
     login = operation == "login"
     proposal = operation == "propose"
+    probe = operation == "read-probe"
     discovery = operation == "discover" or (proposal and getattr(options, "discover_capabilities", False))
     seconds = options.seconds
     if not 1 <= seconds <= (600 if login else 300):
         raise NativeOperationError("Invalid native operation deadline.", dispatches=0)
-    if operation in ("models", "propose", "discover") and not profile.exists():
+    if operation in ("models", "propose", "discover", "read-probe") and not profile.exists():
         raise NativeOperationError("ChatGPT authentication is missing. Run chatgpt-login.", dispatches=0)
     if operation in ("login", "check"):
         profile.mkdir(mode=0o700, exist_ok=True)
@@ -239,12 +283,15 @@ def invoke(options, prompt=None):
         stage = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="cli-open-chatgpt-", dir="/tmp")))
         (stage / "workspace").mkdir()
         (stage / "node_modules/@opencode").mkdir(parents=True)
-        modules = {"@opencode/sdk": sdk, "effect": sdk / "node_modules/effect"}
-        scripts = ["chatgpt_text.ts", "chatgpt_text_transport.mjs", "sse_frames.mjs"]
+        modules = {"@opencode/sdk": sdk, "effect": sdk / "node_modules/effect",
+                   "@opencode/core": sdk.parent / "core", "@opencode/ai": sdk.parent / "ai",
+                   "@opencode/schema": sdk.parent / "schema"}
+        scripts = ["chatgpt_text.ts", "chatgpt_text_transport.mjs", "sse_frames.mjs", "task_sdk.ts"]
         if discovery:
-            modules.update({"@opencode/core": sdk.parent / "core", "@opencode/ai": sdk.parent / "ai",
-                            "@opencode/schema": sdk.parent / "schema"})
-            scripts.extend(("task_discovery.ts", "task_sdk.ts", "task_request_policy.mjs"))
+            scripts.extend(("task_discovery.ts", "task_request_policy.mjs"))
+        if probe:
+            scripts.extend(("oauth_read_probe.ts", "oauth_read_probe.mjs",
+                            "responses_tool_guard.mjs", "task_request_policy.mjs"))
         for name, target in modules.items():
             (stage / "node_modules" / name).symlink_to(target)
         for name in scripts:
@@ -259,7 +306,13 @@ def invoke(options, prompt=None):
             (stage / "discovery-workspace").mkdir()
             settings.update(discoveryDatabase=str(stage / "discovery.sqlite"),
                             discoveryDirectory=str(stage / "discovery-workspace"))
-        if proposal or discovery:
+        if probe:
+            ledger["validate_ancestors"](probe_state.parent)
+            probe_state.mkdir(mode=0o700)
+            owner["private_info"](probe_state, directory=True)
+            print("Private native read probe state: " + str(probe_state), file=sys.stderr)
+            settings.update(model=options.model, probeState=str(probe_state))
+        if proposal or discovery or probe:
             try:
                 governor = owner["RESOURCE_LIMITS"]["admit"](seconds, mode="enforce")
             except owner["ResourceAdmissionError"] as error:
@@ -275,7 +328,7 @@ def invoke(options, prompt=None):
                                 budgets={**budget, "stream_bytes": stream_limit}, spoolDirectory=str(stage))
 
         def poll_resources(*, force=False):
-            if proposal or discovery:
+            if proposal or discovery or probe:
                 try:
                     governor.poll(force=force)
                 except owner["ResourceAdmissionError"] as error:
@@ -315,6 +368,12 @@ def invoke(options, prompt=None):
             raise NativeOperationError("ChatGPT host answer exceeds its local byte budget.")
         if proposal and not verified_transport(result):
             raise NativeOperationError("ChatGPT returned an invalid or incomplete response.")
+        if probe:
+            validate_probe(result)
+            with (probe_state / "result.json").open("x", encoding="utf-8") as report:
+                json.dump(result, report, ensure_ascii=True)
+                report.flush()
+                os.fsync(report.fileno())
         if discovery:
             validate_discovery(result.get("native_discovery"))
             if operation == "discover" and (set(result) != {"native_discovery", "inference_requests"}

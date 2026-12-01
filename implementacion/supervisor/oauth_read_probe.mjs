@@ -67,13 +67,14 @@ export function createReadProbeGate({model, marker, deadline, reserve, readObser
       const raw = await bounded(request.body, budget.request_bytes, signal)
       const native = JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw))
       const scoped = scopeRead(scopeNativeTools(native, allowed), true)
-      inspectRequest(scoped, model, allowed, history, budget)
+      const advertised = inspectRequest(scoped, model, allowed, history, budget)
       const users = scoped.input.filter(x => x.type === "message" && x.role === "user")
       if (users.length !== 1 || contentText(users[0].content, "input_text") !== PROBE_PROMPT ||
           scoped.input.some(x => x.type === "additional_tools")) deny()
       let projected = {model, store:false, stream:true, input:[{role:"user",content:PROBE_PROMPT}]}
       if (!state.requests) {
-        if (scoped.tools?.length !== 1 || scoped.tools[0].name !== "read" || readObserved() !== 0) deny()
+        if (scoped.tools?.length !== 1 || scoped.tools[0].name !== "read" ||
+            advertised.size !== 1 || !advertised.has("read") || readObserved() !== 0) deny()
         projected = {...projected, tools:scoped.tools, tool_choice:"auto", parallel_tool_calls:false}
       } else {
         if (state.rounds[0].replay !== "complete" || readObserved() < 1 || history.size !== 1) deny()

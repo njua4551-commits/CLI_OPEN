@@ -206,6 +206,15 @@ def main(argv=None, *, local_stage=False):
     chat_discover = commands.add_parser("chatgpt-capabilities", help="Observe a clean native SDK registry without account inference")
     chat_discover.add_argument("--profile", type=Path, required=True, help="Existing private profile; not opened by discovery")
     chat_discover.add_argument("--seconds", type=int, default=60)
+    read_probe = commands.add_parser("chatgpt-read-probe", help="Experimental native OAuth session; one synthetic read only")
+    read_probe.add_argument("--profile", type=Path, required=True)
+    read_probe.add_argument("--model", required=True)
+    read_probe.add_argument("--state", type=Path, required=True, help="New private evidence directory outside checkout and profile")
+    read_probe.add_argument("--seconds", type=int, default=240)
+    read_probe.add_argument("--approve-chatgpt", action="store_true", required=True)
+    read_probe.add_argument("--accept-plan-output", action="store_true", required=True)
+    read_probe.add_argument("--approve-native-probe", action="store_true", required=True,
+                            help="Authorize at most two account requests; synthetic memory file only")
     chat_propose = commands.add_parser("chatgpt-propose", help="Prepare a reviewed proposal with one native ChatGPT text request")
     chat_propose.add_argument("source", type=Path)
     chat_propose.add_argument("--profile", type=Path, required=True)
@@ -485,7 +494,7 @@ def main(argv=None, *, local_stage=False):
         except ValueError as error:
             print(error, file=sys.stderr)
             return 1
-    elif options.command in ("chatgpt-login", "chatgpt-propose", "chatgpt-check", "chatgpt-models", "chatgpt-capabilities"):
+    elif options.command in ("chatgpt-login", "chatgpt-propose", "chatgpt-check", "chatgpt-models", "chatgpt-capabilities", "chatgpt-read-probe"):
         module = runpy.run_path(str(Path(__file__).with_name("chatgpt_text.py")))
         try:
             result = (module["propose"](options, bubblewrap_command) if options.command == "chatgpt-propose"

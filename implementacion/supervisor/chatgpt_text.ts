@@ -1,12 +1,14 @@
-// Dedicated native SDK host. No tool/session creation and no OAuth export.
+// Dedicated account SDK owner. Text operations remain tool-free; the
+// separately approved synthetic probe owns its own native memory session.
 import { OpenCode, AbsolutePath, Location, Model, Provider } from "@opencode/sdk/effect"
 import { Effect } from "effect"
 import { ENDPOINT, oneShot } from "./chatgpt_text_transport.mjs"
+import { createInertAccountHost } from "./task_sdk"
 
 const settings = await Bun.stdin.json() as {
-  operation: "login" | "propose" | "models" | "check" | "discover"; database: string; directory: string;
+  operation: "login" | "propose" | "models" | "check" | "discover" | "read-probe"; database: string; directory: string;
   model?: string; prompt?: string; seconds: number; spoolDirectory?: string
-  discoveryDatabase?: string; discoveryDirectory?: string
+  discoveryDatabase?: string; discoveryDirectory?: string; probeState?: string
   budgets?: { request_bytes: number; stream_bytes: number; answer_bytes: number;
     event_bytes: number; max_events: number }
 }
@@ -20,6 +22,17 @@ let phase = "sdk-startup"
 let diagnostic = "SDK initialization failed."
 try {
   const report = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    if (settings.operation === "read-probe") {
+      phase = "native-read-probe"
+      diagnostic = "Native OAuth synthetic read probe failed; no automatic retry."
+      if (!settings.model || !settings.probeState || settings.prompt !== undefined)
+        throw new Error("invalid synthetic read probe settings")
+      const probe = yield* Effect.promise(() => import("./oauth_read_probe"))
+      return yield* probe.nativeReadProbe({
+        database:settings.database,directory:settings.directory,state:settings.probeState,
+        model:settings.model,seconds:settings.seconds,
+      })
+    }
     let nativeDiscovery: import("./task_discovery").NativeDiscovery | undefined
     let prompt = settings.prompt
     if (settings.discoveryDatabase && settings.discoveryDirectory) {
@@ -33,7 +46,7 @@ try {
     } else if (settings.operation === "discover") throw new Error("missing discovery scope")
     phase = "sdk-startup"
     diagnostic = "SDK initialization failed."
-    const host = yield* OpenCode.create({
+    const host = yield* createInertAccountHost({
       database: { path: settings.database },
       config: {
         directory: settings.directory, project: false, claude: false,
@@ -164,6 +177,11 @@ try {
       diagnostic = "Native generation could not resolve the model or renew ChatGPT authorization."
   }
   // The Python owner accepts only exact allowlisted diagnostics from stdout.
+  if (phase === "native-read-probe") {
+    console.log(JSON.stringify({error:diagnostic}))
+    console.error(diagnostic + " Inspect the private dispatch reservations; no automatic retry.")
+    process.exitCode = 1
+  } else {
   console.log(JSON.stringify({ error: diagnostic, dispatches: gate?.state.requests ?? 0 }))
   console.error(diagnostic)
   console.error("ChatGPT operation failed at " + phase +
@@ -174,4 +192,5 @@ try {
     "; inference dispatches: " + (gate?.state.requests ?? 0) + ". No automatic retry.")
   if (transportFailure) console.error(JSON.stringify({ transport: transportFailure.metrics }))
   process.exitCode = 1
+  }
 }

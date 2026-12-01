@@ -12,6 +12,31 @@ class ChatGPTTextTests(unittest.TestCase):
     def setUp(self):
         self.module = runpy.run_path(str(ROOT / "implementacion/supervisor/chatgpt_text.py"))
 
+    def test_probe_requires_explicit_approvals_and_disjoint_state(self):
+        options = SimpleNamespace(model="fixture", profile=Path("/tmp/probe-account"),
+                                  state=Path("/tmp/probe-evidence"), approve_chatgpt=True,
+                                  accept_plan_output=True, approve_native_probe=False)
+        with self.assertRaises(ValueError):
+            self.module["probe_preflight"](options)
+        options.approve_native_probe = True
+        self.assertEqual(self.module["probe_preflight"](options), options.state)
+        options.state = options.profile / "state"
+        with self.assertRaises(ValueError):
+            self.module["probe_preflight"](options)
+
+    def test_probe_report_requires_two_verified_rounds_and_one_read(self):
+        round = {"status":200,"validation":"complete","replay":"complete","receivedBytes":100,"replayedBytes":100}
+        report = {"mode":"native-oauth-read-probe","account_backed":True,"native_session":True,
+                  "synthetic_only":True,"marker_verified":True,"strict_output_token_cap":False,
+                  "cleanup":"complete","requests":2,"tool_calls":1,"native_reads":1,
+                  "native_snapshot":["read"],"exposed":[["read"],[]],"rounds":[round,round],
+                  "usage":{"input":20,"output":10}}
+        self.assertEqual(self.module["validate_probe"](report),report)
+        for changed in ({"requests":1},{"account_backed":False},{"tool_calls":2},{"cleanup":"pending"},
+                        {"native_snapshot":["read","shell"]},{"rounds":[round,{**round,"replay":"failed"}]}):
+            with self.assertRaises(ValueError):
+                self.module["validate_probe"]({**report,**changed})
+
     def test_only_selected_content(self):
         result = self.module["prompt_for"]("Preserve the constant.", {"a.py": b"MAX_FILE = 10\n"})
         self.assertIn("MAX_FILE = 10", result)
