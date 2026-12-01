@@ -132,8 +132,13 @@ export function nativeReadProbe(settings:Settings, fixture?:Fixture) {
         rounds:active.state.rounds,marker_verified:true,cleanup:"complete",strict_output_token_cap:false}
     } finally {
       active.close()
-      console.error("Native read probe stage: "+active.state.stage+"; dispatches: "+active.state.requests+
-        "; rounds: "+JSON.stringify(active.state.rounds.map(r=>({status:r.status,validation:r.validation,replay:r.replay}))))
+      console.error("Native read probe diagnostic: "+JSON.stringify({
+        stage:active.state.stage,check:active.state.check,dispatches:active.state.requests,nativeReads:reads,
+        rounds:active.state.rounds.map(r=>({status:r.status,contentType:r.contentType,
+          requestBytes:r.requestBytes,receivedBytes:r.receivedBytes,events:r.events,lastEvent:r.lastEvent,
+          completionSeen:r.completionSeen,validation:r.validation,replay:r.replay,
+          replayedBytes:r.replayedBytes,check:r.check})),
+      }))
     }
   }).pipe(Effect.timeout(settings.seconds*1000)))
 }

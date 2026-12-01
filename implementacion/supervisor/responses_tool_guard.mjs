@@ -11,7 +11,7 @@ const byteLength = value => Buffer.byteLength(value, "utf8")
 const MAX_CALLS = 32
 const MAX_ARGUMENTS = 8192
 const SMALL_STREAM = 64 * 1024
-class ContractRejected extends Error {}
+export class ContractRejected extends Error {}
 const fail = (check = "invalid-contract") => { throw new ContractRejected(check) }
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value)
 const text = value => typeof value === "string"
@@ -179,7 +179,7 @@ export function planBody(body, model, allowed, history = new Map()) {
 // Verify the complete bounded stream before native SDK tool dispatch. Compare
 // added/delta/done and final items; reject unadvertised, duplicate, orphan or
 // mismatched calls. A failure never authorizes a new local request.
-function toolStreamValidator(model, advertised, previous, budget, generationTokens) {
+function toolStreamValidator(model, advertised, previous, budget, generationTokens, observation) {
   let id, complete = false, sentinel = false, usage = null
   let events = 0, answerBytes = 0
   const countText = textByteCounter()
@@ -197,6 +197,7 @@ function toolStreamValidator(model, advertised, previous, budget, generationToke
     const payload = lines.filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart()).join("\n")
     if (!payload) return
     if (++events > budget.max_events) fail("max_events")
+    if (observation) observation.events = events
     if (payload === "[DONE]") {
       if (!complete || sentinel) fail()
       sentinel = true
@@ -204,12 +205,22 @@ function toolStreamValidator(model, advertised, previous, budget, generationToke
     }
     if (complete) fail()
     let event
-    try { event = JSON.parse(payload) } catch { fail() }
-    if (!object(event)) fail()
+    try { event = JSON.parse(payload) } catch { fail("invalid-event-json") }
+    if (!object(event)) fail("invalid-event-object")
+    if (observation) {
+      // Fixed event classes only: never record raw provider strings or data.
+      observation.lastEvent = passive.has(event.type) || [
+        "response.created", "response.completed", "response.failed", "response.incomplete", "error",
+        "response.output_item.added", "response.output_item.done",
+        "response.function_call_arguments.delta", "response.function_call_arguments.done",
+      ].includes(event.type) ? event.type : "other"
+      if (event.type === "response.completed") observation.completionSeen = true
+    }
     const names = lines.filter(line => line.startsWith("event:")).map(line => line.slice(6).trim())
     if (names.length && (names.length !== 1 || names[0] !== event.type)) fail()
     if (event.type === "response.created") {
-      if (id || !identity(event.response?.id) || event.response.model !== model) fail()
+      if (id || !identity(event.response?.id)) fail("created-response-identity")
+      if (event.response.model !== model) fail("created-model-mismatch")
       id = event.response.id
       return
     }
@@ -281,7 +292,7 @@ function toolStreamValidator(model, advertised, previous, budget, generationToke
     } else if (event.type === "response.output_text.delta") {
       if (!text(event.delta)) fail()
       if (countText(event.delta) > budget.answer_bytes) fail("answer_bytes")
-    } else if (!passive.has(event.type)) fail()
+    } else if (!passive.has(event.type)) fail("unsupported-event")
   }
   return { accept, finish() {
     if (!complete || !finished.size) fail("stream-incomplete")
@@ -289,10 +300,10 @@ function toolStreamValidator(model, advertised, previous, budget, generationToke
   } }
 }
 
-export function verifyToolStream(raw, model, advertised, previous = new Map(), overrides = {}) {
+export function verifyToolStream(raw, model, advertised, previous = new Map(), overrides = {}, observation) {
   const budget = { ...defaults, ...overrides }
   if (!text(raw) || byteLength(raw) > budget.stream_bytes) fail("stream_bytes")
-  const reader = frameReader(toolStreamValidator(model, advertised, previous, budget, budget.generation_tokens),
+  const reader = frameReader(toolStreamValidator(model, advertised, previous, budget, budget.generation_tokens, observation),
     budget.event_bytes)
   reader.push(Buffer.from(raw))
   return reader.finish()

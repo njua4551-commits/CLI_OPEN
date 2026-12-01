@@ -8,6 +8,15 @@ import { join } from "node:path"
 import { frameReader, rejectStream, StreamRejection, textByteCounter } from "./sse_frames.mjs"
 
 export const ENDPOINT = "https://api.openai.com/v1/responses"
+
+// Fixed labels only; a provider-controlled media-type string must never
+// reach a diagnostic. Media type is not proof of a valid SSE body.
+export function classifyContentType(headers) {
+  const type = headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? ""
+  return !type ? "absent"
+    : ["text/event-stream", "application/json", "text/plain", "application/octet-stream"].includes(type)
+      ? type : "other"
+}
 const KiB = 1024
 const MiB = KiB * KiB
 const defaults = { requestBytes: 256 * KiB, streamBytes: 16 * MiB,
@@ -370,10 +379,7 @@ export function oneShot(model, prompt, deadlineMs, send = globalThis.fetch, opti
     }
     // Record a bounded media type. The size limit and SSE validator decide
     // whether the body can be passed to the SDK.
-    const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? ""
-    state.contentType = !type ? "absent"
-      : ["text/event-stream", "application/json", "text/plain", "application/octet-stream"].includes(type)
-        ? type : "other"
+    state.contentType = classifyContentType(response.headers)
     if (!response.body) {
       state.phase = "stream-reading"
       metrics.validation = "failed"

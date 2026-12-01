@@ -1,8 +1,9 @@
 // Experimental fixed synthetic read loop. The existing text oneShot stays
 // text-only and localToolGuard stays loopback-only. No credential extraction,
 // host file selection, arbitrary tool grants or provider fallback.
-import { ENDPOINT, privateSpool, writeSpool, replaySpool, closeSpool } from "./chatgpt_text_transport.mjs"
-import { inspectRequest, scopeNativeTools, verifyToolStream } from "./responses_tool_guard.mjs"
+import { ENDPOINT, classifyContentType, privateSpool, writeSpool, replaySpool, closeSpool } from "./chatgpt_text_transport.mjs"
+import { ContractRejected, inspectRequest, scopeNativeTools, verifyToolStream } from "./responses_tool_guard.mjs"
+import { StreamRejection } from "./sse_frames.mjs"
 import { scopeRead } from "./task_request_policy.mjs"
 
 export const PROBE_PROMPT = "CLI_OPEN supervised synthetic read probe. Use read on input.txt (the only authorized file), then return its single line exactly. No other action."
@@ -10,13 +11,14 @@ const limit = 1024 * 1024
 const budget = { request_bytes: 128 * 1024, stream_bytes: limit, answer_bytes: 4096,
   event_bytes: 256 * 1024, max_events: 16384, history_items: 32, generation_tokens: 256000 }
 const allowed = new Set(["read"])
-const deny = () => { throw new Error("Native OAuth read probe rejected") }
+class ProbeRejected extends Error {}
+const deny = (check = "probe-contract") => { throw new ProbeRejected(check) }
 const contentText = (content, type) => typeof content === "string" ? content :
   Array.isArray(content) && content.every(part => part?.type === type && typeof part.text === "string")
     ? content.map(part => part.text).join("") : undefined
 
-async function bounded(body, maximum, signal) {
-  if (!body) deny()
+async function bounded(body, maximum, signal, observe = () => {}) {
+  if (!body) deny("missing-body")
   const reader = body.getReader(), chunks = []
   let size = 0
   const cancel = () => { void reader.cancel().catch(() => {}) }
@@ -28,7 +30,8 @@ async function bounded(body, maximum, signal) {
       signal.throwIfAborted()
       if (next.done) break
       size += next.value.byteLength
-      if (size > maximum) deny()
+      observe(size)
+      if (size > maximum) deny("byte-budget")
       chunks.push(Buffer.from(next.value))
     }
     return Buffer.concat(chunks, size)
@@ -51,18 +54,18 @@ export function createReadProbeGate({model, marker, deadline, reserve, readObser
   send = globalThis.fetch}) {
   if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(model) || !/^cli-open-probe-[a-f0-9]{32}$/.test(marker) ||
       !Number.isFinite(deadline) || typeof reserve !== "function" || typeof readObserved !== "function") deny()
-  const state = {requests:0, rounds:[], calls:0, completed:false, answer:null, usage:null, stage:"ready"}
+  const state = {requests:0, rounds:[], calls:0, completed:false, answer:null, usage:null, stage:"ready", check:null}
   const history = new Map(), cancelled = new AbortController()
   let busy = false, failed = false, priorOutput = [], finalText
   const fetch = async (input, init) => {
     if (busy || failed || state.completed || state.requests >= 2 || cancelled.signal.aborted) deny()
     busy = true
-    let fd
+    let fd, round, signal
     try {
       const request = new Request(input, init)
       if (request.url !== ENDPOINT || request.method !== "POST" || !request.headers.get("authorization")?.startsWith("Bearer ") ||
           request.headers.has("content-encoding") || deadline <= Date.now()) deny()
-      const signal = AbortSignal.any([request.signal, cancelled.signal, AbortSignal.timeout(Math.max(1, deadline-Date.now()))])
+      signal = AbortSignal.any([request.signal, cancelled.signal, AbortSignal.timeout(Math.max(1, deadline-Date.now()))])
       state.stage = "request-validation"
       const raw = await bounded(request.body, budget.request_bytes, signal)
       const native = JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw))
@@ -99,22 +102,40 @@ export function createReadProbeGate({model, marker, deadline, reserve, readObser
       const headers = new Headers(request.headers)
       headers.delete("content-length"); headers.set("content-type","application/json"); headers.set("accept","text/event-stream")
       const response = await send(ENDPOINT,{method:"POST",headers,body:payload,redirect:"error",signal})
-      const round = {status:response.status,requestBytes:Buffer.byteLength(payload),receivedBytes:0,
-        validation:"pending",replay:"pending",replayedBytes:0,stageMs:{}}
+      state.stage = "response-headers"
+      round = {status:response.status,contentType:classifyContentType(response.headers),
+        requestBytes:Buffer.byteLength(payload),receivedBytes:0,
+        validation:"pending",replay:"pending",replayedBytes:0,stageMs:{},
+        events:0,lastEvent:null,completionSeen:false,check:null}
       state.rounds.push(round)
-      if (response.status !== 200 || response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "text/event-stream") {
-        await response.body?.cancel().catch(()=>{}); deny()
+      if (response.status !== 200) {
+        await response.body?.cancel().catch(()=>{}); deny("http-status")
       }
+      // Some provider gateways label streamed bytes as octet-stream or plain
+      // text. Accept ONLY these known labels as SSE candidates. The identical
+      // strict contract below must still validate every frame and call.
+      // JSON, absent/unknown media types and malformed streams remain denied.
+      if (!["text/event-stream","application/octet-stream","text/plain"].includes(round.contentType)) {
+        await response.body?.cancel().catch(()=>{}); deny("content-type")
+      }
+      state.stage = "stream-read"
+      if (!response.body) deny("missing-body")
+      const bytes = await bounded(response.body,budget.stream_bytes,signal,n=>{round.receivedBytes=n})
+      state.stage = "stream-utf8"
+      let decoded
+      try { decoded = new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes) }
+      catch { deny("invalid-stream-encoding") }
       state.stage = "stream-validation"
-      const bytes = await bounded(response.body,budget.stream_bytes,signal)
-      round.receivedBytes = bytes.length
-      const verified = verifyToolStream(new TextDecoder("utf-8",{fatal:true}).decode(bytes),
-        model,state.requests===1?allowed:new Set(),history,budget)
-      if (!verified.usage || verified.usage.output > 4096) deny()
+      const verified = verifyToolStream(decoded,
+        model,state.requests===1?allowed:new Set(),history,budget,round)
+      state.stage = "usage-validation"
+      if (!verified.usage) deny("missing-usage")
+      if (verified.usage.output > 4096) deny("reported-output-limit")
+      state.stage = "tool-contract"
       if (state.requests === 1) {
-        if (verified.calls.size !== 1) deny()
+        if (verified.calls.size !== 1) deny("expected-single-read")
         for (const [id,call] of verified.calls) {
-          if (call.name !== "read" || !readArgs(call.args)) deny()
+          if (call.name !== "read" || !readArgs(call.args)) deny("read-scope")
           history.set(id,call)
         }
         state.calls = 1
@@ -122,24 +143,36 @@ export function createReadProbeGate({model, marker, deadline, reserve, readObser
         // model-supplied command or arbitrary local transcript.
         priorOutput = verified.output.filter(item => item.type === "reasoning" || item.type === "function_call")
       } else {
-        if (verified.calls.size) deny()
+        if (verified.calls.size) deny("unexpected-final-tool")
         finalText = verified.output.filter(item=>item.type==="message").flatMap(item=>item.content)
           .filter(part=>part?.type==="output_text").map(part=>part.text).join("").trim()
-        if (finalText !== marker) deny()
+        if (finalText !== marker) deny("marker-mismatch")
         state.answer = finalText
         state.completed = true
       }
       state.usage = {input:(state.usage?.input??0)+verified.usage.input,output:(state.usage?.output??0)+verified.usage.output}
       round.validation = "complete"
+      state.stage = "stream-spool"
       fd = privateSpool(spoolDirectory)
       writeSpool(fd,bytes)
-      const replay = replaySpool(fd,bytes.length,signal,{metrics:round})
+      const replay = replaySpool(fd,bytes.length,signal,{
+        metrics:round,
+        set streamCheck(value) { round.check=value; state.check=value },
+      })
       fd = undefined
       state.stage = "sdk-replay"
       return new Response(replay,{status:200,headers:{"content-type":"text/event-stream"}})
     } catch (error) {
       failed = true
-      // Only a fixed stage is reported. Never expose raw headers or payloads.
+      // Only fixed local diagnostic codes, never arbitrary exception text,
+      // headers, provider event content, or model output.
+      state.check = signal?.aborted ? (signal.reason?.name === "TimeoutError" ? "deadline" : "cancelled")
+        : error instanceof ProbeRejected || error instanceof ContractRejected || error instanceof StreamRejection
+          ? error.message : "operation-failed"
+      if (round) {
+        round.check=state.check
+        if (round.validation !== "complete") round.validation="failed"
+      }
       throw new Error("Native OAuth read probe failed at " + state.stage)
     } finally {
       if (fd !== undefined) closeSpool(fd)

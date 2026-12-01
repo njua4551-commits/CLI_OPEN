@@ -71,3 +71,58 @@ test("wrong destination and tampered user text fail before reservation",async()=
     x.gate.close()
   }
 })
+
+function diagnosticFixture(makeResponse) {
+  let sends=0
+  const gate=createReadProbeGate({model:"fixture",marker,deadline:Date.now()+30000,
+    reserve:()=>{},readObserved:()=>0,send:async()=>{sends++;return makeResponse()}})
+  return {gate,sends:()=>sends}
+}
+test("known mislabeled SSE is verified byte for byte; no tool scope changes",async()=>{
+  for(const type of ["application/octet-stream","text/plain; charset=utf-8"]){
+    const x=diagnosticFixture(()=>{const original=response(call,true);return new Response(original.body,{headers:{"content-type":type}})})
+    await (await x.gate.fetch(req())).text()
+    const round=x.gate.state.rounds[0]
+    assert.equal(round.contentType,type.split(";")[0]);assert.equal(round.validation,"complete")
+    assert.equal(round.replay,"complete");assert.equal(round.receivedBytes,round.replayedBytes)
+    assert(round.events>0);assert.equal(round.completionSeen,true)
+    assert.equal(x.gate.state.calls,1);x.gate.close()
+  }
+})
+test("JSON and unknown content-type fail at headers without leaking provider values",async()=>{
+  for(const [type,label] of [["application/json","application/json"],["private/sensitive-fixture","other"],["","absent"]]){
+    const x=diagnosticFixture(()=>new Response(new Uint8Array([1,2,3]),{headers:type?{"content-type":type}:{}}))
+    await assert.rejects(x.gate.fetch(req()))
+    assert.equal(x.gate.state.stage,"response-headers")
+    assert.equal(x.gate.state.check,"content-type")
+    assert.equal(x.gate.state.rounds[0].contentType,label)
+    assert.equal(x.gate.state.rounds[0].receivedBytes,0)
+    assert.equal(x.gate.state.rounds[0].validation,"failed")
+    assert(!JSON.stringify(x.gate.state).includes("sensitive-fixture"))
+    await assert.rejects(x.gate.fetch(req()));assert.equal(x.sends(),1);x.gate.close()
+  }
+})
+test("a known media type does not waive complete SSE or model identity",async()=>{
+  for(const [body,check] of [
+    ['{"error":"private-fixture"}',"stream-incomplete"],
+    ['data: {"type":"response.created","response":{"id":"resp_x","model":"wrong"}}\n\n',"created-model-mismatch"],
+    ['data: {"type":"response.created","response":{"id":"resp_x","model":"fixture"}}\n\ndata: {"type":"private-fixture"}\n\n',"unsupported-event"],
+  ]){
+    const x=diagnosticFixture(()=>new Response(body.endsWith("\n\n")?body:body+"\n\n",{headers:{"content-type":"application/octet-stream"}}))
+    await assert.rejects(x.gate.fetch(req()))
+    assert.equal(x.gate.state.stage,"stream-validation");assert.equal(x.gate.state.check,check)
+    assert.equal(x.gate.state.rounds[0].replay,"pending");assert.equal(x.gate.state.calls,0)
+    assert(!JSON.stringify(x.gate.state).includes("private-fixture"));x.gate.close()
+  }
+})
+test("HTTP rejection and missing body have independent fixed diagnostics",async()=>{
+  for(const [make,stage,check] of [
+    [()=>new Response("private-fixture",{status:403,headers:{"content-type":"application/json"}}),"response-headers","http-status"],
+    [()=>new Response(null,{headers:{"content-type":"text/event-stream"}}),"stream-read","missing-body"],
+  ]){
+    const x=diagnosticFixture(make)
+    await assert.rejects(x.gate.fetch(req()))
+    assert.equal(x.gate.state.stage,stage);assert.equal(x.gate.state.check,check);assert.equal(x.sends(),1)
+    x.gate.close()
+  }
+})
