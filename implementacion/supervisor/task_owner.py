@@ -280,6 +280,14 @@ def run_owned(options, sandbox, stack):
         raise EnvironmentUnavailable("Local skills require a fresh local Responses task.")
     delegation = getattr(options, "delegation", "off")
     delegated = getattr(options, "delegate", [])
+    search_tools = getattr(options, "search_tools", None)
+    if search_tools is not None and (
+        informational or not getattr(options, "include", []) or options.recover
+        or options.remote_url is not None or options.approve_remote or options.synthetic_mcp
+        or code_mode or delegation != "off" or getattr(options, "propose_edit", None) is not None
+        or getattr(options, "structured_proposal", False)
+    ):
+        raise EnvironmentUnavailable("Search narrowing requires a fresh local selected-project read without batch, delegation, MCP or proposals.")
     observation_bytes = (numeric_operator_limit("CLI_OPEN_OBSERVATION_BYTES", 1024, 1, 16384)
                          if delegation != "off" else None)
     if (len(delegated) > 2 or any(not task.strip() or len(task.encode("utf-8")) > 2048 for task in delegated)
@@ -414,6 +422,7 @@ def run_owned(options, sandbox, stack):
     allowed_tools = CAPABILITIES["authorized_tools"](
         informational=informational, project=bool(project), responses=responses, skills=skills,
         code_mode=code_mode, mcp=options.synthetic_mcp)
+    allowed_tools = CAPABILITIES["restrict_project_search"](allowed_tools, search_tools)
     identity_block = CAPABILITIES["identity"](
         model=options.model, provider="supervised", engine=f"OpenCode SDK {PIN_REVISION[:7]}",
         system=platform.system(), machine=platform.machine(), profile=capability_profile,
@@ -449,6 +458,8 @@ def run_owned(options, sandbox, stack):
                    policy=policy, scope="project:read" if project else "read:input.txt", recovery_key=recovery_key,
                    resource_mode=options.resource_limits, inference_budget=budget,
                    loop_guard=[loop_limit, loop_rescue])
+    if search_tools is not None:
+        binding["allowed_tools"] = allowed_tools
     if options.remote_url is not None:
         binding["remote_url"] = options.remote_url
     if instruction is not None:

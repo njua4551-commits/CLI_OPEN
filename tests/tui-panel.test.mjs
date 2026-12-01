@@ -93,6 +93,20 @@ test("guided account development recommendation never runs development automatic
   assert(x.alerts[0].title.includes("not started"))
 })
 
+test("local read-only option narrows native search", async () => {
+  const x = fixture(["local"], ["a.py", "inspect"], ["read-only", "small"], [true])
+  await x.open()
+  assert(x.calls[0].argv.includes("--search-tools=none"))
+})
+
+test("guided local task can recommend read without exposing search", async () => {
+  const x = fixture(["guided"], ["inspect", "a.py"], ["small"], [true, true, true],
+    JSON.stringify({mode:"read-only", reason:"known file"}))
+  await x.open()
+  assert.equal(x.calls.length, 2)
+  assert(x.calls[1].argv.includes("--search-tools=none"))
+})
+
 test("local Code Mode keeps the supervisor as sole task owner", async () => {
   const x = fixture(["local"], ["a.py", "/skills/local/SKILL.md", "inspect"], ["batch", "normal"], [true])
   await x.open()

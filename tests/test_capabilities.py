@@ -32,6 +32,24 @@ class CapabilityInventoryTest(unittest.TestCase):
         )
         self.assertEqual(CAPABILITIES["authorized_tools"](mcp="deny"), ["read"])
 
+    def test_search_selection_only_narrows_existing_tools(self):
+        base = CAPABILITIES["authorized_tools"](project=True)
+        narrow = CAPABILITIES["restrict_project_search"]
+        self.assertEqual(narrow(base, "none"), ["read"])
+        self.assertEqual(narrow(base, "glob"), ["glob", "read"])
+        self.assertEqual(narrow(base, "grep"), ["grep", "read"])
+        self.assertEqual(narrow(base, "both"), base)
+        self.assertEqual(narrow(["read"], "both"), ["read"])
+        with self.assertRaises(ValueError):
+            narrow(base, "shell")
+
+    def test_discovery_requirements_distinguish_local_and_oauth(self):
+        facts = CAPABILITIES["discovery_requirements"]()
+        self.assertIn("--include", facts["local_profiles"]["glob"]["requires"])
+        self.assertIn("child sessions", facts["local_profiles"]["subagent"]["executor"])
+        self.assertIn("not native tool calls", facts["oauth_routes"]["selected-files"])
+        self.assertIn("None of these are callable", facts["approval"])
+
     def test_skill_is_denied_without_an_authorized_profile(self):
         rows = {row["name"]: row for row in CAPABILITIES["inventory"]()}
         self.assertEqual(rows["skill"]["status"], "denied")

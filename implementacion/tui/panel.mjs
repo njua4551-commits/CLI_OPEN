@@ -18,6 +18,7 @@ const cancelled = Symbol("cancelled")
 const guidedProfiles = Object.freeze({
   informational: "Information only; no files or tools",
   chat: "Selected-file read and search",
+  "read-only": "Read known selected files; no glob or grep",
   responses: "Selected-file Responses read; optional user-selected skill",
   batch: "Bounded Responses read-only Code Mode",
   delegate: "Serial read-only workers",
@@ -202,7 +203,8 @@ export function registerPanel(context, execute = startSupervisor) {
       let scope = await select("Authorize this turn's capability scope", [
         {title: "Ask the model to recommend a profile", value: "guided"},
         {title: "Text only (no tools)", value: "text"},
-        {title: "Read selected project files", value: "read"},
+        {title: "Read selected project files with search", value: "read"},
+        {title: "Read known selected files without search", value: "read-only"},
         {title: "Responses + selected skill or batch", value: "responses"},
         {title: "Serial read-only workers", value: "delegate"},
       ])
@@ -218,7 +220,7 @@ export function registerPanel(context, execute = startSupervisor) {
         await confirm("Model recommends: " + guidedProfiles[recommendation.mode] +
           "\nReason: " + recommendation.reason + "\nConfigure this profile for the current conversation turn?")
         recommendedBatch = recommendation.mode === "batch"
-        scope = {informational: "text", chat: "read", responses: "responses", batch: "responses",
+        scope = {informational: "text", chat: "read", "read-only": "read-only", responses: "responses", batch: "responses",
           delegate: "delegate"}[recommendation.mode]
       }
       const argv = ["local-chat", "--local-profile=" + localProfile, "--state=" + localConversation.state,
@@ -226,10 +228,14 @@ export function registerPanel(context, execute = startSupervisor) {
       if (localConversation.fresh) argv.push("--new-session", "--max-requests=12")
       let description = "Text only; no files."
       if (scope !== "text") {
-        if (!["read", "responses", "delegate"].includes(scope)) throw cancelled
+        if (!["read", "read-only", "responses", "delegate"].includes(scope)) throw cancelled
         const files = relativeFiles(await ask("Authorize project files", "Project-relative selected files only."))
         argv.push("--source=" + absolute(config.project), ...filesArgs(files))
         description = "Read only: " + files.join(", ")
+        if (scope === "read-only") {
+          argv.push("--search-tools=none")
+          description += "\nOnly native read; glob and grep denied."
+        }
         if (scope === "responses") {
           argv.push("--responses")
           const skill = await ask("Optional local skill", "Absolute SKILL.md path; blank for none.", "", true)
@@ -399,7 +405,8 @@ export function registerPanel(context, execute = startSupervisor) {
         "Absolute path to the existing loopback port/model profile."))
       const files = relativeFiles(await ask("Authorized project files", "Comma-separated project-relative paths."))
       const mode = guided?.mode ?? await select("Local supervised tool profile", [
-        { title: "Chat Completions — read only", value: "chat" },
+        { title: "Chat Completions — read only (with search)", value: "chat" },
+        { title: "Chat Completions — read known selected files (no search)", value: "read-only" },
         { title: "Responses — read only", value: "responses" },
         { title: "Responses — bounded Code Mode", value: "batch" },
         { title: "Chat Completions — serial delegated reads", value: "delegate" },
@@ -407,6 +414,7 @@ export function registerPanel(context, execute = startSupervisor) {
       const argv = ["run", project, "--local-profile=" + localProfile, ...filesArgs(files), "--prompt-stdin",
         "--state=" + join(config.reports, "task-" + randomUUID())]
       const scope = []
+      if (mode === "read-only") argv.push("--search-tools=none")
       if (mode === "responses" || mode === "batch") {
         argv.push("--responses")
         if (mode === "batch") argv.push("--code-mode")

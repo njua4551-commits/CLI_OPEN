@@ -50,6 +50,10 @@ def chat(options, dispatch):
         raise ValueError("explicit local turn approval required")
     scoped = bool(options.source)
     delegates = getattr(options, "delegate", [])
+    search_tools = getattr(options, "search_tools", None)
+    if search_tools is not None and (search_tools not in ("none", "glob", "grep", "both")
+                                    or not scoped or options.code_mode or delegates):
+        raise ValueError("search narrowing requires selected files without batch or delegation")
     if scoped != bool(options.include) or (options.responses or options.skill or options.code_mode or delegates) and not scoped:
         raise ValueError("optional tools require explicitly selected files")
     if delegates and (options.responses or len(delegates) > 2):
@@ -85,6 +89,8 @@ def chat(options, dispatch):
         argv = ["run", *common, "--state", str(task), "--prompt", prompt]
         if scoped:
             argv += [str(options.source), *[arg for path in options.include for arg in ("--include", path)]]
+            if search_tools is not None:
+                argv += ["--search-tools", search_tools]
             if options.responses:
                 argv.append("--responses")
             if options.code_mode:

@@ -182,7 +182,8 @@ try {
         { action: "*", resource: "*", effect: "deny" },
         { action: "read", resource: project ? "*" : "input.txt", effect: "allow" },
         ...(skill ? [{ action: "read", resource: "skill://*", effect: "deny" as const }] : []),
-        ...(project ? ["glob", "grep"].map((action) => ({ action, resource: "*", effect: "allow" as const })) : []),
+        ...(project ? ["glob", "grep"].filter(action => !capabilityPolicy || capabilityPolicy.allowedTools.includes(action))
+          .map((action) => ({ action, resource: "*", effect: "allow" as const })) : []),
         ...(settings.skills ?? []).map(({ id }) => ({ action: "skill", resource: id, effect: "allow" as const })),
         ...(settings.codeMode ? [{ action: "run_read_batch", resource: "*", effect: "allow" as const }] : []),
         ...(settings.mcp && mcpModule ? [{ action: mcpModule.action, resource: "*", effect: settings.mcp.permission }] : []),

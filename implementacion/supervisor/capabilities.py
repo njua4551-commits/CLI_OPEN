@@ -63,6 +63,16 @@ def authorized_tools(*, informational=False, project=False, responses=False, ski
     return names
 
 
+def restrict_project_search(tools, selection):
+    """Narrow a fresh project's native read profile; never add authority."""
+    if selection is None:
+        return list(tools)
+    search = {"none": (), "glob": ("glob",), "grep": ("grep",), "both": ("glob", "grep")}
+    if selection not in search or "read" not in tools:
+        raise ValueError("invalid project search selection")
+    return [name for name in tools if name not in ("glob", "grep") or name in search[selection]]
+
+
 def oauth_guidance_catalog():
     """Existing OAuth routes only; not a tool registry or an execution grant."""
     return {

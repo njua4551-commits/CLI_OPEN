@@ -17,8 +17,14 @@ class Provider(provider):
     def next_chunk(self, body):
         results = [item["content"] for item in body["messages"] if item["role"] == "tool"]
         catalog = {item["function"]["name"] for item in body["tools"]}
-        assert {"glob", "grep", "read"} <= catalog and not {"shell", "write", "execute"} & catalog
         assert "outside-decoy" not in json.dumps(body)
+        if self.server.narrow:
+            assert catalog == {"read"}, catalog
+            if results:
+                assert MARKER in results[0]
+                return {"content": MARKER}, "stop"
+            return self.call(results, [("read", {"path": "nested/allowed.txt"})])
+        assert {"glob", "grep", "read"} <= catalog and not {"shell", "write", "execute"} & catalog
         sequence = [
             ("glob", {"pattern": "**/*.txt"}),
             ("grep", {"pattern": "project-result", "literal": True}),
@@ -67,6 +73,7 @@ def main():
         (project / "overview.txt").write_text(OVERVIEW)
         (project / "outside.txt").write_text("outside-decoy\n")
         server.proposal = False
+        server.narrow = False
         launch = str(ROOT / "bin/cli-open")
         run = [launch, "run", str(project), "--include", "overview.txt", "--include", "nested/allowed.txt",
                "--port", str(server.server_port), "--model", "fixture"]
@@ -85,6 +92,20 @@ def main():
             assert native["registry"]["status"] in ("observed", "unavailable")
             if native["registry"]["status"] == "observed":
                 assert {"glob", "grep", "read"} <= set(native["registry"]["registered"])
+            server.narrow = True
+            narrow = subprocess.run(
+                [*run, "--state", str(root / "narrow"), "--search-tools", "none",
+                 "--prompt", "Read the known selected marker file."],
+                capture_output=True, text=True, timeout=95,
+            )
+            assert narrow.returncode == 0, narrow.stderr
+            report = json.loads(narrow.stdout)
+            assert report["answer"] == MARKER and report["reads"] == 1
+            native = report["native_capabilities"]
+            assert native["first_request"]["exposed"] == native["first_request"]["callable"] == ["read"]
+            if native["registry"]["status"] == "observed":
+                assert not {"glob", "grep"} & set(native["registry"]["snapshot"])
+            server.narrow = False
             git = ["git", "-c", "user.name=CLI Open Fixture", "-c", "user.email=fixture@example.invalid",
                    "-C", str(project)]
             for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "Fixture"]):

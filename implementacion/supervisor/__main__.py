@@ -326,6 +326,8 @@ def main(argv=None, *, local_stage=False):
                             help="Explicitly omit prior text for this turn without deleting it")
     local_chat.add_argument("--source", type=Path)
     local_chat.add_argument("--include", action="append", default=[])
+    local_chat.add_argument("--search-tools", choices=("none", "glob", "grep", "both"),
+                            help="Narrow this selected-file turn's search tools")
     local_chat.add_argument("--responses", action="store_true")
     local_chat.add_argument("--code-mode", action="store_true")
     local_chat.add_argument("--skill", type=Path, action="append", default=[])
@@ -380,6 +382,8 @@ def main(argv=None, *, local_stage=False):
                      help="Answer an identity, capability or diagnostic question without file access")
     run.add_argument("--include", action="append", default=[], metavar="RELATIVE_FILE",
                      help="Use source as the project root and select a local read-only snapshot file")
+    run.add_argument("--search-tools", choices=("none", "glob", "grep", "both"),
+                     help="Narrow fresh local project reads; read remains available; no scope expansion")
     prompt = run.add_mutually_exclusive_group(required=True)
     prompt.add_argument("--prompt", help="User instruction; do not include secrets")
     prompt.add_argument("--prompt-stdin", action="store_true", help="Read a bounded user instruction from stdin")
