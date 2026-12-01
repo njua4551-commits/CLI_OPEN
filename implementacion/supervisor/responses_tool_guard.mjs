@@ -285,7 +285,7 @@ function toolStreamValidator(model, advertised, previous, budget, generationToke
   }
   return { accept, finish() {
     if (!complete || !finished.size) fail("stream-incomplete")
-    return { calls, usage }
+    return { calls, usage, output: [...finished.values()] }
   } }
 }
 

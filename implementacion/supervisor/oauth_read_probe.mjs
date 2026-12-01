@@ -1,0 +1,149 @@
+// Experimental fixed synthetic read loop. The existing text oneShot stays
+// text-only and localToolGuard stays loopback-only. No credential extraction,
+// host file selection, arbitrary tool grants or provider fallback.
+import { ENDPOINT, privateSpool, writeSpool, replaySpool, closeSpool } from "./chatgpt_text_transport.mjs"
+import { inspectRequest, scopeNativeTools, verifyToolStream } from "./responses_tool_guard.mjs"
+import { scopeRead } from "./task_request_policy.mjs"
+
+export const PROBE_PROMPT = "CLI_OPEN supervised synthetic read probe. Use read on input.txt (the only authorized file), then return its single line exactly. No other action."
+const limit = 1024 * 1024
+const budget = { request_bytes: 128 * 1024, stream_bytes: limit, answer_bytes: 4096,
+  event_bytes: 256 * 1024, max_events: 16384, history_items: 32, generation_tokens: 256000 }
+const allowed = new Set(["read"])
+const deny = () => { throw new Error("Native OAuth read probe rejected") }
+const contentText = (content, type) => typeof content === "string" ? content :
+  Array.isArray(content) && content.every(part => part?.type === type && typeof part.text === "string")
+    ? content.map(part => part.text).join("") : undefined
+
+async function bounded(body, maximum, signal) {
+  if (!body) deny()
+  const reader = body.getReader(), chunks = []
+  let size = 0
+  const cancel = () => { void reader.cancel().catch(() => {}) }
+  signal.addEventListener("abort", cancel, { once: true })
+  try {
+    for (;;) {
+      signal.throwIfAborted()
+      const next = await reader.read()
+      signal.throwIfAborted()
+      if (next.done) break
+      size += next.value.byteLength
+      if (size > maximum) deny()
+      chunks.push(Buffer.from(next.value))
+    }
+    return Buffer.concat(chunks, size)
+  } finally {
+    signal.removeEventListener("abort", cancel)
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+}
+
+function readArgs(args) {
+  return args && Object.keys(args).every(k => ["path", "offset", "limit"].includes(k)) &&
+    args.path === "input.txt" && (args.offset == null || args.offset === 1) &&
+    (args.limit == null || Number.isSafeInteger(args.limit) && args.limit >= 1 && args.limit <= 2000)
+}
+
+// The caller owns the isolated native session and a durable per-probe
+// reservation. reserve is synchronous and must fail before any network send.
+export function createReadProbeGate({model, marker, deadline, reserve, readObserved, spoolDirectory,
+  send = globalThis.fetch}) {
+  if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(model) || !/^cli-open-probe-[a-f0-9]{32}$/.test(marker) ||
+      !Number.isFinite(deadline) || typeof reserve !== "function" || typeof readObserved !== "function") deny()
+  const state = {requests:0, rounds:[], calls:0, completed:false, answer:null, usage:null, stage:"ready"}
+  const history = new Map(), cancelled = new AbortController()
+  let busy = false, failed = false, priorOutput = [], finalText
+  const fetch = async (input, init) => {
+    if (busy || failed || state.completed || state.requests >= 2 || cancelled.signal.aborted) deny()
+    busy = true
+    let fd
+    try {
+      const request = new Request(input, init)
+      if (request.url !== ENDPOINT || request.method !== "POST" || !request.headers.get("authorization")?.startsWith("Bearer ") ||
+          request.headers.has("content-encoding") || deadline <= Date.now()) deny()
+      const signal = AbortSignal.any([request.signal, cancelled.signal, AbortSignal.timeout(Math.max(1, deadline-Date.now()))])
+      state.stage = "request-validation"
+      const raw = await bounded(request.body, budget.request_bytes, signal)
+      const native = JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw))
+      const scoped = scopeRead(scopeNativeTools(native, allowed), true)
+      inspectRequest(scoped, model, allowed, history, budget)
+      const users = scoped.input.filter(x => x.type === "message" && x.role === "user")
+      if (users.length !== 1 || contentText(users[0].content, "input_text") !== PROBE_PROMPT ||
+          scoped.input.some(x => x.type === "additional_tools")) deny()
+      let projected = {model, store:false, stream:true, input:[{role:"user",content:PROBE_PROMPT}]}
+      if (!state.requests) {
+        if (scoped.tools?.length !== 1 || scoped.tools[0].name !== "read" || readObserved() !== 0) deny()
+        projected = {...projected, tools:scoped.tools, tool_choice:"auto", parallel_tool_calls:false}
+      } else {
+        if (state.rounds[0].replay !== "complete" || readObserved() < 1 || history.size !== 1) deny()
+        const result = scoped.input.find(x => x.type === "function_call_output")
+        const text = contentText(result?.output,"input_text")
+        if (typeof text !== "string" || Buffer.byteLength(text) > 4096 ||
+            !text.split("\n").includes("1: " + marker)) deny()
+        // Only prior verified provider output and the independently observed
+        // single synthetic line can leave this host. Never forward native
+        // system prompts, arbitrary paths, extra tool results or local data.
+        projected.input.push(...priorOutput, {type:"function_call_output",call_id:result.call_id,output:marker})
+        projected.tools = []
+        projected.tool_choice = "none"
+      }
+      const payload = JSON.stringify(projected)
+      if (Buffer.byteLength(payload) > budget.request_bytes) deny()
+      signal.throwIfAborted()
+      state.stage = "reservation"
+      reserve(state.requests + 1)
+      state.requests++
+      state.stage = "provider-dispatch"
+      const headers = new Headers(request.headers)
+      headers.delete("content-length"); headers.set("content-type","application/json"); headers.set("accept","text/event-stream")
+      const response = await send(ENDPOINT,{method:"POST",headers,body:payload,redirect:"error",signal})
+      const round = {status:response.status,requestBytes:Buffer.byteLength(payload),receivedBytes:0,
+        validation:"pending",replay:"pending",replayedBytes:0,stageMs:{}}
+      state.rounds.push(round)
+      if (response.status !== 200 || response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "text/event-stream") {
+        await response.body?.cancel().catch(()=>{}); deny()
+      }
+      state.stage = "stream-validation"
+      const bytes = await bounded(response.body,budget.stream_bytes,signal)
+      round.receivedBytes = bytes.length
+      const verified = verifyToolStream(new TextDecoder("utf-8",{fatal:true}).decode(bytes),
+        model,state.requests===1?allowed:new Set(),history,budget)
+      if (!verified.usage || verified.usage.output > 4096) deny()
+      if (state.requests === 1) {
+        if (verified.calls.size !== 1) deny()
+        for (const [id,call] of verified.calls) {
+          if (call.name !== "read" || !readArgs(call.args)) deny()
+          history.set(id,call)
+        }
+        state.calls = 1
+        // Preserve verified reasoning continuity without accepting any
+        // model-supplied command or arbitrary local transcript.
+        priorOutput = verified.output.filter(item => item.type === "reasoning" || item.type === "function_call")
+      } else {
+        if (verified.calls.size) deny()
+        finalText = verified.output.filter(item=>item.type==="message").flatMap(item=>item.content)
+          .filter(part=>part?.type==="output_text").map(part=>part.text).join("").trim()
+        if (finalText !== marker) deny()
+        state.answer = finalText
+        state.completed = true
+      }
+      state.usage = {input:(state.usage?.input??0)+verified.usage.input,output:(state.usage?.output??0)+verified.usage.output}
+      round.validation = "complete"
+      fd = privateSpool(spoolDirectory)
+      writeSpool(fd,bytes)
+      const replay = replaySpool(fd,bytes.length,signal,{metrics:round})
+      fd = undefined
+      state.stage = "sdk-replay"
+      return new Response(replay,{status:200,headers:{"content-type":"text/event-stream"}})
+    } catch (error) {
+      failed = true
+      // Only a fixed stage is reported. Never expose raw headers or payloads.
+      throw new Error("Native OAuth read probe failed at " + state.stage)
+    } finally {
+      if (fd !== undefined) closeSpool(fd)
+      busy = false
+    }
+  }
+  return {state,fetch,close(){cancelled.abort()}}
+}

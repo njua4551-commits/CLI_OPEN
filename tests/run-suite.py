@@ -169,7 +169,7 @@ def main():
         run("node", "tests/lectura-web-unit.mjs")
         run("node", "--test", "tests/chatgpt-text-transport.test.mjs", "tests/responses-tool-guard.test.mjs",
             "tests/tui-panel.test.mjs", "tests/task-request-policy.test.mjs",
-            "tests/chat-finish.test.mjs")
+            "tests/chat-finish.test.mjs", "tests/oauth-read-probe.test.mjs")
     else:
         if platform.system() != "Linux" or platform.machine() != "x86_64":
             raise SystemExit("BLOCKED: this profile requires Linux x86_64")
