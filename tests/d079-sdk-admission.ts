@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite"
 import { mkdtempSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { strict as assert } from "node:assert"
-import { OpenCode, AbsolutePath, Location, Model, Provider } from "@opencode/sdk/effect"
+import { OpenCode, AbsolutePath, Location, Model, Provider, Workspace } from "@opencode/sdk/effect"
 import { makeMemoryDriver } from "@opencode/core/environment/index"
 import { DateTime, Effect, Layer, Schema } from "effect"
 import { SystemPart, ToolDefinition } from "@opencode/ai/effect"
@@ -129,22 +129,57 @@ try {
 const composerHome = mkdtempSync("/tmp/cli-open-native-composer-")
 try {
   let dispatches = 0
+  const workspaceID = Workspace.ID.make("wrk_cli_open_composer")
+  const composerDriver = {
+    create: ({workspaceID:requested}:{workspaceID:string}) => requested === workspaceID
+      ? Effect.succeed({binding:{workspaceID}}) : Effect.die("unexpected composer workspace"),
+    connect: ({workspaceID:requested,binding}:{workspaceID:string;binding:Record<string,unknown>}) =>
+      requested === workspaceID && binding.workspaceID === workspaceID
+        ? Effect.gen(function* () {
+            const memory = makeMemoryDriver()
+            yield* memory.overrides.mkdir(composerHome).pipe(Effect.orDie)
+            return memory
+          }) : Effect.die("unexpected composer workspace binding"),
+    suspendForIdle: () => Effect.void,
+    destroy: () => Effect.void,
+  }
   const composerOptions = {...options, database:{path:join(composerHome,"native.sqlite")},
-    config:{...options.config,directory:composerHome},
+    config:{...options.config,directory:composerHome,content:JSON.stringify({
+      permissions:[{action:"*",resource:"*",effect:"deny"}],
+      model:"fixture/fixture",
+      providers:{fixture:{
+        package:"@opencode/ai/providers/openai-compatible",
+        settings:{baseURL:"https://fixture.invalid/v1",apiKey:"synthetic-fixture"},
+        models:{fixture:{limit:{context:16000,output:512}},other:{limit:{context:16000,output:512}}},
+      }},
+    })},
+    // This logger is confined to the synthetic, credential-free fixture.
+    log:{level:"warn" as const,emit:(entry:unknown)=>console.error("D079 composer:",entry)},
     fetch:async () => {dispatches++; throw new Error("provider dispatch forbidden")}}
   const id = Session.ID.make("ses_cli_open_composer")
   const model = Model.Ref.make({providerID:Provider.ID.make("fixture"),id:Model.ID.make("fixture")})
   const otherModel = Model.Ref.make({providerID:Provider.ID.make("fixture"),id:Model.ID.make("other")})
   const text = "Explain this synthetic project."
   const inboxID = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const host = yield* createTaskHost(composerOptions, "owned", driver, () => Effect.void, false,
+    const host = yield* createTaskHost(composerOptions, "owned", composerDriver, () => Effect.void, false,
       [inertNativeComposerOverride({sessionID:id,model,text})])
+    // Bind the session explicitly: a plain directory uses the host filesystem
+    // and never invokes the registered memory workspace driver.
+    yield* host.workspace.create({id:workspaceID,provider:"owned"})
     yield* host.sessions.create({id,model:otherModel,
-      location:Location.Ref.make({directory:AbsolutePath.make(composerHome)})})
+      location:Location.Ref.make({directory:AbsolutePath.make(composerHome),workspaceID})})
+    const initial = yield* host.sessions.get({sessionID:id})
+    assert.equal(initial.location.workspaceID,workspaceID)
+    assert.equal(initial.model?.id,otherModel.id)
+    assert.equal(initial.model?.providerID,otherModel.providerID)
     const reject = (input: Parameters<typeof host.sessions.prompt>[0]) =>
       host.sessions.prompt(input).pipe(Effect.exit)
     assert.equal((yield* reject({sessionID:id,text}))._tag,"Failure")
     yield* host.sessions.switchModel({sessionID:id,model})
+    const selected = yield* host.sessions.get({sessionID:id})
+    assert.equal(selected.model?.id,model.id)
+    assert.equal(selected.model?.providerID,model.providerID)
+    assert.equal(selected.model?.variant,model.variant)
     assert.equal((yield* reject({sessionID:id,text:"Different text"}))._tag,"Failure")
     assert.equal((yield* reject({sessionID:id,text,metadata:{untrusted:true}}))._tag,"Failure")
     assert.equal((yield* host.sessions.synthetic({sessionID:id,text:"Unapproved wake"}).pipe(Effect.exit))._tag,"Failure")
@@ -160,7 +195,7 @@ try {
     return item.id
   })))
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const host = yield* createTaskHost(composerOptions,"owned",driver,()=>Effect.void,false)
+    const host = yield* createTaskHost(composerOptions,"owned",composerDriver,()=>Effect.void,false)
     const inbox = yield* host.sessions.inbox.list({sessionID:id})
     assert.equal(inbox.length,1)
     assert.equal(inbox[0].id,inboxID)

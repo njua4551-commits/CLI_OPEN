@@ -50,27 +50,37 @@ export function inertNativeComposerOverride(grant: Readonly<{
   if (!binding.text.trim() || Buffer.byteLength(binding.text, "utf8") > 4096 ||
       !binding.model.providerID || !binding.model.id) throw new Error("invalid native composer grant")
   let consumed = false
-  const deny = () => Effect.die(new Error("native composer admission denied; no dispatch"))
+  // Keep expected policy denials distinguishable from native SDK defects.
+  // Fixed labels only: no prompt text, credentials or session identifiers.
+  const reject = (reason: string) => Effect.logWarning("native composer denied", { reason }).pipe(
+    Effect.andThen(Effect.die(new Error("native composer admission denied; no dispatch"))),
+  )
+  const deny = () => reject("alternate-route")
   const layer = NativeSession.node.mapLayer(nativeLayer =>
     Layer.effect(NativeSession.Service, Effect.gen(function* () {
       const native = yield* NativeSession.Service
       return NativeSession.Service.of({
         ...native,
         prompt: (input, onAccepted) => Effect.gen(function* () {
-          if (consumed || input.sessionID !== binding.sessionID || input.text !== binding.text ||
+          if (consumed) return yield* reject("grant-consumed")
+          if (input.sessionID !== binding.sessionID || input.text !== binding.text ||
               input.files?.length || input.agents?.length || input.skills?.length ||
-              input.metadata !== undefined) return yield* deny()
+              input.metadata !== undefined) return yield* reject("request-mismatch")
           const owner = yield* native.get(input.sessionID)
           if (owner.model?.id !== binding.model.id ||
               owner.model?.providerID !== binding.model.providerID ||
-              owner.model?.variant !== binding.model.variant ||
-              owner.parentID !== undefined ||
-              (yield* native.inbox(input.sessionID)).length !== 0) return yield* deny()
+              owner.model?.variant !== binding.model.variant) return yield* reject("model-mismatch")
+          if (owner.parentID !== undefined ||
+              (yield* native.inbox(input.sessionID)).length !== 0) return yield* reject("session-state")
           // Recheck after effectful reads; reserve synchronously before
           // admission. Never release a consumed grant on an uncertain error.
-          if (consumed) return yield* deny()
+          if (consumed) return yield* reject("grant-consumed")
           consumed = true
-          return yield* native.prompt({ ...input, resume: false, delivery: "queue" }, onAccepted)
+          return yield* native.prompt({ ...input, resume: false, delivery: "queue" }, onAccepted).pipe(
+            Effect.onExit(exit => Exit.isFailure(exit)
+              ? Effect.logError("native composer queue admission failed", { cause: exit.cause })
+              : Effect.void),
+          )
         }),
         // No alternative wake or model-execution route in this fixture.
         synthetic: deny, command: deny, shell: deny, skill: deny,
