@@ -299,3 +299,38 @@ test("gateway output-length error closes the native guard without accepting part
   assert.equal(sends, 1)
   assert(checks.includes("output_length"))
 })
+
+test("final Responses identity and reported projection match the guarded wire body", async () => {
+  const endpoint = "http://127.0.0.1:1234/v1/responses"
+  const marker = "[CLI_OPEN supervisor context]"
+  const end = "[end CLI_OPEN supervisor context]"
+  const profileIdentity = marker + "\nAgent ID: CLI_OPEN\nTools exposed by the supervisor: read, shell."
+  const stale = profileIdentity + "\nExposed tool count: 2.\n" + end
+  const original = {...base, tool_choice: "none",
+    tools: [read, {...read, name:"shell"}],
+    input: [{type:"message", role:"developer", content:"Trusted native instructions.\n"+stale},
+      {...message, content:stale}]}
+  let projection, reserved, sends = 0
+  const guard = localToolGuard(endpoint, "fixture", allowed, async (_url, init) => {
+    sends++
+    const wire = JSON.parse(init.body)
+    assert.deepEqual(wire, projection)
+    assert.deepEqual(wire, reserved)
+    assert.deepEqual(wire.tools, [read])
+    assert.equal(wire.input[0].content.split(marker).length - 1, 1)
+    assert.match(wire.input[0].content, /Tools exposed by the supervisor: read\./)
+    assert.match(wire.input[0].content, /Callable tools in this request: none\./)
+    assert.doesNotMatch(wire.input[0].content, /shell/)
+    assert.equal(wire.input[1].content, stale)
+    return new Response(answerStream, {headers:{"content-type":"text/event-stream"}})
+  }, () => {}, {
+    begin(body) { reserved = body; return 1 },
+    finish() {},
+  }, {}, {
+    identity: profileIdentity,
+    onProjection(body) { projection = body },
+  })
+  const result = await guard(new Request(endpoint, {method:"POST", body:JSON.stringify(original)}))
+  assert.equal(await result.text(), answerStream)
+  assert.equal(sends, 1)
+})
