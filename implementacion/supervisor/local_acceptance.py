@@ -16,6 +16,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
@@ -291,10 +292,12 @@ def qualification_steps(options, directory, dispatch, model, *, captured=None, d
     results = []
     for name, scope, question, requests, check in steps:
         state = directory / ("state-" + name)
+        started = time.monotonic()
         report = invoke(dispatch, ["run", *scope, *budget_args(options, requests, captured=captured),
                                    "--local-temperature", "0", "--local-seed", str(seed),
                                    "--state", str(state), "--prompt", question])
         row = {"name": name, "passed": False, "usage": usage(state),
+               "seconds": round(time.monotonic() - started, 3),
                "sampling_requested": {"temperature": 0, "seed": seed}}
         if report is not None and report.get("local_error") == "output_length":
             row["reason"] = "output_length"
@@ -437,7 +440,7 @@ def qualify(options, dispatch, sandbox):
     result = {"passed": passed, "checks_passed": checks_passed,
               "mode": "diagnostic-only" if diagnostic else "qualification",
               "model": model, "checks": rows, "published": False,
-              "protocol": "structured-local-v3", "sampling_requested": {"temperature": 0, "seed": getattr(options, "local_seed", 42)},
+              "protocol": "structured-local-v4", "sampling_requested": {"temperature": 0, "seed": getattr(options, "local_seed", 42)},
               "self_improvement": {"status": "diagnostic_only" if diagnostic else
                                    "not_requested" if passed else "blocked_by_gate"},
               "evidence": str(directory / "qualification.json")}

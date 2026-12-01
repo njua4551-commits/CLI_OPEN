@@ -156,6 +156,7 @@ const identityPlugin = capabilityPolicy ? createIdentityPlugin(capabilityPolicy,
 let firstExposure: ReturnType<typeof describeExposure> | undefined
 let lastExposure: ReturnType<typeof describeExposure> | undefined
 let exposureRequests = 0
+let identityObservation = {requests:0, min:0, max:0, noncanonical:0}
 let outputTruncated = false
 let jsonAnswerSent = false
 let jsonAnswerAccepted = false
@@ -293,7 +294,7 @@ try {
               console.error("Native execution guard: reserving a final textual answer")
             }
           }
-          const prepared = prepareRequest(parsed, settings.capabilities)
+          const prepared = prepareRequest(parsed, {...settings.capabilities, readReport:settings.jsonReadReport === true})
           finalRequest = prepareLocalGeneration(prepared.body, settings.sampling, settings.infoReport)
           if (prepared.removed.length && !exposureLogged) {
             exposureLogged = true
@@ -413,7 +414,14 @@ try {
           return Response.json({ error: { message: "Task budget exhausted" } }, { status: 400 })
         }
         if (response.ok && originalRequest && finalRequest && settings.capabilities) {
-          const observed = describeExposure(originalRequest, finalRequest, settings.capabilities.allowedTools)
+          const observed = describeExposure(originalRequest, finalRequest, settings.capabilities.allowedTools, settings.capabilities.identity)
+          const blocks = observed.identity_blocks ?? 0
+          const markers = observed.identity_markers ?? 0
+          const previous = identityObservation
+          identityObservation = {requests:previous.requests+1,
+            min:previous.requests ? Math.min(previous.min,blocks) : blocks,
+            max:Math.max(previous.max,blocks),
+            noncanonical:previous.noncanonical + Number(blocks !== 1 || markers !== 1)}
           firstExposure ??= observed
           lastExposure = observed
           exposureRequests++
@@ -551,6 +559,7 @@ try {
       first_request: firstExposure ?? null, last_request: lastExposure ?? null,
       profile: settings.capabilities.profile,
       identity_hooks: identityHooks,
+      identity_observation: identityObservation,
       scope_policy: "supervisor allowlist plus native enforcement; no authorization inferred from registration",
     },
   } : {}) }))

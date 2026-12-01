@@ -119,6 +119,12 @@ def main():
             report = json.loads(result.stdout)
             assert report["passed"] and len(report["checks"]) == 4
             assert all(check["passed"] for check in report["checks"])
+            for row in report["checks"]:
+                assert row["seconds"] >= 0
+                observation = row["native_capabilities"]["identity_observation"]
+                assert observation["requests"] == row["native_capabilities"]["requests_observed"]
+                assert observation["min"] == observation["max"] == 1
+                assert observation["noncanonical"] == 0
             for row, required in zip(report["checks"][2:], ("input.txt", "marker.txt")):
                 expected = ["read"] if required == "input.txt" else ["glob","grep","read"]
                 assert row["json_answer"] == {"format":"json_schema","required_path":required,

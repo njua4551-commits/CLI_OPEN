@@ -59,6 +59,7 @@ class AcceptanceTests(unittest.TestCase):
             self.assertEqual(len(calls), 1)
             self.assertEqual(len(rows), 1)
             self.assertFalse(rows[0]["passed"])
+            self.assertGreaterEqual(rows[0]["seconds"], 0)
 
     def test_missing_approval_prevents_dispatch(self):
         with tempfile.TemporaryDirectory() as directory:
