@@ -184,3 +184,24 @@ class LocalChatTests(unittest.TestCase):
                     self.assertEqual(metrics["before_bytes"], len(legacy.encode("utf-8")))
                     self.assertEqual(metrics["after_bytes"], len(prompt.encode("utf-8")))
                     self.assertLessEqual(metrics["after_bytes"], metrics["before_bytes"])
+
+    def test_pending_state_prevents_dispatch_even_with_history_opt_out(self):
+        with self.assertRaises(ValueError):
+            LOCAL["chat"](self.options(), lambda argv: 1)
+        opts = self.options(new_session=False, max_requests=None, approve_history=False,
+                            without_history=True)
+        with self.assertRaises(ValueError):
+            LOCAL["chat"](opts, self.dispatch)
+        self.assertEqual(self.calls, [])
+        status = LOCAL["status"](opts)
+        self.assertTrue(status["pending"])
+        self.assertEqual(status["reserved_turns"], 1)
+
+    def test_history_revocation_does_not_refund_pending_reservation(self):
+        with self.assertRaises(ValueError):
+            LOCAL["chat"](self.options(), lambda argv: 1)
+        opts = self.options(new_session=False, max_requests=None)
+        result = LOCAL["revoke"](opts)
+        self.assertTrue(result["pending"])
+        self.assertEqual(result["reserved_turns"], 1)
+        self.assertEqual(self.calls, [])

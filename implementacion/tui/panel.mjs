@@ -176,6 +176,10 @@ export function registerPanel(context, execute = startSupervisor) {
   const select = async (title, options) => {
     const selected = await dialog.select({ title, options })
     if (disposed || selected === undefined) throw cancelled
+    // Only a value actually offered by this native dialog is admissible.
+    // A malformed UI result must not select a different profile or command.
+    if (!options.some(option => option.value === selected))
+      throw new Error("Selection not offered by this dialog.")
     return selected
   }
   const confirm = async message => {

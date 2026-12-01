@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -156,12 +157,51 @@ def preflight(skip_oauth=False):
         ))
 
 
+def checkout_identity():
+    """Report only the revision and cleanliness, never paths or diff content."""
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT,
+                                  text=True, timeout=10).strip()
+    dirty = bool(subprocess.check_output(
+        ["git", "status", "--porcelain", "--untracked-files=normal"], cwd=ROOT, timeout=20))
+    return {"sha": sha, "dirty": dirty}
+
+
+def run_all():
+    """Reuse the existing independent deterministic profiles; no OAuth login."""
+    before = checkout_identity()
+    if before["dirty"]:
+        print("BLOCKED: unified validation requires a clean checkout.")
+        return 1
+    results = {}
+    for profile in ("portable", "linux", "opencode"):
+        start = time.monotonic()
+        try:
+            result = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).resolve()),
+                                     profile, "--skip-oauth"], cwd=ROOT, timeout=1800)
+            status = "pass" if result.returncode == 0 else "nonzero"
+        except subprocess.TimeoutExpired:
+            status = "timeout"
+        except OSError:
+            status = "unavailable"
+        results[profile] = {"status": status, "seconds": round(time.monotonic() - start, 3)}
+    after = checkout_identity()
+    unchanged = before == after
+    passed = unchanged and all(item["status"] == "pass" for item in results.values())
+    print(json.dumps({"validation": "deterministic-all", "sha": before["sha"],
+                      "checkout_unchanged": unchanged, "sdk_revision": PINS["sdk_revision"],
+                      "oauth_fixtures_skipped": True, "profiles": results,
+                      "result": "GO" if passed else "NO-GO"}, sort_keys=True), flush=True)
+    return 0 if passed else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("profile", choices=("portable", "linux", "opencode"))
+    parser.add_argument("profile", choices=("portable", "linux", "opencode", "all"))
     parser.add_argument("--skip-oauth", action="store_true", help="omit OAuth authorization fixtures")
     args = parser.parse_args()
     profile = args.profile
+    if profile == "all":
+        return run_all()
     if profile == "portable":
         python("-m", "unittest", "discover", "-s", "tests")
         for fixture in ("fase7-memoria", "fase7-contexto", "fase7-lineabase"):
@@ -193,4 +233,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

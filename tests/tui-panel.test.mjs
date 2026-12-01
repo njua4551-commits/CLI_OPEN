@@ -340,3 +340,28 @@ test("optional tool catalog measurement is included in total and hidden by defau
     else assert.doesNotMatch(x.alerts[0].message,/Tool catalog:/)
   }
 })
+
+test("unoffered account model cannot dispatch an account request", async()=>{
+  const x=fixture(["ask"],["question",""],["not-in-catalog"],[true])
+  await x.open()
+  assert.deepEqual(x.calls.map(call=>call.argv[0]),["chatgpt-models"])
+  assert.equal(x.toasts.at(-1).variant,"error")
+})
+test("unoffered local budget cannot dispatch a task", async()=>{
+  const x=fixture(["local"],["a.py","inspect"],["read-only","unexpected"],[true])
+  await x.open()
+  assert.equal(x.calls.length,0)
+  assert.equal(x.toasts.at(-1).variant,"error")
+})
+test("unknown conversation selection cannot create or resume a state", async()=>{
+  const x=fixture([],[],["unexpected"],[true])
+  await x.commands[2].run("hello")
+  assert.equal(x.calls.length,0)
+  assert.equal(x.toasts.at(-1).variant,"error")
+})
+test("unknown panel action does not reach inherited properties or dispatch", async()=>{
+  const x=fixture(["constructor"])
+  await x.open()
+  assert.equal(x.calls.length,0)
+  assert.equal(x.toasts.at(-1).variant,"error")
+})
