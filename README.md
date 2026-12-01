@@ -284,3 +284,24 @@ bin/cli-open chatgpt-ask --profile "$profile" --model MODEL_ID \
 ```
 
 The clean native probe uses a disposable session and DB, deny-all rules, a memory workspace and no network. The reported registry is a reference observation, not the authenticated OAuth tool registry; the current text invocation has zero exposed/callable tools. The optional flag does not accept source files. The one-request stream/replay gate is unchanged. The normal text mode remains unchanged. A native OAuth execution profile and dynamic capability grants require separate qualification.
+
+### Selective capabilities and guided tasks (R1 preview)
+
+Ordinary OAuth questions do not include the full native registry. For a compact answer-or-request recommendation:
+
+```sh
+bin/cli-open chatgpt-ask --profile "$profile" --model MODEL_ID \
+  --guided --approve-chatgpt --accept-plan-output --seconds 240 \
+  --prompt "Explain this project; request selected-file context only if needed."
+```
+
+A structured request is not an action or permission. The **ChatGPT guided task** entry in /cli-open can ask the operator to select exact project files, then request explicit approval for a second and final account-backed text request. If the model recommends reviewed development, the operator starts that existing workflow separately. There is no automatic execution or provider switch. Full registry and profile requirements are sent only with explicit `--discover-capabilities`.
+
+For actual local native project reads, narrow the provider tool schemas and native permissions with `--search-tools none` (read only), `glob`, `grep`, or `both` (default existing search behavior when omitted). For example:
+
+```sh
+bin/cli-open run /absolute/project --include example.py --local-profile /absolute/provider.json \
+  --search-tools none --prompt "Explain the selected file."
+```
+
+This option does not widen file scope and cannot be combined with remote, batch, delegation, MCP, recovery or proposals. Native OAuth tool execution remains unqualified; guided OAuth uses bounded text snapshots, not tool calls.
