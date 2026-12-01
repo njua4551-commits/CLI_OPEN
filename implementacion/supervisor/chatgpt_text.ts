@@ -3,7 +3,7 @@
 import { OpenCode, AbsolutePath, Location, Model, Provider } from "@opencode/sdk/effect"
 import { Effect } from "effect"
 import { ENDPOINT, oneShot } from "./chatgpt_text_transport.mjs"
-import { createInertAccountHost } from "./task_sdk"
+import { createInertAccountHost, nativeModelFacts } from "./task_sdk"
 
 const settings = await Bun.stdin.json() as {
   operation: "login" | "propose" | "models" | "check" | "discover" | "read-probe"; database: string; directory: string;
@@ -110,7 +110,7 @@ try {
     diagnostic = "Native model catalog unavailable."
     const models = available.data.filter(model => model.providerID === "openai" &&
       model.enabled !== false && (model.type === undefined || model.type === "chat"))
-      .map(model => ({ id: model.id, upstream: model.modelID }))
+      .map(nativeModelFacts)
     if (settings.operation === "models")
       return { catalog: "pinned-sdk-not-live-entitlement", models, inference_requests: 0 }
     if (!settings.model || !prompt) throw new Error("missing generation parameters")

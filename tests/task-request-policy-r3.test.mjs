@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import {test} from "node:test"
-import {measureRequestComponents, prepareRequest} from "../implementacion/supervisor/task_request_policy.mjs"
+import {measureRequestComponents, prepareRequest, describeRegistry} from "../implementacion/supervisor/task_request_policy.mjs"
 
 const identity = "[CLI_OPEN supervisor context]\nTools exposed by the supervisor: none.\nExposed tool count: 0."
 const bytes = value => Buffer.byteLength(JSON.stringify(value),"utf8")
@@ -76,4 +76,14 @@ test("inline tool catalog bytes are counted once without changing strict policy"
   assert.equal(m.tool_count,2)
   assert.equal(m.component_bytes.total,m.component_bytes.conversation+m.component_bytes.instructions+m.component_bytes.tools+m.component_bytes.other)
   assert.throws(()=>prepareRequest(body,policy),/strict Responses guard/)
+})
+
+test("native code mode observation contains bounded counts only and no grant",()=>{
+  const report=describeRegistry({status:"observed",registered:["read"],snapshot:["execute"],
+    codeMode:{status:"observed",total:2,namespaces:1,listed:1,private:"fixture-secret"}})
+  assert.deepEqual(report.code_mode_catalog,{status:"observed",total:2,namespaces:1,listed:1})
+  assert(!JSON.stringify(report).includes("fixture-secret"))
+  assert.equal(describeRegistry({status:"observed",codeMode:{status:"not-present"}}).code_mode_catalog.status,"not-present")
+  assert.equal(describeRegistry({status:"observed",codeMode:{status:"observed",total:1,namespaces:1,listed:2}}).code_mode_catalog.status,"unavailable")
+  assert.equal(describeRegistry(undefined).code_mode_catalog.status,"unavailable")
 })

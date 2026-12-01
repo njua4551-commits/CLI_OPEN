@@ -365,3 +365,25 @@ test("unknown panel action does not reach inherited properties or dispatch", asy
   assert.equal(x.calls.length,0)
   assert.equal(x.toasts.at(-1).variant,"error")
 })
+
+test("native session and catalog diagnostics are optional and do not dispatch extra work", async()=>{
+  const native_capabilities={
+    session_observation:{source:"native-primary-session",billing_verified:false,
+      tokens:{input:12,output:3,reasoning:1,cache_read:0,cache_write:0}},
+    registry:{code_mode_catalog:{status:"observed",total:2,listed:1,namespaces:1}},
+  }
+  for(const showContextMetrics of [false,true]){
+    const x=fixture(["local"],["a.py","inspect"],["read-only","small"],[true],"ok",{
+      answer:undefined,native_capabilities
+    },{showContextMetrics})
+    await x.open()
+    assert.equal(x.calls.length,1)
+    if(showContextMetrics){
+      assert.match(x.alerts[0].message,/Native primary-session counters/)
+      assert.match(x.alerts[0].message,/Native Code Mode catalog: 1\/2/)
+    }else{
+      assert.doesNotMatch(x.alerts[0].message,/session_observation|code_mode_catalog|Native primary-session counters|Native Code Mode catalog/)
+    }
+    assert.equal(native_capabilities.session_observation.tokens.input,12)
+  }
+})

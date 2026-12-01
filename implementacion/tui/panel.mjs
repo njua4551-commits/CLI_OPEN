@@ -203,6 +203,11 @@ export function registerPanel(context, execute = startSupervisor) {
       if (preview.native_capabilities && typeof preview.native_capabilities === "object") {
         preview.native_capabilities = { ...preview.native_capabilities }
         delete preview.native_capabilities.request_measurement
+        delete preview.native_capabilities.session_observation
+        if (preview.native_capabilities.registry && typeof preview.native_capabilities.registry === "object") {
+          preview.native_capabilities.registry = { ...preview.native_capabilities.registry }
+          delete preview.native_capabilities.registry.code_mode_catalog
+        }
       }
     }
     const summary = typeof data.answer === "string" ? data.answer :
@@ -216,7 +221,19 @@ export function registerPanel(context, execute = startSupervisor) {
         "\nRegistry: " + clean(String(native.registry?.status ?? "unavailable")) +
         "; registration is not permission."
       : ""
-    await dialog.alert({ title, message: clipped(summary) + usage + clipped(observation, 600) + (showContextMetrics ? formatRequestMeasurement(native) + formatLocalPromptMeasurement(data.local_prompt_measurement) : "") + "\n\nPrivate report: " + result.path })
+    const session = native?.session_observation
+    const sessionMetrics = session?.source === "native-primary-session" && session.billing_verified === false
+      ? "\nNative primary-session counters (not billing): " +
+        ["input", "output", "reasoning", "cache_read", "cache_write"].map(key =>
+          key + "=" + (Number.isSafeInteger(session.tokens?.[key]) && session.tokens[key] >= 0 ? session.tokens[key] : "unknown")).join(", ")
+      : ""
+    const catalog = native?.registry?.code_mode_catalog
+    const catalogMetrics = catalog?.status === "observed" &&
+      [catalog.total, catalog.listed].every(value => Number.isSafeInteger(value) && value >= 0) &&
+      catalog.listed <= catalog.total
+      ? "\nNative Code Mode catalog: " + catalog.listed + "/" + catalog.total + " listings (not permission)."
+      : catalog?.status === "not-present" ? "\nNative general Code Mode catalog: not present in this snapshot." : ""
+    await dialog.alert({ title, message: clipped(summary) + usage + clipped(observation, 600) + (showContextMetrics ? formatRequestMeasurement(native) + formatLocalPromptMeasurement(data.local_prompt_measurement) + sessionMetrics + catalogMetrics : "") + "\n\nPrivate report: " + result.path })
   }
   const model = async () => {
     if (!config.profile) throw new Error("Relaunch with --profile pointing to the existing private OAuth profile.")
@@ -224,7 +241,15 @@ export function registerPanel(context, execute = startSupervisor) {
     const rows = report.data.models
     if (!Array.isArray(rows) || !rows.length) throw new Error("No model catalog; connect the profile using chatgpt-login in a terminal.")
     const options = rows.filter(row => typeof row.id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(row.id))
-      .map(row => ({ title: clean(row.id), value: row.id, description: clean(row.upstream ?? "") }))
+      .map(row => {
+        const native = row.native_catalog
+        const limits = showContextMetrics && native?.entitlement_verified === false
+          ? [native.context_tokens, native.output_tokens].every(value => Number.isSafeInteger(value) && value > 0)
+            ? " | catalog context " + native.context_tokens + ", output " + native.output_tokens + " tokens"
+            : " | catalog limits unknown"
+          : ""
+        return { title: clean(row.id), value: row.id, description: clipped(clean(row.upstream ?? "") + limits, 300) }
+      })
     if (!options.length) throw new Error("No supported model aliases in the catalog.")
     return select("Choose ChatGPT model (catalog, not live entitlement)", options)
   }

@@ -23,7 +23,7 @@ import { Tool } from "@opencode/core/tool"
 import { Agent } from "@opencode/core/agent"
 import { Session } from "@opencode/core/session"
 import { SessionMessage } from "@opencode/core/session/message"
-import { createTaskHost } from "../implementacion/supervisor/task_sdk"
+import { createTaskHost, inspectCodeModeCatalog, nativeModelFacts, nativeSessionFacts } from "../implementacion/supervisor/task_sdk"
 
 const home = mkdtempSync("/tmp/cli-open-sdk-admission-")
 const path = join(home, "native.sqlite")
@@ -178,9 +178,19 @@ await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   assert.equal(typeof oversized.value, "string")
   assert.match(String(oversized.value), /result truncated/)
 
+  // Inspect the real native catalog under two synthetic permission sets.
+  // No execution is added and no catalog text or schemas leave the adapter.
+  const activeSnapshot = yield* tools.snapshot(permissions)
+  const catalog = inspectCodeModeCatalog(activeSnapshot)
+  assert.equal(catalog.status, "observed")
+  if (catalog.status !== "observed") throw new Error("native catalog missing")
+  assert.equal(catalog.total, 1)
+  assert(catalog.listed <= catalog.total)
+  assert(!JSON.stringify(catalog).includes("fixture_hidden"))
   const snapshot = yield* tools.snapshot([
     ...permissions, { action: "execute", resource: "*", effect: "deny" },
   ])
+  assert.deepEqual(inspectCodeModeCatalog(snapshot), {status:"not-present"})
   const keys = ["allowed", "missing"]
   const started = performance.now()
   const individual = []
@@ -225,6 +235,19 @@ const session = SessionSchema.Info.make({
   tokens: {input:0,output:0,reasoning:0,cache:{read:0,write:0}},
   time: {created:DateTime.makeUnsafe(0),updated:DateTime.makeUnsafe(0)},
   location: CoreLocation.Ref.make({directory:AbsolutePath.make("/tmp")}),
+})
+const sessionFacts = nativeSessionFacts(session)
+assert.equal(sessionFacts.billing_verified, false)
+assert.equal(sessionFacts.includes_children, false)
+assert.equal(sessionFacts.tokens.input, 0)
+assert(!JSON.stringify(sessionFacts).includes("ses_cli_open_identity"))
+const modelFacts = nativeModelFacts({
+  id:"fixture",modelID:"fixture-upstream",capabilities:{tools:true},
+  variants:[{id:"low"},{id:"high"},{id:"low"}],limit:{context:16000,output:512},
+})
+assert.deepEqual(modelFacts.native_catalog, {
+  context_tokens:16000,input_tokens:null,output_tokens:512,tools_advertised:true,
+  variants:["low","high"],entitlement_verified:false,variants_activated:false,
 })
 const model = SessionRunnerModel.resolved(OpenAIChat.route.model({id:"fixture",provider:"fixture"}), {
   capabilities:{tools:true,input:["text"],output:["text"]},

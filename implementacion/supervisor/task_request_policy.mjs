@@ -36,12 +36,20 @@ export function describeExposure(original, finalBody, allowedTools, identity) {
 export function describeRegistry(observed) {
   const registered = boundedNames(observed?.registered)
   const snapshot = boundedNames(observed?.snapshot)
+  const mode = observed?.codeMode
+  const validCount = value => Number.isSafeInteger(value) && value >= 0
+  const codeMode = observed?.status === "observed" && mode?.status === "observed" &&
+    [mode.total, mode.namespaces, mode.listed].every(validCount) &&
+    mode.listed <= mode.total && mode.namespaces <= mode.total
+    ? {status:"observed",total:mode.total,namespaces:mode.namespaces,listed:mode.listed}
+    : {status:observed?.status === "observed" && mode?.status === "not-present" ? "not-present" : "unavailable"}
   return {
     source: "native-tool-service",
     status: observed?.status === "observed" ? "observed" : "unavailable",
     registered, snapshot,
     registered_count: registered.length,
     snapshot_count: snapshot.length,
+    code_mode_catalog: codeMode,
     truncated: (observed?.registered?.length ?? 0) > MAX_NAMES || (observed?.snapshot?.length ?? 0) > MAX_NAMES,
     note: "Registry/snapshot are observations, not grants. Actual provider exposure is reported separately.",
   }

@@ -2,12 +2,58 @@ import { SessionRestart } from "@opencode/core/session/execution/restart"
 import { Instance } from "@opencode/core/instance/service"
 import { Permission } from "@opencode/core/permission"
 import { Tool } from "@opencode/core/tool"
+import { CodeModeCatalog } from "@opencode/core/codemode/catalog"
 import type { Agent } from "@opencode/core/agent"
 import { Plugin } from "@opencode/core/plugin"
 import { OpenCode, Session, WorkspaceDriver } from "@opencode/sdk/effect"
 import { Deferred, Effect, Exit, Layer, Option, Scope } from "effect"
 
 type Overrides = NonNullable<NonNullable<Parameters<typeof OpenCode.create>[1]>["overrides"]>
+
+// Native catalog metadata, never a permission or a model request. Reuse the
+// pinned catalog's own summary instead of constructing another registry.
+export function inspectCodeModeCatalog(snapshot: Pick<Tool.Snapshot, "codeModeCatalog">) {
+  if (!snapshot.codeModeCatalog) return { status: "not-present" as const }
+  const summary = CodeModeCatalog.summarize(snapshot.codeModeCatalog, { budget: 256 })
+  return { status: "observed" as const, total: summary.total,
+    namespaces: summary.namespaces.length,
+    listed: summary.namespaces.reduce((count, namespace) => count + namespace.entries.length, 0) }
+}
+
+const catalogCount = (value: unknown) => typeof value === "number" &&
+  Number.isSafeInteger(value) && value >= 0 ? value : null
+
+// Project only bounded public metadata from the exact native Model.Info.
+export function nativeModelFacts(model: {
+  id: string; modelID: string;
+  capabilities?: { tools?: boolean };
+  variants?: ReadonlyArray<{ id: string }>;
+  limit?: { context?: number; input?: number; output?: number };
+}) {
+  const variants = [...new Set((model.variants ?? []).map(value => value.id)
+    .filter(value => typeof value === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(value)))].slice(0, 32)
+  return { id: model.id, upstream: model.modelID, native_catalog: {
+    context_tokens: catalogCount(model.limit?.context),
+    input_tokens: catalogCount(model.limit?.input),
+    output_tokens: catalogCount(model.limit?.output),
+    tools_advertised: typeof model.capabilities?.tools === "boolean" ? model.capabilities.tools : null,
+    variants, entitlement_verified: false, variants_activated: false,
+  } }
+}
+
+// Native session counters have the native schema's meaning, not gateway
+// reservation or billing semantics. No text, IDs, paths or cost copied.
+export function nativeSessionFacts(session: Pick<Session.Info, "tokens" | "outcome">) {
+  return { source: "native-primary-session" as const,
+    outcome: session.outcome ?? "unknown",
+    tokens: {
+      input: catalogCount(session.tokens?.input),
+      output: catalogCount(session.tokens?.output),
+      reasoning: catalogCount(session.tokens?.reasoning),
+      cache_read: catalogCount(session.tokens?.cache?.read),
+      cache_write: catalogCount(session.tokens?.cache?.write),
+    }, billing_verified: false, includes_children: false }
+}
 
 /**
  * Internal host boundary for a supervisor-owned task. The caller must own the
@@ -100,6 +146,7 @@ export const createTaskHost = <E, R>(
               status: "observed" as const,
               registered: tools.map(tool => tool.id),
               snapshot: snapshot.definitions.map(tool => tool.name),
+              codeMode: inspectCodeModeCatalog(snapshot),
             }
           }).pipe(instance.provide(owner)))
           if (Exit.isSuccess(observed)) return observed.value

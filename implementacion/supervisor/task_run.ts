@@ -4,7 +4,7 @@ import { AbsolutePath, EnvironmentFiles, Location, Model, Provider, Session, Wor
 import { makeMemoryDriver } from "@opencode/core/environment/index"
 import { DateTime, Effect, Layer } from "effect"
 import { identityPlugin as createIdentityPlugin } from "./task_identity"
-import { createTaskHost } from "./task_sdk"
+import { createTaskHost, nativeSessionFacts } from "./task_sdk"
 import { projectScope } from "./task_project"
 import type { localToolGuard } from "./responses_tool_guard.mjs"
 import { observeLoop, prepareRequest, rescueRequest, describeExposure, describeRegistry, prepareReadAnswer, prepareLocalGeneration, compareRequestComponents } from "./task_request_policy.mjs"
@@ -149,6 +149,7 @@ const cancellation = new AbortController()
 const loopState: { signature?: string; repeats: number; rescued: boolean } = { repeats: 0, rescued: false }
 let exposureLogged = false
 let registryReport = describeRegistry(undefined)
+let nativeSessionObservation: ReturnType<typeof nativeSessionFacts> | undefined
 const identityHooks = { context: 0, compaction: 0, generate: 0 }
 let responsesProjection: Record<string, unknown> | undefined
 const capabilityPolicy = settings.capabilities
@@ -542,6 +543,9 @@ try {
     const complete = parts.findLast((part) => part.type === "tool" && part.name === "read" && part.state.status === "completed")
     if (mcp) yield* Effect.sync(mcp.reconcile)
     if (current.outcome !== "succeeded") throw new Error("native-host/result/session-outcome")
+    // Use the already retrieved native terminal session and history page.
+    // Keep gateway receipts authoritative; no additional model or DB request.
+    nativeSessionObservation = nativeSessionFacts(current)
     let result = ""
     if (!settings.informational) {
       if ((!reads && !settings.resume) || !complete || complete.type !== "tool" || complete.state.status !== "completed")
@@ -590,6 +594,7 @@ try {
       profile: settings.capabilities.profile,
       identity_hooks: identityHooks,
       identity_observation: identityObservation,
+      session_observation: nativeSessionObservation ?? null,
       request_measurement: {
         scope: "accepted-policy-objects",
         first: firstMeasurement ?? null,
