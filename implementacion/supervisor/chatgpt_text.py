@@ -140,9 +140,9 @@ def identity_prompt(options, prompt, budget, pins):
         engine=f"OpenCode SDK {pins['sdk_revision'][:7]}",
         system=platform.system(), machine=platform.machine(), profile="oauth-text",
         scope="explicitly disclosed text only; no direct file access", tools=(),
-        budgets=f"1 request; {budget['request_bytes']} input bytes; {budget['answer_bytes']} answer bytes; no hard output token cap",
-        isolation="text-only bridge; no execution authority",
-        memory="only supplied context; no live memory access", text_only=True,
+        budgets=f"1 request; {budget['request_bytes']} request bytes; {budget['answer_bytes']} answer bytes; {options.seconds}s deadline; no hard output token cap",
+        isolation="text only; no filesystem, shell, web or execution",
+        memory="stateless bridge; supplied context/history only; no live memory", text_only=True,
     )
     combined = block + "\n[end CLI_OPEN supervisor context]\n\nTask input follows:\n" + prompt
     BUDGETS["check_prompt"](combined, budget)

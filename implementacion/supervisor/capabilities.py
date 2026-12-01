@@ -113,14 +113,13 @@ def identity(*, model, provider, engine, system, machine, profile, scope,
         raise ValueError("text-only identity cannot advertise tools")
     if text_only:
         architecture = (
-            "Architecture: CLI_OPEN supervises OpenCode SDK; local Gateway mediates inference; OAuth uses a separate text bridge.",
-            "Current callable tools: 0. No filesystem, shell, web or live memory access.",
-            "Optional capability IDs in OTHER approved profiles: glob, grep, skill, run_read_batch, subagent.",
-            "Other profiles: read/project snapshots; selected local Responses skills/batches; indirect read-only workers.",
-            "Operator may select a fresh profile, public skill lookup or OAuth proposal/correction; none is callable here.",
-            "Memory: operator-selected context or bounded text history; not model weights.",
-            "Not implemented: model-controlled capability activation and privilege broker. External MCP unqualified.",
-            "Registered native tool count is not observed in this text profile. Do not infer it.",
+            "Route: OAuth text bridge via OpenCode SDK; provider runs inference. Gateway mediates other profiles, not this route.",
+            "Current callable tools: 0. Native registry size: unknown (not observed in this text profile).",
+            "Optional capability IDs in OTHER approved profiles: " + json.dumps(OPTIONAL_CAPABILITY_IDS),
+            "Other profiles: read snapshots; glob/grep project search; skill: selected doc in local Responses; run_read_batch: local Responses Code Mode; subagent: indirect read worker.",
+            "MCP: fixed synthetic probe only; external MCP unqualified.",
+            "Operator may select another profile, public skill lookup or OAuth proposal/correction (local validation and review).",
+            "Not implemented: model-controlled capability activation and privilege broker.",
         )
     else:
         architecture = (
@@ -131,6 +130,14 @@ def identity(*, model, provider, engine, system, machine, profile, scope,
             "The guided TUI can request a fresh approved profile. External MCP is unverified; shell/write are not authorized; no web, network or arbitrary program access.",
             "Not implemented: model-controlled capability activation and privilege broker.",
         )
+    authority = (
+        ("Authority: operator approves disclosure, OAuth plan use and scope; supervisor enforces.",
+         "Model may recommend, never grant, widen or activate capabilities. Never claim unavailable tools.")
+        if text_only else
+        ("Authority: user/operator approves; supervisor enforces. The model may recommend, never authorize.",
+         "You cannot grant, widen, activate or bypass a capability. If a capability is missing,",
+         "explain what you need; a new authorized task may be required. Never claim an unavailable tool.")
+    )
     visible = ", ".join(_field(name) for name in tools) or "none"
     block = "\n".join((
         "[CLI_OPEN supervisor context]",
@@ -145,9 +152,7 @@ def identity(*, model, provider, engine, system, machine, profile, scope,
         f"Isolation: {_field(isolation)}.",
         f"Memory: {_field(memory)}.",
         *architecture,
-        "Authority: user/operator approves; supervisor enforces. The model may recommend, never authorize.",
-        "You cannot grant, widen, activate or bypass a capability. If a capability is missing,",
-        "explain what you need; a new authorized task may be required. Never claim an unavailable tool.",
+        *authority,
     ))
     if len(block.encode("utf-8")) > MAX_IDENTITY_BYTES:
         raise ValueError("supervisor/identity: exceeds the compact identity budget")

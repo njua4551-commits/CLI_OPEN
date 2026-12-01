@@ -1,3 +1,9 @@
+# Next: after real OAuth text success
+
+The exact 807cc16 candidate passed deterministic CI and the operator reports a successful one-request OAuth text interview. See the checkpoint in ESTADO.md. Review the metadata-only follow-up and check CI on the new SHA. Do not reopen the validated transport or repeat the live interview merely to obtain a better score. If a later independently approved interview is needed, keep the same 15 questions and distinguish it from the older nine-question protocol. Next run one real Qwen qualification with the fixed parameters described below; do not relax the gate. OAuth tool execution remains a separate future qualification with native SDK capabilities and explicit policy; do not enable it by changing descriptive metadata. No automatic merge, self-improvement or account inference.
+
+---
+
 # Next: verify native Responses selector consolidation
 
 The read-fidelity change is in e18d5ea; the subsequent change routes Responses directly through the existing strict selector. Check both commits separately if CI regresses. Do not silently weaken validation, permissions, path restriction, journal or transport. All three deterministic suites and exact-SHA local Qwen qualification remain required. See the next section for the fixed model protocol.

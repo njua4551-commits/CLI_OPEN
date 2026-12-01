@@ -45,24 +45,42 @@ class ChatGPTTextTests(unittest.TestCase):
         self.assertIsNone(error.dispatches)
 
     def test_oauth_identity_distinguishes_actual_text_scope(self):
-        options = SimpleNamespace(model="fixture")
+        options = SimpleNamespace(model="fixture", seconds=240)
         budget = self.module["BUDGETS"]["selected"]()
         pins = {"sdk_revision": "abcdef123456"}
         prompt = self.module["identity_prompt"](options, "Nine questions", budget, pins)
         for value in ("Agent ID: CLI_OPEN", "Provider: chatgpt-oauth", "Profile: oauth-text",
                       "Tools exposed by the supervisor: none", "no direct file access",
-                      "1 request", "no hard output token cap", "not observed in this text profile",
-                      "Current callable tools: 0", "Optional capability IDs in OTHER approved profiles",
+                      "1 request", "240s deadline", "no hard output token cap", "Native registry size: unknown",
+                      "not observed in this text profile", "Current callable tools: 0",
+                      "Gateway mediates other profiles, not this route", "provider runs inference",
+                      "stateless bridge; supplied context/history only", "OAuth plan use",
+                      "Optional capability IDs in OTHER approved profiles", "skill: selected doc in local Responses",
+                      "run_read_batch: local Responses Code Mode", "MCP: fixed synthetic probe only",
+                      "OAuth proposal/correction (local validation and review)",
                       "Not implemented: model-controlled capability activation"):
             self.assertIn(value, prompt)
         self.assertNotIn("65 tools", prompt)
         self.assertEqual(prompt.count("[CLI_OPEN supervisor context]"), 1)
         self.assertTrue(prompt.endswith("Nine questions"))
+        line = next(line for line in prompt.splitlines()
+                    if line.startswith("Optional capability IDs in OTHER approved profiles: "))
+        self.assertEqual(json.loads(line.split(": ", 1)[1]),
+                         ["glob", "grep", "skill", "run_read_batch", "subagent"])
+
+    def test_oauth_identity_is_bounded_with_long_model_and_maximum_request_budget(self):
+        budget = self.module["BUDGETS"]["selected"](SimpleNamespace(request_bytes=1048576))
+        options = SimpleNamespace(model="m" * 96, seconds=300)
+        prompt = self.module["identity_prompt"](options, "Question", budget, {"sdk_revision": "abcdef123456"})
+        block = prompt.split("\n[end CLI_OPEN supervisor context]", 1)[0]
+        self.assertLessEqual(len(block.encode()), 1600)
+        self.assertIn("1048576 request bytes", block)
+        self.assertIn("300s deadline; no hard output token cap", block)
 
     def test_oauth_identity_counts_against_existing_wire_budget(self):
         budget = self.module["BUDGETS"]["selected"](SimpleNamespace(request_bytes=4096))
         with self.assertRaises(ValueError):
-            self.module["identity_prompt"](SimpleNamespace(model="fixture"), "x" * 1800,
+            self.module["identity_prompt"](SimpleNamespace(model="fixture", seconds=90), "x" * 1800,
                                            budget, {"sdk_revision": "abcdef123456"})
 
     def test_requires_both_approvals_before_access(self):
