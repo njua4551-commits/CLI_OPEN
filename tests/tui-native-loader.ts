@@ -20,4 +20,6 @@ const dispose = module.default.setup({
 assert.equal(commands[0].slash.name, "cli-open")
 assert.equal(commands[1].slash.name, "cli-open-cancel")
 await dispose()
+// The rendering module is loaded lazily by a real native TUI runtime.
+// This resolver fixture deliberately does not emulate Solid or the terminal.
 console.log("PASS pinned native TUI plugin resolution and menu registration (no model or terminal rendering)")

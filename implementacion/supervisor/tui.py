@@ -81,8 +81,8 @@ def launch(options, check_runtime):
     print("CLI_OPEN native TUI preview. Open /cli-open or Ctrl+P > CLI_OPEN control center.",
           file=sys.stderr)
     if local_binding:
-        print("Supervised local model: " + local_binding[1] + ". Type /cli-open-ask followed by your message.", file=sys.stderr)
-    print("Use the CLI_OPEN menu for supervised actions. The native composer is NOT a "
+        print("Supervised local chat page: " + local_binding[1] + ". Type your message directly; authorize the scope when asked.", file=sys.stderr)
+    print("Use the CLI_OPEN conversation page or menu for supervised actions. The original native composer is NOT a "
           "supervised CLI_OPEN session. No account credentials are imported into the UI host.",
           file=sys.stderr)
     print("Private reports remain at " + str(reports), file=sys.stderr)

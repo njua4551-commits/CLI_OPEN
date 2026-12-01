@@ -1,2 +1,13 @@
 // Native OpenCode v2.3.2 TUI plugin entry point.
-export { default } from "./panel.mjs"
+import { registerPanel } from "./panel.mjs"
+
+export default {
+  id: "cli-open.control-center",
+  setup(context: any) {
+    if (!context.options.localProfile || !context.options.localModel) return registerPanel(context)
+    // Load the native view only for a configured local profile. A failed view
+    // is an explicit plugin error, never an alternate provider dispatch.
+    return import("./conversation.tsx").then(({ registerConversation }) =>
+      registerPanel(context, undefined, undefined, api => registerConversation(context, api)))
+  },
+}

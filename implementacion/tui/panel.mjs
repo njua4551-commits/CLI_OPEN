@@ -182,7 +182,7 @@ export function adviseModels(rows, contextTokens, outputTokens) {
 }
 
 export function registerPanel(context, execute = startSupervisor, readInterview = runtime =>
-  readFileSync(join(absolute(runtime), "docs", "ENTREVISTA_MODELOS_V1.txt"), "utf8")) {
+  readFileSync(join(absolute(runtime), "docs", "ENTREVISTA_MODELOS_V1.txt"), "utf8"), registerDirect) {
   const config = context.options
   const dialog = context.ui.dialog
   let busy = false, active, disposed = false
@@ -348,6 +348,98 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       if (error !== cancelled && !disposed) notify(clipped(error instanceof Error ? error.message : "Local turn failed.",1000),"error")
     } finally { busy = false }
   }
+  // Native page and slash commands share the existing supervised
+  // conversation owner. No extra planning inference or model-controlled argv.
+  let directView
+  const directBinding = () => {
+    const localProfile = absolute(config.localProfile)
+    const {localPort: port, localModel: modelID} = config
+    if (typeof modelID !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$/.test(modelID) ||
+        !Number.isSafeInteger(port) || port < 1 || port > 65535)
+      throw new Error("Relaunch with a valid --local-profile.")
+    if (localConversation && localConversation.localProfile !== localProfile)
+      throw new Error("Conversation provider changed; start a new conversation.")
+    return {localProfile, port, modelID}
+  }
+  const configureDirect = async binding => {
+    // A typed message may use only the exact scope the operator confirmed.
+    // Every submitted message reauthorizes that scope for one bounded task.
+    const scope = await select("Conversation permissions", [
+      {title:"Read and search selected project files (recommended)",value:"read"},
+      {title:"Read selected files without search",value:"read-only"},
+      {title:"Responses — selected files, optional skill / read batch",value:"responses"},
+      {title:"Text only (no tools)",value:"text"},
+    ])
+    const argv = []
+    let label = "Text only"
+    if (scope !== "text") {
+      const files = relativeFiles(await ask("Choose authorized project files",
+        "Up to eight project-relative files, separated by commas. No secrets."))
+      argv.push("--source="+absolute(config.project),...filesArgs(files))
+      label = (scope === "read-only" ? "Read only" : "Read + search") + ": " + files.join(", ")
+      if (scope === "read-only") argv.push("--search-tools=none")
+      if (scope === "responses") {
+        argv.push("--responses")
+        const skill = await ask("Optional skill","Absolute selected SKILL.md path; blank for none.","",true)
+        if (skill) { argv.push("--skill="+absolute(skill)); label += " + selected skill" }
+        if (await dialog.confirm({title:"Enable bounded native read batches?",
+          message:"Read-only Code Mode inside the authorized scope; no general execute or host writes."}) === true) {
+          if (disposed) throw cancelled
+          argv.push("--code-mode"); label += " + read batches"
+        }
+      }
+    }
+    await confirm("Authorize conversation with "+binding.modelID+" on loopback port "+binding.port+
+      ". Each submitted message explicitly reauthorizes ONLY the following scope (current versions of selected files):\n"+
+      label+"\n"+argv.filter(arg=>arg.startsWith("--skill=")).join("\n")+
+      "\nUp to 12 reserved turns for a new conversation. Up to "+(scope==="text"?"one":"six")+
+      " local requests per turn; bounded previously approved text history. File-derived answers are not sent as history. "+
+      "Scope expires after each turn. Change permissions before widening. No shell, writes, remote fallback or automatic retries.")
+    if (!localConversation) localConversation = {state:join(config.reports,"local-chat-"+randomUUID()),
+      localProfile:binding.localProfile,fresh:true}
+    localConversation.directScope = {argv,label}
+    return label
+  }
+  const directPermissions = async () => {
+    if (disposed || busy) return {status:"busy"}
+    busy = true
+    try { return {status:"ok",scope:await configureDirect(directBinding())} }
+    catch (error) { return error===cancelled ? {status:"cancelled"} :
+      {status:"error",answer:clipped(error instanceof Error?error.message:"Permissions failed.",1000)} }
+    finally { busy = false }
+  }
+  const directTurn = async input => {
+    if (disposed || busy) return {status:"busy"}
+    busy = true
+    try {
+      const binding = directBinding()
+      const prompt = field(input)
+      if (!localConversation?.directScope) await configureDirect(binding)
+      const scope = localConversation.directScope
+      const argv = ["local-chat","--local-profile="+binding.localProfile,"--state="+localConversation.state,
+        "--expected-local-port="+binding.port,"--expected-local-model="+binding.modelID,
+        "--approve-local","--approve-history","--prompt-stdin",
+        ...(localConversation.fresh ? ["--new-session","--max-requests=12"] : []),...scope.argv]
+      const result = await dispatchConversation(argv,prompt)
+      return {status:"ok",answer:clipped(typeof result.data.answer==="string"?result.data.answer:"No text returned.",12000),
+        scope:scope.label,report:clean(result.path),
+        reserved:result.data.reserved_turns,limit:result.data.turn_limit,
+        retained:result.data.history_pairs_saved}
+    } catch (error) {
+      if (error===cancelled) return {status:"cancelled"}
+      return {status:"error",answer:clipped(error instanceof Error?error.message:"Turn failed. Inspect private state.",1000)}
+    } finally { busy = false }
+  }
+  const directNew = async () => {
+    if (disposed || busy) return false
+    busy = true
+    try {
+      await confirm("Start a new local conversation? This clears the visible transcript and grants. Existing private reports remain.")
+      localConversation = undefined
+      return true
+    } catch { return false }
+    finally { busy = false }
+  }
   const supervisedTurn = async (input, withoutHistory = false) => {
     if (disposed || busy) return
     busy = true
@@ -427,7 +519,9 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     if (disposed || busy || !localConversation || localConversation.fresh) return
     busy = true
     try {
-      await confirm("Clear carried conversation history? Previously saved private reports remain; no permissions carry between turns.")
+      await confirm("Clear carried conversation history and conversation grants? Previously saved private reports remain.")
+      delete localConversation.directScope
+      delete localConversation.quickApproved
       await show("Local context revoked", await run(["local-chat-revoke", "--local-profile=" + localConversation.localProfile,
         "--state=" + localConversation.state, "--confirm-revoke"]))
     } catch (error) {
@@ -719,6 +813,11 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       if (error !== cancelled && !disposed) notify(clipped(error instanceof Error ? error.message : "Operation failed.", 1000), "error")
     } finally { busy = false }
   }
+  if (typeof registerDirect === "function" && config.localProfile && config.localModel) {
+    directView = registerDirect({submit:directTurn,permissions:directPermissions,newConversation:directNew,
+      cancel:()=>active?.cancel(),scope:()=>localConversation?.directScope?.label ?? "Not authorized",
+      model:clean(config.localModel),control:open})
+  }
   context.keymap.layer(() => ({
     mode: "global",
     commands: [
@@ -731,7 +830,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       { id: "cli-open.local-revoke", title: "CLI_OPEN clear conversation context", group: "CLI_OPEN", palette: true,
         slash: { name: "cli-open-revoke" }, enabled: () => Boolean(localConversation && !localConversation.fresh), run: revokeConversation },
       { id: "cli-open.local-new", title: "CLI_OPEN switch conversation", group: "CLI_OPEN", palette: true,
-        slash: { name: "cli-open-new" }, enabled: () => !busy, run: () => { localConversation = undefined } },
+        slash: { name: "cli-open-new" }, enabled: () => !busy, run: () => { localConversation = undefined; directView?.clear?.() } },
       { id: "cli-open.local-status", title: "CLI_OPEN conversation status", group: "CLI_OPEN", palette: true,
         slash: { name: "cli-open-status" }, enabled: () => Boolean(localConversation && !localConversation.fresh), run: () => inspectConversation(false) },
       { id: "cli-open.local-resolve", title: "CLI_OPEN acknowledge uncertain turn", group: "CLI_OPEN", palette: true,
@@ -740,13 +839,17 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         slash: { name: "cli-open-chat-no-history", arguments: true }, run: input => supervisedTurn(input, true) },
       { id: "cli-open.quick-local", title: "CLI_OPEN quick local question", group: "CLI_OPEN", palette: true,
         slash: { name: "cli-open-ask", arguments: true }, run: quickTurn },
+      ...(directView ? [{id:"cli-open.direct-chat",title:"CLI_OPEN direct local chat",group:"CLI_OPEN",palette:true,
+        run:()=>directView.open()}] : []),
     ],
   }))
-  notify(config.localModel ? "Supervised local model: " + clean(config.localModel) +
+  if (directView) directView.open()
+  else notify(config.localModel ? "Supervised local model: " + clean(config.localModel) +
     ". Type /cli-open-ask followed by a message. Plain native chat is not supervised." :
     "Open /cli-open or Ctrl+P. Only CLI_OPEN actions are supervised.")
   return async () => {
     disposed = true
+    directView?.dispose?.()
     const operation = active
     operation?.cancel()
     if (operation) await operation.done.catch(() => {})

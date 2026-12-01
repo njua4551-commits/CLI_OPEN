@@ -25,8 +25,10 @@ function fixture(action, prompts = [], selections = [], approvals = [], recommen
         argv[0] === "chatgpt-ask" && argv.includes("--guided") ? { answer: "recommendation", guidance: JSON.parse(recommendation) } :
         { answer: argv.includes("--informational") && calls.length === 1 ? recommendation : "ok", ...resultData } }) }
   }
-  const dispose = registerPanel(context, execute, () => "Fixed neutral interview")
-  return { calls, alerts, toasts, commands, dispose, open: () => commands[0].run() }
+  let direct, opened = 0, cleared = 0
+  const dispose = registerPanel(context, execute, () => "Fixed neutral interview", displayOptions.directFixture ?
+    api => { direct=api; return {open(){opened++},clear(){cleared++},dispose(){}} } : undefined)
+  return { calls, alerts, toasts, commands, dispose, direct, opened, cleared, open: () => commands[0].run() }
 }
 
 test("native menu registration dispatches no commands until selected", async () => {
@@ -483,4 +485,51 @@ test("quick missing binding or declined initial consent performs no inference",a
   const denied=fixture([],[],[],[false],"ok",undefined,quickBinding)
   await quickCommand(denied).run("hello")
   assert.equal(denied.calls.length,0)
+})
+
+
+const directBinding = {...quickBinding,directFixture:true}
+test("native direct page opens and sends real selected-file tool turns without planner or repeated scope menu",async()=>{
+  const x=fixture([],["README.md"],["read"],[true],"ok",undefined,directBinding)
+  assert.equal(x.opened,1)
+  assert.equal(x.calls.length,0)
+  assert.equal((await x.direct.submit("Read README.md")).status,"ok")
+  assert.equal((await x.direct.submit("Explain it again")).status,"ok")
+  assert.equal(x.calls.length,2)
+  for(const call of x.calls){
+    assert.equal(call.argv[0],"local-chat")
+    assert(call.argv.includes("--include=README.md"))
+    assert(call.argv.includes("--expected-local-model=fixture"))
+    assert(!call.argv.includes("--guided"))
+    assert(!call.argv.includes("--search-tools=none"))
+  }
+  assert(x.calls[0].argv.includes("--new-session"))
+  assert(!x.calls[1].argv.includes("--new-session"))
+  assert.equal(x.alerts.length,0)
+})
+test("direct page permissions denied or unoffered scope cannot dispatch",async()=>{
+  const denied=fixture([],["README.md"],["read"],[false],"ok",undefined,directBinding)
+  assert.equal((await denied.direct.submit("Read")).status,"cancelled")
+  assert.equal(denied.calls.length,0)
+  const invalid=fixture([],[],["shell"],[true],"ok",undefined,directBinding)
+  assert.equal((await invalid.direct.submit("Run")).status,"error")
+  assert.equal(invalid.calls.length,0)
+})
+test("direct permissions can narrow to text without automatically requesting inference",async()=>{
+  const x=fixture([],["a.py"],["read-only","text"],[true,true],"ok",undefined,directBinding)
+  await x.direct.submit("read")
+  assert(x.calls[0].argv.includes("--search-tools=none"))
+  assert.equal((await x.direct.permissions()).status,"ok")
+  assert.equal(x.calls.length,1)
+  await x.direct.submit("hello")
+  assert(!x.calls[1].argv.some(v=>v.startsWith("--include=")))
+  assert(!x.calls[1].argv.includes("--new-session"))
+})
+test("direct Responses scope requires separately approved batch and fixed selected files",async()=>{
+  const x=fixture([],["README.md",""],["responses"],[true,true],"ok",undefined,directBinding)
+  assert.equal((await x.direct.submit("read")).status,"ok")
+  assert.equal(x.calls.length,1)
+  assert(x.calls[0].argv.includes("--responses"))
+  assert(x.calls[0].argv.includes("--code-mode"))
+  assert(x.calls[0].argv.includes("--include=README.md"))
 })
