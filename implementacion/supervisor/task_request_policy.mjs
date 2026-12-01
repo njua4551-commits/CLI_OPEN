@@ -15,8 +15,8 @@ export function boundedNames(values) {
 }
 
 export function describeExposure(original, finalBody, allowedTools) {
-  const offered = boundedNames((Array.isArray(original?.tools) ? original.tools : []).map(toolName))
-  const exposed = boundedNames((Array.isArray(finalBody?.tools) ? finalBody.tools : []).map(toolName))
+  const offered = requestToolNames(original)
+  const exposed = requestToolNames(finalBody)
   const authorized = boundedNames(allowedTools)
   return {
     source: "native-provider-request",
@@ -24,7 +24,7 @@ export function describeExposure(original, finalBody, allowedTools) {
     filtered: offered.filter(name => !exposed.includes(name)),
     authorized_not_exposed: authorized.filter(name => !exposed.includes(name)),
     count: exposed.length,
-    callable: finalBody?.tool_choice === "none" ? [] : exposed,
+    callable: callableNames(finalBody, exposed),
     tool_selection: finalBody?.tool_choice === "none" ? "none" : exposed.length ? "schema-exposed" : "none",
   }
 }
@@ -46,6 +46,28 @@ export function describeRegistry(observed) {
 const toolName = (tool) => (typeof tool?.function?.name === "string"
   ? tool.function.name
   : typeof tool?.name === "string" ? tool.name : undefined)
+
+// Responses may declare tools inside namespaces and additional_tools items.
+export function requestToolNames(body) {
+  const names = tools => (Array.isArray(tools) ? tools : []).flatMap(tool =>
+    tool?.type === "namespace" && Array.isArray(tool.tools)
+      ? tool.tools.map(child => typeof tool.name === "string" && typeof child?.name === "string"
+        ? tool.name + "." + child.name : undefined)
+      : [toolName(tool)])
+  const updates = (Array.isArray(body?.input) ? body.input : [])
+    .filter(item => item?.type === "additional_tools" && item.role === "developer")
+  return boundedNames([...names(body?.tools), ...updates.flatMap(item => names(item.tools))])
+}
+
+function callableNames(body, names) {
+  if (body?.tool_choice === "none") return []
+  const choice = body?.tool_choice
+  if (choice && typeof choice === "object" && choice.type === "function") {
+    const name = choice.namespace ? choice.namespace + "." + choice.name : toolName(choice)
+    return names.filter(value => value === name)
+  }
+  return names
+}
 
 function withoutTools(body) {
   const copy = { ...body }
@@ -75,27 +97,81 @@ function toolLine(tools) {
   return `Tools exposed by the supervisor: ${tools.length ? tools.join(", ") : "none"}.`
 }
 
-function withIdentity(body, identity, tools) {
+// One renderer for native session hooks and the final provider boundary.
+// Native hook names are preliminary; the wire boundary refreshes them.
+export function renderIdentity(identity, tools, callable = tools) {
   const block = identity.replace(/^Tools exposed by the supervisor:.*$/m, toolLine(tools))
-    .trimEnd() + "\n" + "Exposed tool count: " + tools.length + "." + "\n" + IDENTITY_END
-  // Only replace a complete supervisor-owned block in system/instructions.
-  // User or tool messages with identical markers are data, never authority.
-  const strip = text => {
-    const start = text.indexOf(IDENTITY_MARKER)
-    const end = text.indexOf(IDENTITY_END, start)
-    return start >= 0 && end >= start
-      ? text.slice(0, start) + text.slice(end + IDENTITY_END.length)
-      : text
+    .trimEnd() + "\nExposed tool count: " + tools.length + "."
+  const actual = callable.length !== tools.length || callable.some(name => !tools.includes(name))
+    ? "\nCallable tools in this request: " + (callable.join(", ") || "none") + "." : ""
+  return block + actual + "\n" + IDENTITY_END
+}
+
+function stripIdentity(text) {
+  // Remove complete repeated blocks only. Never call on user/tool content.
+  let result = "", cursor = 0
+  for (;;) {
+    const start = text.indexOf(IDENTITY_MARKER, cursor)
+    if (start < 0) return result + text.slice(cursor)
+    const end = text.indexOf(IDENTITY_END, start + IDENTITY_MARKER.length)
+    if (end < 0) return result + text.slice(cursor)
+    result += text.slice(cursor, start)
+    cursor = end + IDENTITY_END.length
   }
-  if (typeof body.instructions === "string") {
-    const prior = strip(body.instructions).trimEnd()
-    return { ...body, instructions: prior ? `${prior}\n\n${block}` : block }
+}
+
+const appendBlock = (text, block) => text.trimEnd() ? text.trimEnd() + "\n\n" + block : block
+
+// Pinned Responses lowering places system parts in a leading developer
+// message. Preserve that placement, and refresh after strict tool selection.
+export function renderResponseIdentity(body, identity, tools, callable = callableNames(body, tools)) {
+  const block = renderIdentity(identity, tools, callable)
+  const input = body.input.flatMap(item => {
+    if (item?.type !== "message" || !["developer", "system"].includes(item.role)) return [item]
+    if (typeof item.content === "string") {
+      const content = stripIdentity(item.content)
+      return content !== item.content && !content.trim() ? [] : [{ ...item, content }]
+    }
+    if (!Array.isArray(item.content)) return [item]
+    const content = item.content.flatMap(part => {
+      if (!["input_text", "output_text"].includes(part?.type) || typeof part.text !== "string") return [part]
+      const text = stripIdentity(part.text)
+      return text !== part.text && !text.trim() ? [] : [{ ...part, text }]
+    })
+    return content.length ? [{ ...item, content }] : []
+  })
+  if (typeof body.instructions === "string")
+    return { ...body, input, instructions: appendBlock(stripIdentity(body.instructions), block) }
+  const first = input[0]
+  if (first?.type === "message" && ["developer", "system"].includes(first.role) && typeof first.content === "string") {
+    input[0] = { ...first, content: appendBlock(first.content, block) }
+    return { ...body, input }
   }
+  return { ...body, input, instructions: block }
+}
+
+function withIdentity(body, identity, tools) {
+  const callable = callableNames(body, tools)
+  if (Array.isArray(body.input)) return renderResponseIdentity(body, identity, tools, callable)
+  const block = renderIdentity(identity, tools, callable)
+  if (typeof body.instructions === "string")
+    return { ...body, instructions: appendBlock(stripIdentity(body.instructions), block) }
   if (!Array.isArray(body.messages)) return body
   const messages = body.messages.flatMap(message => {
-    if (message.role !== "system" || typeof message.content !== "string") return [{ ...message }]
-    const content = strip(message.content)
-    return content.trim() ? [{ ...message, content }] : []
+    if (message.role !== "system") return [{ ...message }]
+    if (typeof message.content === "string") {
+      const content = stripIdentity(message.content)
+      return content.trim() ? [{ ...message, content }] : []
+    }
+    if (Array.isArray(message.content)) {
+      const content = message.content.flatMap(part => {
+        if (part?.type !== "text" || typeof part.text !== "string") return [part]
+        const text = stripIdentity(part.text)
+        return text !== part.text && !text.trim() ? [] : [{ ...part, text }]
+      })
+      return content.length ? [{ ...message, content }] : []
+    }
+    return [{ ...message }]
   })
   const index = messages.findIndex((message) => message.role !== "system")
   const at = index < 0 ? messages.length : index

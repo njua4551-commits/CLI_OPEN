@@ -3,6 +3,7 @@
 // tool execution, or OAuth admission is implemented here. The existing owner
 // and ledger retain permission, isolation, dispatch and budget authority.
 import { frameReader, StreamRejection, textByteCounter } from "./sse_frames.mjs"
+import { renderResponseIdentity, requestToolNames } from "./task_request_policy.mjs"
 
 const defaults = { request_bytes: 128 * 1024, stream_bytes: 16 * 1024 * 1024, history_items: 128,
   generation_tokens: 512, event_bytes: 2 * 1024 * 1024, max_events: 131072, answer_bytes: 256 * 1024 }
@@ -288,7 +289,7 @@ function toolStreamValidator(model, advertised, previous, budget, generationToke
   } }
 }
 
-export function verifyToolStream(raw, model, advertised, previous = new Map(), overrides = {}) {
+export function verifyToolStream(raw, model, advertised, previous = new Map(), overrides = {}, profile = undefined) {
   const budget = { ...defaults, ...overrides }
   if (!text(raw) || byteLength(raw) > budget.stream_bytes) fail("stream_bytes")
   const reader = frameReader(toolStreamValidator(model, advertised, previous, budget, budget.generation_tokens),
@@ -346,7 +347,10 @@ export function localToolGuard(endpoint, model, names, send = globalThis.fetch, 
       const advertised = inspectRequest(body, model, allowed, history, budget)
       // Match the gateway's documented default without forwarding arbitrary
       // provider-specific preview controls to the local provider.
-      const outgoing = { ...body, store: false, max_output_tokens: body.max_output_tokens ?? budget.generation_tokens }
+      const projected = profile ? renderResponseIdentity(body, profile.identity, requestToolNames(body), [...advertised]) : body
+      // Revalidate the identity-bearing request before journal admission.
+      if (profile) inspectRequest(projected, model, allowed, history, budget)
+      const outgoing = { ...projected, store: false, max_output_tokens: body.max_output_tokens ?? budget.generation_tokens }
       const payload = JSON.stringify(outgoing)
       if (byteLength(payload) > budget.request_bytes) fail("request_bytes")
       const headers = new Headers(request.headers)
@@ -355,6 +359,7 @@ export function localToolGuard(endpoint, model, names, send = globalThis.fetch, 
       request.signal.throwIfAborted()
       const round = journal?.begin(outgoing, payload)
       stage = "gateway-dispatch"
+      profile?.onProjection?.(outgoing)
       const response = await send(endpoint, { method: "POST", headers, body: payload,
         redirect: "error", signal: request.signal })
       stage = "gateway-response"

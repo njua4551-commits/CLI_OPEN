@@ -1,3 +1,9 @@
+# Next: independent R1 native identity review
+
+Review the exact candidate commit against a7f6144 and the audit parent. Run the three deterministic suites (OpenCode with --skip-oauth), including task-request-policy.test.mjs and the synthetic CachyOS V1 fixture. Verify the native context hook runs, exactly one supervisor block reaches Chat Completions and Responses, the guard's final projection matches actual tool exposure, user/tool content is unchanged, and existing permission, byte, budget, recovery and journal tests remain green. Use fresh disposable state because the policy digest changed. Then run the existing real local Qwen qualification once with the pinned sampling and limits; do not relax criteria or repeat to get a favourable sample. Follow the existing separately authorized OAuth one-request diagnostic protocol; do not run account inference or self-improvement automatically. Record measured tokens, requests, elapsed time, model hash and exact SHA. If any check fails, fix on this branch and rerun focused regressions. Keep main unchanged until reviewed. Next R2/R3 work: verify native Responses selection parity before removing redundant filters, isolate the transport compatibility boundary, benchmark native compaction and selective context with an identical task corpus. See docs/AUDITORIA_REUTILIZACION_NATIVA.md.
+
+---
+
 # Next: independent model diagnosis
 
 ## OAuth interview gate after transport stabilization

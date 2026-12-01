@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { prepareRequest, observeLoop, rescueRequest, IDENTITY_MARKER, describeExposure, describeRegistry, prepareReadAnswer, prepareLocalGeneration } from "../implementacion/supervisor/task_request_policy.mjs"
+import { prepareRequest, observeLoop, rescueRequest, IDENTITY_MARKER, describeExposure, describeRegistry, prepareReadAnswer, prepareLocalGeneration, renderIdentity, renderResponseIdentity, requestToolNames } from "../implementacion/supervisor/task_request_policy.mjs"
 
 const identity = [
   IDENTITY_MARKER,
@@ -217,4 +217,46 @@ test("explicit local sampling and informational schema survive lowering without 
   assert.equal(original.temperature,0.8)
   assert.equal(original.response_format,undefined)
   assert.deepEqual(prepareLocalGeneration(original),original)
+})
+
+test("native hook identity is refreshed once and user data is untouched", () => {
+  const stale = renderIdentity(identity, ["read", "skill"])
+  const original = body([read, skill], {messages:[
+    {role:"system",content:"base\n"+stale+"\n"+stale},
+    {role:"system",content:[{type:"text",text:stale},{type:"text",text:"cacheable"}]},
+    {role:"user",content:stale},
+  ]})
+  const result = prepareRequest(original, {allowedTools:["read"], identity})
+  const system = result.body.messages.filter(m => m.role === "system")
+  assert.equal(JSON.stringify(system).split(IDENTITY_MARKER).length - 1, 1)
+  assert.match(JSON.stringify(system), /cacheable/)
+  assert.match(system.at(-1).content, /Tools exposed by the supervisor: read\./)
+  assert.equal(result.body.messages.at(-1).content, stale)
+  assert.equal(original.messages[0].content.split(IDENTITY_MARKER).length - 1, 2)
+})
+
+test("Responses developer identity is canonical and respects final tool choice", () => {
+  const stale = renderIdentity(identity, ["read", "skill"])
+  const original = {model:"fixture",input:[
+    {type:"message",role:"developer",content:"base\n"+stale},
+    {type:"message",role:"user",content:stale},
+    {type:"function_call_output",call_id:"call",output:stale},
+  ],tools:[{type:"function",name:"read"}],tool_choice:"none"}
+  const result = renderResponseIdentity(original, identity, requestToolNames(original))
+  assert.equal(result.instructions, undefined)
+  assert.match(result.input[0].content, /^base/)
+  assert.equal(result.input[0].content.split(IDENTITY_MARKER).length - 1, 1)
+  assert.match(result.input[0].content, /Callable tools in this request: none\./)
+  assert.deepEqual(result.input.slice(1), original.input.slice(1))
+  assert.deepEqual(renderResponseIdentity(result, identity, ["read"]), result)
+})
+
+test("Responses exposure counts native in-place and namespace definitions", () => {
+  const original = {tools:[{type:"namespace",name:"scope",tools:[{type:"function",name:"read"}]}],
+    input:[{type:"additional_tools",role:"developer",tools:[{type:"function",name:"glob"}]}],
+    tool_choice:{type:"function",namespace:"scope",name:"read"}}
+  assert.deepEqual(requestToolNames(original), ["glob","scope.read"])
+  const result = describeExposure(original, original, ["glob","scope.read"])
+  assert.deepEqual(result.callable, ["scope.read"])
+  assert.equal(result.count, 2)
 })

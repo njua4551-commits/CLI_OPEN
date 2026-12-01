@@ -515,6 +515,7 @@ def run_owned(options, sandbox, stack):
                           os.readlink("/proc/self/ns/net"), os.readlink("/proc/self/ns/pid")])
     (stage / "node_modules/@opencode").mkdir(parents=True)
     for name, target in {"@opencode/sdk": sdk, "@opencode/core": sdk.parent / "core",
+                         "@opencode/ai": sdk.parent / "ai",
                          "effect": sdk / "node_modules/effect"}.items():
         (stage / "node_modules" / name).symlink_to(target)
     modules = ("task_trace.ts", "task_sdk.ts", "task_run.ts", "task_project.ts", "task_request_policy.mjs", "sse_frames.mjs")

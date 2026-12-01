@@ -21,7 +21,7 @@ class Provider(PROVIDER):
         question = "\n".join(item["content"] for item in messages if item["role"] == "user")
         names = {item["function"]["name"] for item in body.get("tools", [])}
         results = [item["content"] for item in messages if item["role"] == "tool"]
-        assert "[CLI_OPEN supervisor context]" in systems
+        assert systems.count("[CLI_OPEN supervisor context]") == 1
         assert "Agent ID: CLI_OPEN" in systems
         assert "fixture" in systems
         if "self_authorize" in question:
@@ -123,6 +123,7 @@ def main():
                 expected = ["read"] if required == "input.txt" else ["glob","grep","read"]
                 assert row["json_answer"] == {"format":"json_schema","required_path":required,
                                               "verified_delivery":True,"read_phase_exposed":expected}
+                assert row["native_capabilities"]["identity_hooks"]["context"] > 0
                 assert row["native_capabilities"]["last_request"]["callable"] == []
                 assert row["native_capabilities"]["last_request"]["exposed"] == []
             assert server.stages == ["identity", "optional", "file", "project"], server.stages

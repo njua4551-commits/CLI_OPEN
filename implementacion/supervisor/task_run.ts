@@ -3,10 +3,11 @@ import { join, resolve } from "node:path"
 import { AbsolutePath, EnvironmentFiles, Location, Model, Provider, Session, Workspace } from "@opencode/sdk/effect"
 import { makeMemoryDriver } from "@opencode/core/environment/index"
 import { DateTime, Effect, Layer } from "effect"
+import { SystemPart } from "@opencode/ai/effect"
 import { createTaskHost } from "./task_sdk"
 import { projectScope } from "./task_project"
 import type { localToolGuard } from "./responses_tool_guard.mjs"
-import { observeLoop, prepareRequest, rescueRequest, describeExposure, describeRegistry, prepareReadAnswer, prepareLocalGeneration } from "./task_request_policy.mjs"
+import { observeLoop, prepareRequest, rescueRequest, describeExposure, describeRegistry, prepareReadAnswer, prepareLocalGeneration, renderIdentity } from "./task_request_policy.mjs"
 import { observeChatFinish } from "./sse_frames.mjs"
 import type { Delegation } from "./task_delegation"
 import type { Permission } from "@opencode/core/permission"
@@ -148,6 +149,28 @@ const cancellation = new AbortController()
 const loopState: { signature?: string; repeats: number; rescued: boolean } = { repeats: 0, rescued: false }
 let exposureLogged = false
 let registryReport = describeRegistry(undefined)
+const identityHooks = { context: 0, compaction: 0, generate: 0 }
+let responsesProjection: Record<string, unknown> | undefined
+const capabilityPolicy = settings.capabilities
+const identityPlugin: NonNullable<import("@opencode/sdk/effect").OpenCode.CreateOptions["plugins"]>[number] | undefined =
+  capabilityPolicy ? {
+    id: "cli-open.supervisor-identity",
+    effect: (ctx) => Effect.gen(function* () {
+      const add = (kind: keyof typeof identityHooks) => (event: {
+        system: Array<ReturnType<typeof SystemPart.make>>
+        tools: Record<string, unknown>
+      }) => Effect.sync(() => {
+        const tools = Object.keys(event.tools).filter(name => capabilityPolicy.allowedTools.includes(name))
+        const block = renderIdentity(capabilityPolicy.identity, tools)
+        if (!event.system.some(part => part.text === block))
+          event.system.splice(1, 0, SystemPart.make(block))
+        identityHooks[kind]++
+      })
+      yield* ctx.session.hook("context", add("context"))
+      yield* ctx.session.hook("compaction", add("compaction"))
+      yield* ctx.session.hook("generate", add("generate"))
+    }),
+  } : undefined
 let firstExposure: ReturnType<typeof describeExposure> | undefined
 let lastExposure: ReturnType<typeof describeExposure> | undefined
 let exposureRequests = 0
@@ -206,15 +229,19 @@ try {
           if (check === "output_length") outputTruncated = true
           console.error("Native Responses rejected: " + stage + "/" + check)
         }, journal,
-        settings.budget)
+        settings.budget, capabilityPolicy ? {
+          identity: capabilityPolicy.identity,
+          onProjection: (body: Record<string, unknown>) => { responsesProjection = body },
+        } : undefined)
     }
     const mcp = settings.mcp && mcpModule && (yield* Effect.acquireRelease(
       Effect.sync(() => mcpModule.taskMcp({ ...settings, ...settings.mcp! })),
       (owner) => Effect.sync(owner.close),
     ))
     mark("host_create_begin")
+    const plugins = [...(identityPlugin ? [identityPlugin] : []), ...(skill ? [skill] : [])]
     const host = yield* createTaskHost({
-      ...(skill ? { plugins: [skill] } : {}),
+      ...(plugins.length ? { plugins } : {}),
       database: { path: settings.database },
       config: {
         directory: settings.directory, project: false, claude: false,
@@ -373,7 +400,11 @@ try {
         if (finalJson) jsonAnswerSent = true
         let response: Response
         if (guardedFetch) {
-          try { response = await guardedFetch(request) }
+          responsesProjection = undefined
+          try {
+            response = await guardedFetch(request)
+            if (responsesProjection) finalRequest = responsesProjection
+          }
           catch {
             // A closed local contract is terminal, not a transient network
             // error. Do not let the native provider retry with backoff.
@@ -537,6 +568,7 @@ try {
       registry: registryReport, requests_observed: exposureRequests,
       first_request: firstExposure ?? null, last_request: lastExposure ?? null,
       profile: settings.capabilities.profile,
+      identity_hooks: identityHooks,
       scope_policy: "supervisor allowlist plus native enforcement; no authorization inferred from registration",
     },
   } : {}) }))

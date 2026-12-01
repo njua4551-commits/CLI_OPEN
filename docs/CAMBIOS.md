@@ -511,3 +511,7 @@ Base `c6c400c`. Fresh local Responses now journals each admitted request round b
 ## OAuth text stream fault isolation
 
 Separate provider dispatch, HTTP stream reading, SSE framing, UTF-8 validation, event checks, spool I/O, replay and finalization diagnostics. Check complete replay in the native SDK host and require matching byte counts in the Python owner. Extend offline regressions for interrupted streams and spool failures. Preserve one-shot admission, budgets, model validation and text-only authority.
+
+## R1 candidate: native identity integration
+
+Native identity R1 candidate (2026-11-30): based on a7f6144 and the native-reuse audit efc0fb8. Register the supervisor identity in pinned OpenCode context, compaction and generate hooks, then canonicalize against the final wire inventory. Handle the pinned Responses developer-message shape and report the guarded projection. No permission, budget, destination, OAuth, model-selection or isolation authority is delegated to a hook. Stateless OAuth is unchanged. Existing generic Responses selection before the strict guard is retained; broader native selection parity, session persistence, transport simplification, compaction and token measurements remain separate increments. No real inference or local SDK execution was performed; deterministic CI and independent CachyOS qualification are pending. Do not qualify V1 or promote to main without evidence.
