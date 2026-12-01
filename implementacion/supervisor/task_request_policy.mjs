@@ -93,9 +93,9 @@ function withoutTools(body) {
   return copy
 }
 
-function scopeRead(body, singleFile) {
-  if (!singleFile || !Array.isArray(body.tools)) return body
-  const tools = body.tools.map((tool) => {
+export function scopeRead(body, singleFile) {
+  if (!singleFile) return body
+  const restrict = (tools) => tools.map((tool) => {
     if (toolName(tool) !== "read") return tool
     const parameters = { ...(tool.function?.parameters ?? tool.parameters) }
     const properties = { ...(parameters.properties ?? {}) }
@@ -106,7 +106,12 @@ function scopeRead(body, singleFile) {
       ? { ...tool, function: { ...tool.function, description, parameters } }
       : { ...tool, description, parameters }
   })
-  return { ...body, tools }
+  return { ...body,
+    ...(Array.isArray(body.tools) ? {tools:restrict(body.tools)} : {}),
+    ...(Array.isArray(body.input) ? {input:body.input.map(item =>
+      item?.type === "additional_tools" && item.role === "developer" && Array.isArray(item.tools)
+        ? {...item, tools:restrict(item.tools)} : item)} : {}),
+  }
 }
 
 function toolLine(tools) {
@@ -250,6 +255,11 @@ export function prepareRequest(body, policy) {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new TypeError("provider request must be a JSON object")
   }
+  // The production Responses path uses the existing strict namespace-aware
+  // selector. Reject complex declarations here instead of silently dropping them.
+  if ((Array.isArray(body.tools) && body.tools.some(tool => tool?.type === "namespace")) ||
+      (Array.isArray(body.input) && body.input.some(item => item?.type === "additional_tools")))
+    throw new TypeError("complex tool layout requires the strict Responses guard")
   const allowed = new Set(policy.allowedTools ?? [])
   const original = Array.isArray(body.tools) ? body.tools : []
   const seen = new Set()

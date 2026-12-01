@@ -200,20 +200,24 @@ try {
         import("./task_tool_journal"),
         import("./responses_tool_guard.mjs"),
       ]))
+      // Use the intersection of the existing host and supervisor allowances.
+      // Journal admission and the strict selector share this exact set.
+      const guardNames = capabilityPolicy ? toolNames.filter(name => capabilityPolicy.allowedTools.includes(name)) : toolNames
       const journal = yield* Effect.acquireRelease(
         Effect.sync(() => openToolJournal(settings.toolJournal!.path, {
           session: settings.session, workspace: settings.workspace, model: settings.model,
-          maxCalls: settings.toolJournal!.maxCalls, names: toolNames,
+          maxCalls: settings.toolJournal!.maxCalls, names: guardNames,
         })),
         value => Effect.sync(() => value.close()),
       )
-      guardedFetch = localToolGuard(endpoint, settings.model, toolNames, globalThis.fetch,
+      guardedFetch = localToolGuard(endpoint, settings.model, guardNames, globalThis.fetch,
         (stage: string, check: string) => {
           if (check === "output_length") outputTruncated = true
           console.error("Native Responses rejected: " + stage + "/" + check)
         }, journal,
         settings.budget, capabilityPolicy ? {
           identity: capabilityPolicy.identity,
+          singleFile: capabilityPolicy.singleFile,
           onProjection: (body: Record<string, unknown>) => { responsesProjection = body },
         } : undefined)
     }
@@ -294,11 +298,22 @@ try {
               console.error("Native execution guard: reserving a final textual answer")
             }
           }
-          const prepared = prepareRequest(parsed, {...settings.capabilities, readReport:settings.jsonReadReport === true})
-          finalRequest = prepareLocalGeneration(prepared.body, settings.sampling, settings.infoReport)
-          if (prepared.removed.length && !exposureLogged) {
-            exposureLogged = true
-            console.error("Native tool exposure filtered: " + prepared.removed.join(","))
+          // Responses declarations must reach the strict selector intact:
+          // a flat prefilter can drop namespaces or conceal malformed schemas.
+          try {
+            if (guardedFetch) {
+              finalRequest = prepareLocalGeneration(parsed, settings.sampling, settings.infoReport)
+            } else {
+              const prepared = prepareRequest(parsed, {...settings.capabilities, readReport:settings.jsonReadReport === true})
+              finalRequest = prepareLocalGeneration(prepared.body, settings.sampling, settings.infoReport)
+              if (prepared.removed.length && !exposureLogged) {
+                exposureLogged = true
+                console.error("Native tool exposure filtered: " + prepared.removed.join(","))
+              }
+            }
+          } catch {
+            console.error("Native request policy rejected: tool-layout-or-generation")
+            return Response.json({error:{message:"Native provider request rejected"}}, {status:400})
           }
           const headers = new Headers(request.headers)
           headers.delete("content-length")

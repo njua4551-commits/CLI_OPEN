@@ -1,3 +1,9 @@
+# Next: verify native Responses selector consolidation
+
+The read-fidelity change is in e18d5ea; the subsequent change routes Responses directly through the existing strict selector. Check both commits separately if CI regresses. Do not silently weaken validation, permissions, path restriction, journal or transport. All three deterministic suites and exact-SHA local Qwen qualification remain required. See the next section for the fixed model protocol.
+
+---
+
 # Next: real-model read-fidelity follow-up
 
 Read the real-model audit checkpoint in ESTADO.md and docs/AUDITORIA_R1_CONSOLIDADA.md. Ensure all three CI suites are green on the exact new SHA (OpenCode --skip-oauth). The previous d631eda CI was green, but its real Qwen gate failed at file_read; project_read was reached only by separate diagnosis and stopped at output_length. Preserve the fixture and all semantic checks. Use fresh disposable state, the exact same model hash/runtime, seed 42, temperature 0, context 8192, output 768, deadline 240s. Run one official gate on the new SHA after deterministic success. Record raw answers, actual reported usage, monotonic seconds, identity observations and first failure. No automatic retries or changing ceilings to get a pass. If project_read still truncates, characterize reasoning/output and assess a separately labelled bounded experiment using native model options; do not silently change qualification. No OAuth or merge without explicit separate approval. No claims of durable compaction or full V1. Keep the original source audit evidence privately available.

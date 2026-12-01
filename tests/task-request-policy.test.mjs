@@ -325,3 +325,10 @@ test("identity observation excludes untrusted markers and detects repeated owned
     {type:"function_call_output",call_id:"one",output:block}]},identity),
     {identity_blocks:1,identity_markers:1})
 })
+
+test("flat policy rejects layouts owned by the strict Responses selector", () => {
+  assert.throws(()=>prepareRequest({input:[],tools:[{type:"namespace",name:"scope",tools:[]}]},
+    {identity,allowedTools:["read"]}),/strict Responses guard/)
+  assert.throws(()=>prepareRequest({input:[{type:"additional_tools",role:"developer",tools:[]}]},
+    {identity,allowedTools:["read"]}),/strict Responses guard/)
+})

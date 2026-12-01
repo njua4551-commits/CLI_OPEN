@@ -3,7 +3,7 @@
 // tool execution, or OAuth admission is implemented here. The existing owner
 // and ledger retain permission, isolation, dispatch and budget authority.
 import { frameReader, StreamRejection, textByteCounter } from "./sse_frames.mjs"
-import { renderResponseIdentity, requestToolNames } from "./task_request_policy.mjs"
+import { renderResponseIdentity, requestToolNames, scopeRead } from "./task_request_policy.mjs"
 
 const defaults = { request_bytes: 128 * 1024, stream_bytes: 16 * 1024 * 1024, history_items: 128,
   generation_tokens: 512, event_bytes: 2 * 1024 * 1024, max_events: 131072, answer_bytes: 256 * 1024 }
@@ -342,7 +342,7 @@ export function localToolGuard(endpoint, model, names, send = globalThis.fetch, 
       stage = "request-json"
       const native = JSON.parse(raw)
       stage = "request-tool-selection"
-      const body = scopeNativeTools(native, allowed)
+      const body = scopeRead(scopeNativeTools(native, allowed), profile?.singleFile === true)
       stage = "request-validation"
       const advertised = inspectRequest(body, model, allowed, history, budget)
       // Match the gateway's documented default without forwarding arbitrary

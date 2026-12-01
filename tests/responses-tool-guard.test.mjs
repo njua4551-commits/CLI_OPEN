@@ -334,3 +334,26 @@ test("final Responses identity and reported projection match the guarded wire bo
   assert.equal(await result.text(), answerStream)
   assert.equal(sends, 1)
 })
+
+test("strict wire selector preserves authorized namespace and in-place definitions", async () => {
+  const endpoint = "http://127.0.0.1:1234/v1/responses"
+  const ns = {type:"namespace",name:"project",description:"Fixture",tools:[read,{...read,name:"hidden"}]}
+  const update = {type:"additional_tools",role:"developer",tools:[{...read,name:"glob"},{...read,name:"hidden"}]}
+  const profileIdentity = "[CLI_OPEN supervisor context]\nAgent ID: CLI_OPEN\nTools exposed by the supervisor: none."
+  const stale = profileIdentity.replace("none.","glob, project.read.") + "\nExposed tool count: 2.\n[end CLI_OPEN supervisor context]"
+  const original = {...base,tools:[ns],input:[{type:"message",role:"developer",content:"Base\n"+stale},message,update],tool_choice:"none"}
+  let sends = 0
+  const guard = localToolGuard(endpoint,"fixture",["project.read","glob"],async (_url,init)=>{
+    sends++
+    const wire = JSON.parse(init.body)
+    assert.deepEqual(wire.tools,[{...ns,tools:[read]}])
+    assert.deepEqual(wire.input[2],{...update,tools:[{...read,name:"glob"}]})
+    assert.equal(wire.input[0].content.split("[CLI_OPEN supervisor context]").length-1,1)
+    assert.match(wire.input[0].content,/glob, project\.read/)
+    assert.match(wire.input[0].content,/Callable tools in this request: none/)
+    return new Response(answerStream,{headers:{"content-type":"text/event-stream"}})
+  },()=>{},undefined,{}, {identity:profileIdentity})
+  const result = await guard(new Request(endpoint,{method:"POST",body:JSON.stringify(original)}))
+  assert.equal(await result.text(),answerStream)
+  assert.equal(sends,1)
+})
