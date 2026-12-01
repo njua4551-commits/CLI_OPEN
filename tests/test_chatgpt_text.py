@@ -1,4 +1,5 @@
 """Offline tests for ChatGPT proposal preparation and refusal."""
+import json
 from pathlib import Path
 import runpy
 from types import SimpleNamespace
@@ -36,7 +37,6 @@ class ChatGPTTextTests(unittest.TestCase):
             self.module["prompt_for"]("change", {"a.py": b"\\ " * 2000}, budget=budget)
 
     def test_native_dispatch_count_is_strict_and_legacy_unknown(self):
-        import json
         message = "Another ChatGPT operation is using this profile."
         for count, expected in ((0, 0), (1, 1), (True, None), (2, None), ("0", None)):
             error = self.module["native_failure"](json.dumps({"error": message, "dispatches": count}).encode())
