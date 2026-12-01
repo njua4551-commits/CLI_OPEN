@@ -1,3 +1,9 @@
+## R4 native composer — default variant compatibility candidate
+
+Exact parent `2a62ae47453772dcd1d27cc8464e2b6ab224bfa1`: CI [46741486628](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46741486628) passed portable and Linux, failed Linux / opencode. D079 observed persisted inbox/cancellation PASS, then selected variant "default" rather than undefined at assertion line 182. Match native variant equivalence and add a non-default rejection regression. New CI pending; no new local SDK execution or provider inference performed here. The standalone TUI composer is not supervised yet.
+
+Next gate: pass D079 and full exact-SHA CI before activating the native composer. Candidate architecture: local model by default, native session history with explicit consent for context projection, text-only scope. One fixed model/destination per session, durable per-request admission and budgets (including compaction/title), no automatic provider fallback or retries, no credentials in the TUI, deny alternate execution routes. Use existing gateway and native session APIs, qualify isolation and lifecycle before changing the launcher. Remote account use requires separate supported authorization. Keep the experimental page and accurate README warning until the native path is qualified.
+
 ## R3.1 context measurement and initial optimization — branch r3.1-medicion-contexto
 
 R3.1 adds measurement infrastructure for component-level size reporting (history, identity, tools, memory) without storing private content. Token estimates (4 bytes/token heuristic) are separated from provider-reported tokens (SSE usage field).

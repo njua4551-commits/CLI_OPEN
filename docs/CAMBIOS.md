@@ -1,5 +1,11 @@
 # Cambios
 
+## R4 native composer — default variant compatibility candidate
+
+- Align inert composer model variant comparisons with native OpenCode default normalization.
+- Extend D079 with a negative non-default variant test, then return to default and preserve the original one-use admission test.
+- Record parent CI evidence and the gated native composer architecture. No live TUI activation, permission expansion, or inference.
+
 ## R3.1 context measurement and initial optimization (branch r3.1-medicion-contexto)
 
 - Add `measure_context_components()` to `implementacion/supervisor/context.py`: component-level byte and estimated-token measurement (history, identity, tools, memory) with no private content retained.

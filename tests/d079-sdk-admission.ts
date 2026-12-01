@@ -179,7 +179,17 @@ try {
     const selected = yield* host.sessions.get({sessionID:id})
     assert.equal(selected.model?.id,model.id)
     assert.equal(selected.model?.providerID,model.providerID)
-    assert.equal(selected.model?.variant,model.variant)
+    assert.equal(selected.model?.variant,"default")
+    assert.equal(model.variant,undefined)
+    // Non-default variants must still be rejected; switching back must
+    // preserve the single unused grant.
+    const high = Model.Ref.parse("fixture/fixture#high")
+    yield* host.sessions.switchModel({sessionID:id,model:high})
+    assert.equal((yield* host.sessions.get({sessionID:id})).model?.variant,"high")
+    assert.equal((yield* reject({sessionID:id,text}))._tag,"Failure")
+    assert.equal((yield* host.sessions.inbox.list({sessionID:id})).length,0)
+    yield* host.sessions.switchModel({sessionID:id,model})
+    assert.equal((yield* host.sessions.get({sessionID:id})).model?.variant,"default")
     assert.equal((yield* reject({sessionID:id,text:"Different text"}))._tag,"Failure")
     assert.equal((yield* reject({sessionID:id,text,metadata:{untrusted:true}}))._tag,"Failure")
     assert.equal((yield* host.sessions.synthetic({sessionID:id,text:"Unapproved wake"}).pipe(Effect.exit))._tag,"Failure")

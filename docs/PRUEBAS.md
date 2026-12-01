@@ -1,5 +1,9 @@
 # Pruebas y evidencia
 
+## R4 native composer — default variant compatibility candidate
+
+Parent `2a62ae47453772dcd1d27cc8464e2b6ab224bfa1` [CI 46741486628](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46741486628): portable PASS, Linux PASS, Linux / opencode FAIL. Job 142979565638 logged native inbox persistence/cancellation PASS, intended model mismatch rejection, and failed assertion at D079 line 182 (actual "default", expected undefined). This is direct evidence of the variant mismatch, not network failure. New candidate D079 asserts canonical default, denial of explicit high, empty inbox after denial, successful return to default, duplicate denial and zero provider calls. New tests not yet executed in this editing environment; exact-SHA CI required.
+
 ## Independent audit of b46b10e (2026-11-30)
 
 Evidence for the full audit is in `docs/AUDITORIA_V1_b46b10e.md`.

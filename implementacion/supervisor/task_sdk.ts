@@ -69,7 +69,10 @@ export function inertNativeComposerOverride(grant: Readonly<{
           const owner = yield* native.get(input.sessionID)
           if (owner.model?.id !== binding.model.id ||
               owner.model?.providerID !== binding.model.providerID ||
-              owner.model?.variant !== binding.model.variant) return yield* reject("model-mismatch")
+              // Match the pinned native switchModel semantics: an omitted
+              // variant and the explicit "default" are the same selection.
+              (owner.model?.variant ?? "default") !== (binding.model.variant ?? "default"))
+            return yield* reject("model-mismatch")
           if (owner.parentID !== undefined ||
               (yield* native.inbox(input.sessionID)).length !== 0) return yield* reject("session-state")
           // Recheck after effectful reads; reserve synchronously before

@@ -1,5 +1,11 @@
 # Technical decisions
 
+## R4 native composer — default variant compatibility candidate
+
+Classification: EXTENSIBLE, R4. Source: pinned OpenCode `packages/core/src/session/session.ts`, `switchModel`, compares `variant ?? "default"`; `packages/sdk/src/effect/opencode.ts`, embedded in-process session HTTP client. Local owner: `inertNativeComposerOverride` in `implementacion/supervisor/task_sdk.ts`. Gap: fixture grant compared undefined and the native explicit default as distinct. Extension: canonicalize only missing/default on both sides; preserve provider, model, non-default variant, session, text, inbox, single-use grant and no-wake checks. Rejected: opening the network namespace, ignoring model variants, enabling real dispatch or adding a second session engine. Tests: D079 verifies explicit default normalization after native switch, rejects high variant, accepts only the original grant after switching back, requires zero provider calls; exact-SHA CI pending. Rollback: revert this checkpoint; keep experimental admission inactive in the live TUI.
+
+Candidate follow-on: reuse native provider configuration and the existing gateway ledger; prove exclusive dispatch and durable budget before exposing ordinary TUI prompts. No new phase or remote account dispatch in this checkpoint.
+
 ## Capability awareness and execution reliability
 
 **Design baseline.** This section fixes the contracts for the phase that follows audit `c4b2b8a`. It does not claim implementation. The audit measured model behavior; the phase fixes the integration surface around the model.
