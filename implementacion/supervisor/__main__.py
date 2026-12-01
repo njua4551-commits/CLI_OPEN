@@ -123,6 +123,14 @@ def doctor():
             "prepared_sdk": (artifacts / "opencode/packages/sdk/node_modules/effect").is_dir(),
         },
         "isolation": {"bubblewrap_on_path": backend, "verified": False},
+        "native_integration": {
+            "supervised_platform": "linux-x86_64" if system == "Linux" and platform.machine() == "x86_64" and not elevated(system) else "unsupported",
+            "platform_qualification_required": True,
+            "pair_device": "native-upstream-only",
+            "supervised_pair_device": False,
+            "remote_connection_started": False,
+            "native_composer_supervised": False,
+        },
         "capabilities": {"execute": False, "write": False, "remote": False},
     }
 
@@ -248,7 +256,9 @@ def main(argv=None, *, local_stage=False):
     chat.add_argument("--state", type=Path, required=True, help="Dedicated private conversation directory")
     chat.add_argument("--new-session", action="store_true")
     chat.add_argument("--max-requests", type=int, help="Required on creation; immutable lifetime request budget")
-    chat.add_argument("--approve-history", action="store_true", help="Approve resending bounded previous turns")
+    history_choice = chat.add_mutually_exclusive_group()
+    history_choice.add_argument("--approve-history", action="store_true", help="Approve resending bounded previous turns")
+    history_choice.add_argument("--without-history", action="store_true", help="Omit previous text for this turn")
     chat_status = commands.add_parser("chatgpt-chat-status", help="Inspect private conversation counters without inference")
     chat_status.add_argument("--profile", type=Path, required=True)
     chat_status.add_argument("--model", required=True)
@@ -260,6 +270,12 @@ def main(argv=None, *, local_stage=False):
     chat_resolve.add_argument("--state", type=Path, required=True)
     chat_resolve.add_argument("--confirm-consumed", action="store_true", required=True)
     chat_resolve.set_defaults(new_session=False, max_requests=None)
+    chat_revoke = commands.add_parser("chatgpt-chat-revoke", help="Clear carried text without inference or refund")
+    chat_revoke.add_argument("--profile", type=Path, required=True)
+    chat_revoke.add_argument("--model", required=True)
+    chat_revoke.add_argument("--state", type=Path, required=True)
+    chat_revoke.add_argument("--confirm-revoke", action="store_true", required=True)
+    chat_revoke.set_defaults(new_session=False, max_requests=None)
     commands.add_parser("diag", help="Start the read-only MCP broker over stdio")
     commands.add_parser("qualify-linux", help="Qualify isolation with a fixed synthetic session")
     review = commands.add_parser("review-workspace", help="Review a disposable copy with explicit changes")
@@ -510,7 +526,7 @@ def main(argv=None, *, local_stage=False):
             print("ChatGPT native text operation rejected or failed; no automatic retry.", file=sys.stderr)
             return 1
         print(json.dumps(result))
-    elif options.command in ("chatgpt-ask", "chatgpt-chat", "chatgpt-chat-status", "chatgpt-chat-resolve"):
+    elif options.command in ("chatgpt-ask", "chatgpt-chat", "chatgpt-chat-status", "chatgpt-chat-resolve", "chatgpt-chat-revoke"):
         module = runpy.run_path(str(Path(__file__).with_name("chatgpt_chat.py")))
         try:
             if getattr(options, "prompt_stdin", False):
@@ -519,7 +535,7 @@ def main(argv=None, *, local_stage=False):
                     raise module["ChatDiagnostic"]("Prompt exceeds byte budget; no request sent.")
                 options.prompt = raw.decode("utf-8")
             operation = {"chatgpt-ask": "ask", "chatgpt-chat": "chat", "chatgpt-chat-status": "status",
-                         "chatgpt-chat-resolve": "resolve_pending"}[options.command]
+                         "chatgpt-chat-resolve": "resolve_pending", "chatgpt-chat-revoke": "revoke"}[options.command]
             result = module[operation](options)
         except module["ChatDiagnostic"] as error:
             print(error, file=sys.stderr)

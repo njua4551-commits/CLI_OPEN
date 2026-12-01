@@ -4,7 +4,7 @@ import { AbsolutePath, EnvironmentFiles, Location, Model, Provider, Session, Wor
 import { makeMemoryDriver } from "@opencode/core/environment/index"
 import { DateTime, Effect, Layer } from "effect"
 import { identityPlugin as createIdentityPlugin } from "./task_identity"
-import { createTaskHost, nativeSessionFacts } from "./task_sdk"
+import { createTaskHost, nativeSessionFacts, supervisedCompactionOverride } from "./task_sdk"
 import { projectScope } from "./task_project"
 import type { localToolGuard } from "./responses_tool_guard.mjs"
 import { observeLoop, prepareRequest, rescueRequest, describeExposure, describeRegistry, prepareReadAnswer, prepareLocalGeneration, compareRequestComponents } from "./task_request_policy.mjs"
@@ -478,7 +478,7 @@ try {
         },
         catch: () => new Error("gateway admission failed"),
       })
-    }), settings.resume, [...(mcp?.overrides ?? []), ...(batch ? [batch] : [])], settings.recover && mcp && mcpModule ? {
+    }), settings.resume, [supervisedCompactionOverride(), ...(mcp?.overrides ?? []), ...(batch ? [batch] : [])], settings.recover && mcp && mcpModule ? {
       sessionID, action: mcpModule.action, agent: mcpModule.agent,
       allowed: settings.mcp?.permission === "allow", reconcile: mcp.reconcile,
     } : undefined, mark)

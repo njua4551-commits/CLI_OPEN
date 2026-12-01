@@ -20,10 +20,11 @@ import { renderIdentity, prepareRequest, renderResponseIdentity } from "../imple
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
 import { Location as CoreLocation } from "@opencode/core/location"
 import { Tool } from "@opencode/core/tool"
+import { SessionCompaction } from "@opencode/core/session/compaction"
 import { Agent } from "@opencode/core/agent"
 import { Session } from "@opencode/core/session"
 import { SessionMessage } from "@opencode/core/session/message"
-import { createTaskHost, inspectCodeModeCatalog, nativeModelFacts, nativeSessionFacts } from "../implementacion/supervisor/task_sdk"
+import { createTaskHost, inspectCodeModeCatalog, nativeModelFacts, nativeSessionFacts, supervisedCompactionOverride } from "../implementacion/supervisor/task_sdk"
 
 const home = mkdtempSync("/tmp/cli-open-sdk-admission-")
 const path = join(home, "native.sqlite")
@@ -91,6 +92,48 @@ try {
   rmSync(home, { recursive: true, force: true })
 }
 
+
+// Real native inbox persistence across independent SDK instances. No resume,
+ // prompt or provider request is authorized by this fixture.
+const continuityHome = mkdtempSync("/tmp/cli-open-native-continuity-")
+try {
+  const continuityOptions = {...options, database:{path:join(continuityHome,"native.sqlite")},
+    config:{...options.config,directory:continuityHome}}
+  const binding = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const host = yield* createTaskHost(continuityOptions, "owned", driver, () => Effect.void, false)
+    const session = yield* host.sessions.create({
+      location:Location.Ref.make({directory:AbsolutePath.make(continuityHome)}),
+    })
+    const item = yield* host.sessions.synthetic({sessionID:session.id,text:"Synthetic inert context",
+      resume:false,delivery:"queue"})
+    return {sessionID:session.id,inboxID:item.id}
+  })))
+  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const host = yield* createTaskHost(continuityOptions, "owned", driver, () => Effect.void, false)
+    const session = yield* host.sessions.get({sessionID:binding.sessionID})
+    assert.equal(session.id,binding.sessionID)
+    const inbox = yield* host.sessions.inbox.list({sessionID:binding.sessionID})
+    assert.equal(inbox.length,1)
+    assert.equal(inbox[0].id,binding.inboxID)
+    assert.equal(inbox[0].type,"synthetic")
+    if (inbox[0].type !== "synthetic") throw new Error("wrong inbox type")
+    assert.equal(inbox[0].payload.text,"Synthetic inert context")
+    yield* host.sessions.inbox.cancel(binding)
+    assert.equal((yield* host.sessions.inbox.list({sessionID:binding.sessionID})).length,0)
+  })))
+  console.log("PASS native inert session and inbox persistence across SDK restarts; cancellation; zero inference")
+} finally {rmSync(continuityHome,{recursive:true,force:true})}
+
+const compactionNode = AppNodeBuilder.build(SessionCompaction.node, [
+  CoreLocation.node.replace(CoreLocation.boundNode({directory:AbsolutePath.make("/tmp")})),
+  supervisedCompactionOverride(),
+])
+await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const compaction = yield* SessionCompaction.Service
+  // Native precompute must return before loading context or a model.
+  yield* compaction.precompute(Effect.die("speculative context load must not occur"))
+}).pipe(Effect.provide(compactionNode))))
+console.log("PASS supervised native compaction disables background precompute; no inference")
 
 // Qualify the native no-model, no-fetch execution API. Do not add this
 // capability to the production agent until nested permissions, persistence,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { registerPanel, formatRequestMeasurement, formatLocalPromptMeasurement } from "../implementacion/tui/panel.mjs"
+import { registerPanel, formatRequestMeasurement, formatLocalPromptMeasurement, adviseModels } from "../implementacion/tui/panel.mjs"
 
 function fixture(action, prompts = [], selections = [], approvals = [], recommendation = "ok", resultData = undefined, displayOptions = {}) {
   const calls = [], alerts = [], toasts = []
@@ -23,7 +23,7 @@ function fixture(action, prompts = [], selections = [], approvals = [], recommen
         argv.includes("--guided") ? { answer: "recommendation", guidance: JSON.parse(recommendation) } :
         { answer: argv.includes("--informational") && calls.length === 1 ? recommendation : "ok", ...resultData } }) }
   }
-  const dispose = registerPanel(context, execute)
+  const dispose = registerPanel(context, execute, () => "Fixed neutral interview")
   return { calls, alerts, toasts, commands, dispose, open: () => commands[0].run() }
 }
 
@@ -386,4 +386,42 @@ test("native session and catalog diagnostics are optional and do not dispatch ex
     }
     assert.equal(native_capabilities.session_observation.tokens.input,12)
   }
+})
+
+test("local interview is one approved informational request without tools", async()=>{
+  const x=fixture(["interview"],[],["local"],[true])
+  await x.open()
+  assert.equal(x.calls.length,1)
+  assert.equal(x.calls[0].argv[0],"run")
+  assert(x.calls[0].argv.includes("--informational"))
+  assert(x.calls[0].argv.includes("--max-requests=1"))
+  assert.equal(x.calls[0].input,"Fixed neutral interview")
+})
+test("account interview requires separate approval and does not disclose files", async()=>{
+  const denied=fixture(["interview"],[],["account","fixture"],[false])
+  await denied.open()
+  assert.deepEqual(denied.calls.map(call=>call.argv[0]),["chatgpt-models"])
+  const x=fixture(["interview"],[],["account","fixture"],[true])
+  await x.open()
+  assert.deepEqual(x.calls.map(call=>call.argv[0]),["chatgpt-models","chatgpt-ask"])
+  assert.equal(x.calls[1].input,"Fixed neutral interview")
+  assert(!x.calls[1].argv.some(arg=>arg.startsWith("--include")||arg.startsWith("--source")))
+})
+test("capacity advice is bounded catalog metadata, no model activation",()=>{
+  const row=(id,context,output,extra={})=>({id,native_catalog:{context_tokens:context,output_tokens:output,
+    entitlement_verified:false,variants:["low","high"],...extra}})
+  assert.deepEqual(adviseModels([row("wide",32000,4096),row("fit",8192,2048),
+    row("too-small",4096,2048),row("unknown",null,2048),row("input-small",16000,2048,{input_tokens:2000})],4096,1024).map(x=>x.id),["fit","wide"])
+  assert.deepEqual(adviseModels([row("x",8192,1024,{entitlement_verified:true})],4096,1024),[])
+})
+test("account history-free turn and revocation route to existing private state",async()=>{
+  const x=fixture(["chat"],["/reports/chat","question"],["fixture","without-history"],[true])
+  await x.open()
+  assert.equal(x.calls[1].argv[0],"chatgpt-chat")
+  assert(x.calls[1].argv.includes("--without-history"))
+  assert(!x.calls[1].argv.includes("--approve-history"))
+  const revoked=fixture(["chat"],["/reports/chat"],["fixture","revoke"],[true])
+  await revoked.open()
+  assert.equal(revoked.calls[1].argv[0],"chatgpt-chat-revoke")
+  assert(revoked.calls[1].argv.includes("--confirm-revoke"))
 })

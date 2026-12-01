@@ -420,3 +420,30 @@ class ChatTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.module["ask"](self.opts(prompt=value), self.infer)
         self.assertEqual(self.calls, [])
+
+    def test_history_free_turn_omits_previous_text_without_refund(self):
+        self.module["chat"](self.opts(), self.infer)
+        result = self.module["chat"](self.resume(approve_history=False, without_history=True), self.infer)
+        self.assertEqual(result["history_pairs_sent"], 0)
+        self.assertEqual(result["history_pairs_omitted"], 1)
+        self.assertNotIn("Remember blue.", self.calls[-1][1])
+        self.assertEqual(result["reserved_requests"], 2)
+        self.assertEqual(result["history_pairs_saved"], 2)
+
+    def test_conflicting_history_flags_reject_before_state_creation(self):
+        with self.assertRaises(ValueError):
+            self.module["chat"](self.opts(approve_history=True, without_history=True), self.infer)
+        self.assertFalse(self.opts().state.exists())
+        self.assertEqual(self.calls, [])
+
+    def test_revoke_preserves_pending_reservation(self):
+        self.module["chat"](self.opts(), self.infer)
+        with self.assertRaises(OSError):
+            self.module["chat"](self.resume(), lambda *_: (_ for _ in ()).throw(OSError("fixture")))
+        result = self.module["revoke"](self.resume(confirm_revoke=True))
+        self.assertTrue(result["pending"])
+        self.assertEqual(result["reserved_requests"], 2)
+        self.assertEqual(self.module["status"](self.resume())["history_pairs_saved"], 0)
+        self.assertEqual(len(self.calls), 1)
+        with self.assertRaises(ValueError):
+            self.module["chat"](self.resume(approve_history=False, without_history=True), self.infer)

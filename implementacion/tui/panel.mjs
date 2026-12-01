@@ -1,7 +1,7 @@
 // Native TUI command palette adapter; no replacement renderer or model tool.
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { lstatSync, realpathSync, writeFileSync } from "node:fs"
+import { lstatSync, realpathSync, writeFileSync, readFileSync } from "node:fs"
 import { isAbsolute, join } from "node:path"
 
 const MAX_REPORT = 8 * 1024 * 1024
@@ -162,7 +162,27 @@ export function formatLocalPromptMeasurement(report) {
     " B (" + saved + " B saved; not provider tokens)."
 }
 
-export function registerPanel(context, execute = startSupervisor) {
+// Capacity-only guidance from the native catalog, not a model switch,
+// benchmark, entitlement check or cost estimate. Unknown limits never fit.
+export function adviseModels(rows, contextTokens, outputTokens) {
+  if (!Array.isArray(rows) || ![contextTokens, outputTokens].every(value => Number.isSafeInteger(value) && value > 0))
+    throw new Error("Invalid capacity requirements.")
+  return rows.filter(row => row && typeof row.id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(row.id))
+    .flatMap(row => {
+      const native = row.native_catalog
+      if (!native || native.entitlement_verified !== false ||
+          !Number.isSafeInteger(native.context_tokens) || !Number.isSafeInteger(native.output_tokens) ||
+          native.context_tokens < contextTokens + outputTokens || native.output_tokens < outputTokens ||
+          (native.input_tokens != null && (!Number.isSafeInteger(native.input_tokens) || native.input_tokens < contextTokens))) return []
+      return [{id:row.id, context_tokens:native.context_tokens, output_tokens:native.output_tokens,
+        variants:Array.isArray(native.variants) ? native.variants.filter(value => typeof value === "string" &&
+          /^[A-Za-z0-9_.:-]{1,128}$/.test(value)).slice(0,32) : []}]
+    }).sort((a,b) => a.context_tokens-b.context_tokens || a.output_tokens-b.output_tokens || a.id.localeCompare(b.id))
+    .slice(0,16)
+}
+
+export function registerPanel(context, execute = startSupervisor, readInterview = runtime =>
+  readFileSync(join(absolute(runtime), "docs", "ENTREVISTA_MODELOS_V1.txt"), "utf8")) {
   const config = context.options
   const dialog = context.ui.dialog
   let busy = false, active, disposed = false
@@ -412,6 +432,35 @@ export function registerPanel(context, execute = startSupervisor) {
       await actions.local({ localProfile, prompt, mode: proposal.mode })
     },
     async doctor() { await show("Supervisor diagnostics", await run(["doctor", "--check"])) },
+    async interview() {
+      const provider = await select("Independent model diagnosis (not V1 qualification)", [
+        {title:"Local model — first",value:"local"}, {title:"ChatGPT — comparison",value:"account"},
+      ])
+      const prompt = field(readInterview(config.runtime))
+      if (provider === "local") {
+        const localProfile = absolute(config.localProfile || await ask("Local provider JSON profile", "Existing loopback profile path."))
+        await confirm("Authorize one local informational request with the nine fixed interview questions. No files, tools, history or automatic retries.")
+        await show("Local model interview — diagnostic only", await run(infoArgs(localProfile), prompt))
+      } else {
+        const selected = await model()
+        await confirm("Authorize one account-backed text request using " + selected +
+          ". Nine fixed interview questions, no selected files or tools. Plan allowance is not verified; no strict upstream output-token cap. No automatic retry.")
+        await show("ChatGPT interview — diagnostic only", await run(["chatgpt-ask", ...profileArgs(selected),
+          "--prompt-stdin", ...accountFlags, "--seconds=240"], prompt))
+      }
+    },
+    async modelAdvice() {
+      if (!config.profile) throw new Error("Relaunch with --profile.")
+      const contextTokens = Number(positive(await ask("Expected input tokens", "Estimate for the intended task.", "4096"), 2000000))
+      const outputTokens = Number(positive(await ask("Desired output tokens", "Capacity requirement, not a provider limit.", "1024"), 2000000))
+      const report = await run(["chatgpt-models", "--profile=" + absolute(config.profile)])
+      const candidates = adviseModels(report.data.models, contextTokens, outputTokens)
+      await dialog.alert({ title:"Catalog capacity guidance (no inference)",
+        message:clipped(candidates.map(row => row.id + ": context " + row.context_tokens + ", output " +
+          row.output_tokens + "; variants: " + (row.variants.join(", ") || "none advertised")).join("\n") ||
+          "No catalog model with known matching limits.", 3200) +
+          "\n\nSmallest declared context first; not quality, entitlement or cost. Select the exact model separately. Variants not activated." })
+    },
     async plan() { await show("Active supervisor profile", await run(["plan"])) },
     async catalog() {
       if (!config.profile) throw new Error("Relaunch with --profile.")
@@ -468,19 +517,37 @@ export function registerPanel(context, execute = startSupervisor) {
         { title: "New conversation", value: "new" },
         { title: "Continue existing conversation", value: "continue" },
         { title: "Inspect existing conversation", value: "status" },
+        { title: "Continue without prior text", value: "without-history" },
+        { title: "Clear carried history", value: "revoke" },
+        { title: "Acknowledge uncertain reservation", value: "resolve" },
       ])
       const state = absolute(await ask("Private conversation directory",
         "Outside the project and OAuth profile. New conversations require an absent path.",
         mode === "new" ? join(config.reports, "chat-" + randomUUID()) : undefined))
       const common = [...profileArgs(selected), "--state=" + state]
       if (mode === "status") return show("Conversation status", await run(["chatgpt-chat-status", ...common]))
+      if (mode === "revoke") {
+        await confirm("Clear carried ChatGPT text? Previous private reports remain; reservations are not refunded.")
+        return show("Conversation history cleared", await run(["chatgpt-chat-revoke", ...common, "--confirm-revoke"]))
+      }
+      if (mode === "resolve") {
+        const status = await run(["chatgpt-chat-status", ...common])
+        await show("Conversation status", status)
+        if (status.data.pending === true) {
+          await confirm("Acknowledge the uncertain request as consumed? No refund or resend.")
+          return show("Reservation acknowledged", await run(["chatgpt-chat-resolve", ...common, "--confirm-consumed"]))
+        }
+        return
+      }
       const count = mode === "new" ? positive(await ask("Lifetime request limit", "Immutable budget; 1–12.", "4"), 12) : null
       const prompt = await ask("ChatGPT turn", "No secrets. Previous approved history may be included.")
       await confirm("Authorize one account-backed request using " + selected +
-        (mode === "continue" ? ", including the bounded previous conversation history." : ". New conversation budget: " + count + ".") +
+        (mode === "continue" ? ", including the bounded previous conversation history." :
+          mode === "without-history" ? ", without resending earlier text." : ". New conversation budget: " + count + ".") +
         "\nNo strict provider output-token cap.")
       const argv = ["chatgpt-chat", ...common, "--prompt-stdin", ...accountFlags,
-        ...(mode === "new" ? ["--new-session", "--max-requests=" + count] : ["--approve-history"])]
+        ...(mode === "new" ? ["--new-session", "--max-requests=" + count] :
+          [mode === "without-history" ? "--without-history" : "--approve-history"])]
       await show("ChatGPT conversation", await run(argv, prompt))
     },
     async local(guided) {
@@ -569,7 +636,9 @@ export function registerPanel(context, execute = startSupervisor) {
     },
   }
   const entries = [
-    ["doctor", "Diagnostics", "Read-only readiness and environment"],
+    ["doctor", "Diagnostics", "Read-only readiness, platform and Pair Device boundary"],
+    ["interview", "Model diagnosis (local first)", "Same nine questions; one authorized text request; no tools"],
+    ["modelAdvice", "Model capacity guidance", "Native catalog limits and variants; no automatic model switch"],
     ["plan", "Active profile", "Current supervisor capabilities"],
     ["catalog", "ChatGPT models", "Existing private OAuth profile"],
     ["ask", "ChatGPT text question", "Explicit approval; optional selected files"],

@@ -3,12 +3,27 @@ import { Instance } from "@opencode/core/instance/service"
 import { Permission } from "@opencode/core/permission"
 import { Tool } from "@opencode/core/tool"
 import { CodeModeCatalog } from "@opencode/core/codemode/catalog"
+import { SessionCompaction } from "@opencode/core/session/compaction"
 import type { Agent } from "@opencode/core/agent"
 import { Plugin } from "@opencode/core/plugin"
 import { OpenCode, Session, WorkspaceDriver } from "@opencode/sdk/effect"
 import { Deferred, Effect, Exit, Layer, Option, Scope } from "effect"
 
 type Overrides = NonNullable<NonNullable<Parameters<typeof OpenCode.create>[1]>["overrides"]>
+
+// Reuse native compaction, but do not start speculative background
+// inference in a supervisor-owned task. Foreground compaction still uses
+// the existing gateway, request policy and durable budget.
+export function supervisedCompactionOverride() {
+  const layer = SessionCompaction.node.mapLayer(nativeLayer =>
+    Layer.effect(SessionCompaction.Service, Effect.gen(function* () {
+      const native = yield* SessionCompaction.Service
+      yield* native.transform(editor => editor.configure({ background: false }))
+      return native
+    })).pipe(Layer.provide(nativeLayer)),
+  )
+  return SessionCompaction.node.replace(layer)
+}
 
 // Native catalog metadata, never a permission or a model request. Reuse the
 // pinned catalog's own summary instead of constructing another registry.

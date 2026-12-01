@@ -451,8 +451,26 @@ def history_pair(question, answer, max_bytes=None):
     return pair, "withheld" if withheld else "truncated"
 
 
+def revoke(options):
+    """Clear carried text under the existing private lock, without refund."""
+    if not options.confirm_revoke:
+        raise ChatDiagnostic("Explicit history revocation confirmation required.")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", options.model):
+        raise ValueError("invalid chat model")
+    with locked_state(options) as fd:
+        data = validate_state(load_state(fd), options)
+        data["history"] = []
+        save_state(fd, data)
+        return {"history_cleared": True, "pending": data["pending"],
+                "reserved_requests": data["reserved"], "request_limit": data["limit"],
+                "inference_requests": 0}
+
+
 def chat(options, infer=None):
     question = preflight(options, infer)
+    without = getattr(options, "without_history", False)
+    if without and options.approve_history:
+        raise ChatDiagnostic("Choose history approval or an explicitly history-free turn.")
     limits = history_limits()
     with locked_state(options) as fd:
         if options.new_session:
@@ -466,10 +484,10 @@ def chat(options, infer=None):
             raise ChatDiagnostic("Previous request outcome is uncertain. Inspect status and explicitly acknowledge it as consumed before continuing.")
         if data["reserved"] >= data["limit"]:
             raise ChatDiagnostic("Conversation request budget exhausted.")
-        if data["history"] and not options.approve_history:
+        if data["history"] and not options.approve_history and not without:
             raise ChatDiagnostic("Explicit approval to resend conversation history required.")
         previous_count = len(data["history"])
-        prompt, included = prompt_for(question, data["history"], budget=BUDGETS["selected"](options), limits=limits)
+        prompt, included = prompt_for(question, [] if without else data["history"], budget=BUDGETS["selected"](options), limits=limits)
         clean_orphaned_temporaries(fd)
         # Persist before dispatch. Release only on an explicit zero-dispatch
         # report from the trusted native owner; unknown failures stay pending.
