@@ -80,19 +80,28 @@ export function nativeReadProbe(settings:Settings, fixture?:Fixture) {
     const location=Location.Ref.make({directory:AbsolutePath.make(settings.directory),workspaceID})
     yield* host.sessions.create({id:sessionID,title:"CLI_OPEN synthetic read probe",location})
     yield* Effect.addFinalizer(()=>sessionRemoved?Effect.void:host.sessions.remove({sessionID}).pipe(Effect.ignore))
-    const available=yield* host.model.list({location})
+    // The synthetic provider is fixed in this host's explicit configuration,
+    // as in task_run.ts. Native session resolution still has to select it.
+    // Account-backed admission instead requires the connected native catalog.
+    let upstreamModel=settings.model
     if (!fixture) {
-      const integration=yield* host.integration.get({integrationID:"openai" as never,location})
+      const catalogLocation=Location.Ref.make({directory:AbsolutePath.make(settings.directory)})
+      const available=yield* host.model.list({location:catalogLocation})
+      const integration=yield* host.integration.get({integrationID:"openai" as never,location:catalogLocation})
       if (integration.data.connections.length!==1 || integration.data.connections[0].type!=="credential" ||
           integration.data.connections[0].method!=="oauth") throw new Error("dedicated native sign-in required")
+      const selected=available.data.find(m=>m.providerID===provider && m.id===settings.model && m.enabled!==false &&
+        (m.type===undefined || m.type==="chat"))
+      if (!selected?.modelID) throw new Error("native probe catalog model unavailable")
+      upstreamModel=selected.modelID
     }
-    const selected=available.data.find(m=>m.providerID===provider && m.id===settings.model && m.enabled!==false &&
-      (m.type===undefined || m.type==="chat"))
-    if (!selected?.modelID || blockedFetches) throw new Error("native probe model admission failed")
+    // No pre-admission inference was dispatched. Native discovery may try a
+    // disabled fetch; do not mistake a blocked attempt for provider traffic.
+    if (blockedFetches) console.error("Native probe pre-admission fetch attempts blocked: "+blockedFetches)
     const registry=yield* host.inspectRegistry(sessionID,permissions)
     if (registry.status!=="observed" || registry.snapshot.length!==1 || registry.snapshot[0]!=="read")
       throw new Error("native probe registry scope mismatch")
-    gate=createReadProbeGate({model:selected.modelID,marker,deadline,spoolDirectory:settings.directory,
+    gate=createReadProbeGate({model:upstreamModel,marker,deadline,spoolDirectory:settings.directory,
       reserve:(round:number)=>reserve(settings.state,round),readObserved:()=>reads,...(fixture?{send:fixture.send}:{})})
     const active=gate
     yield* Effect.addFinalizer(()=>Effect.sync(()=>active.close()))
