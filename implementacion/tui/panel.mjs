@@ -148,6 +148,16 @@ export function formatRequestMeasurement(native) {
     "\nEstimated input size: ~" + estimate + " tokens (4 B/token heuristic; not provider usage)."
 }
 
+export function formatLocalPromptMeasurement(report) {
+  if (report?.scope !== "local-chat-prompt") return ""
+  const {before_bytes: before, after_bytes: after, saved_bytes: saved} = report
+  if (![before, after, saved].every(value => Number.isSafeInteger(value) && value >= 0) ||
+      before > 4096 || after > before || saved !== before - after)
+    return "\nLocal prompt measurement: unavailable."
+  return "\nLocal prompt encoding: " + before + " B → " + after +
+    " B (" + saved + " B saved; not provider tokens)."
+}
+
 export function registerPanel(context, execute = startSupervisor) {
   const config = context.options
   const dialog = context.ui.dialog
@@ -187,7 +197,7 @@ export function registerPanel(context, execute = startSupervisor) {
         "\nRegistry: " + clean(String(native.registry?.status ?? "unavailable")) +
         "; registration is not permission."
       : ""
-    await dialog.alert({ title, message: clipped(summary) + usage + clipped(observation, 600) + formatRequestMeasurement(native) + "\n\nPrivate report: " + result.path })
+    await dialog.alert({ title, message: clipped(summary) + usage + clipped(observation, 600) + formatRequestMeasurement(native) + formatLocalPromptMeasurement(data.local_prompt_measurement) + "\n\nPrivate report: " + result.path })
   }
   const model = async () => {
     if (!config.profile) throw new Error("Relaunch with --profile pointing to the existing private OAuth profile.")

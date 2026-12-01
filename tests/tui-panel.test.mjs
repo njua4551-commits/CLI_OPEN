@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { registerPanel, formatRequestMeasurement } from "../implementacion/tui/panel.mjs"
+import { registerPanel, formatRequestMeasurement, formatLocalPromptMeasurement } from "../implementacion/tui/panel.mjs"
 
 function fixture(action, prompts = [], selections = [], approvals = [], recommendation = "ok", resultData = undefined) {
   const calls = [], alerts = [], toasts = []
@@ -262,4 +262,20 @@ test("older and malformed reports do not fabricate usage or render private data"
   const bad={...measurementFixture,last:{...measurementFixture.last,delta_bytes:"private-fixture"}}
   assert.equal(formatRequestMeasurement({request_measurement:bad}),"\nContext measurement: unavailable.")
   assert.equal(formatRequestMeasurement({request_measurement:{scope:"accepted-policy-objects",last:null}}),"\nContext measurement: unavailable.")
+})
+
+test("local prompt byte savings use the existing panel without a new dispatch", async()=>{
+  const metric={scope:"local-chat-prompt",before_bytes:320,after_bytes:240,saved_bytes:80}
+  const x=fixture(["local"],["a.py","inspect"],["read-only","small"],[true],"ok",{
+    local_prompt_measurement:metric,
+  })
+  await x.open()
+  assert.equal(x.calls.length,1)
+  assert.match(x.alerts[0].message,/320 B → 240 B/)
+  assert.match(x.alerts[0].message,/80 B saved; not provider tokens/)
+})
+test("local prompt display accepts old reports and rejects malformed metrics",()=>{
+  assert.equal(formatLocalPromptMeasurement(undefined),"")
+  assert.equal(formatLocalPromptMeasurement({scope:"local-chat-prompt",before_bytes:320,after_bytes:240,saved_bytes:999}),"\nLocal prompt measurement: unavailable.")
+  assert.equal(formatLocalPromptMeasurement({scope:"local-chat-prompt",before_bytes:"private-fixture",after_bytes:240,saved_bytes:80}),"\nLocal prompt measurement: unavailable.")
 })
