@@ -1,3 +1,7 @@
+## R1 narrowed task admission correction
+
+On 93131fd, CI 46576966298 passed portable and Linux but failed OpenCode in the new narrowed project fixture at gateway admission. Inspection of Ledger.open identified the missing exact-key contract: the owner now persists allowed_tools but the gateway rejected that field. Extend the existing ledger validation only for a fresh enforced selected-project instruction and the four canonical read/search subsets (plus a separately validated selected local Responses skill). Reject recovery, remote, MCP, batch, delegation, missing read, unknown and duplicate names. Require an instruction before narrowing. Preserve the independent native permissions, provider filtering and all existing admission checks. Add direct offline ledger tests and verify the persisted subset in the existing native integration fixture. No real inference or quota consumed. New exact-SHA CI must pass before integration; local/OAuth tool qualification remains pending.
+
 ## R1 selective scope and guided OAuth candidate
 
 The operator's real report on 71400860d49df32a9b1902cc160bc1f12f426990 observed 65 registered native names, zero callable tools, a zero-inference discovery (9.981s) and a single verified OAuth text interview (972 input / 1494 output, 29.874s). All three CI jobs passed on that SHA. The independent clean registry is not the authenticated provider's callable inventory. Raw private reports were not retrieved here.

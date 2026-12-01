@@ -104,6 +104,20 @@ class Ledger:
                             or not 1 <= delegation.get("observation_bytes", 1024) <= 16384):
                         raise ValueError("invalid local delegation binding")
                     fields.add("delegation")
+            if isinstance(binding, dict) and "allowed_tools" in binding:
+                # This optional binding records a narrowed fresh project profile.
+                # Never accept it for recovery, remote, MCP, batch or delegation.
+                tools = binding["allowed_tools"]
+                skill = ["skill"] if "skills_sha256" in fields else []
+                expected = [list(search) + ["read"] + skill
+                            for search in ((), ("glob",), ("grep",), ("glob", "grep"))]
+                if (not create or scope != "project:read" or "prompt_sha256" not in fields
+                        or binding.get("resource_mode") != "enforce"
+                        or any(key in binding for key in ("remote_url", "delegation", "read_batch",
+                                                         "read_batch_output_bytes", "receipts", "max_mcp_calls"))
+                        or not isinstance(tools, list) or tools not in expected):
+                    raise ValueError("invalid narrowed project tool binding")
+                fields.add("allowed_tools")
             if isinstance(binding, dict) and "remote_url" in binding:
                 if (not create or scope != "read:input.txt" or binding.get("resource_mode") != "enforce"
                         or not isinstance(binding["remote_url"], str)

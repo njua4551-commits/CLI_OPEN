@@ -282,7 +282,7 @@ def run_owned(options, sandbox, stack):
     delegated = getattr(options, "delegate", [])
     search_tools = getattr(options, "search_tools", None)
     if search_tools is not None and (
-        informational or not getattr(options, "include", []) or options.recover
+        informational or instruction is None or not getattr(options, "include", []) or options.recover
         or options.remote_url is not None or options.approve_remote or options.synthetic_mcp
         or code_mode or delegation != "off" or getattr(options, "propose_edit", None) is not None
         or getattr(options, "structured_proposal", False)

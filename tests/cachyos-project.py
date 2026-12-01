@@ -101,6 +101,10 @@ def main():
             assert narrow.returncode == 0, narrow.stderr
             report = json.loads(narrow.stdout)
             assert report["answer"] == MARKER and report["reads"] == 1
+            import sqlite3
+            with sqlite3.connect(root / "narrow" / "task.sqlite") as db:
+                binding = json.loads(db.execute("SELECT binding FROM task_owner").fetchone()[0])
+                assert binding["allowed_tools"] == ["read"]
             native = report["native_capabilities"]
             assert native["first_request"]["exposed"] == native["first_request"]["callable"] == ["read"]
             if native["registry"]["status"] == "observed":
