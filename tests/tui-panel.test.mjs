@@ -20,7 +20,9 @@ function fixture(action, prompts = [], selections = [], approvals = [], recommen
     calls.push({ config, argv, input, memory })
     return { cancel() {}, done: Promise.resolve({ path: "/reports/test.json",
       data: argv[0] === "chatgpt-models" ? { models: [{ id: "fixture", upstream: "fixture" }] } :
-        argv.includes("--guided") ? { answer: "recommendation", guidance: JSON.parse(recommendation) } :
+        // Account guidance has its own synthetic JSON fixture. Local chat
+        // guidance is already parsed by local_chat.py and arrives in resultData.
+        argv[0] === "chatgpt-ask" && argv.includes("--guided") ? { answer: "recommendation", guidance: JSON.parse(recommendation) } :
         { answer: argv.includes("--informational") && calls.length === 1 ? recommendation : "ok", ...resultData } }) }
   }
   const dispose = registerPanel(context, execute, () => "Fixed neutral interview")
@@ -438,6 +440,8 @@ test("quick text turns reuse one initial consent and one request each",async()=>
   assert(x.calls[0].argv.includes("--new-session"))
   assert(!x.calls[1].argv.includes("--new-session"))
   assert(x.calls.every(call=>!call.argv.some(arg=>arg.startsWith("--include"))))
+  assert.equal(x.alerts.length,2)
+  assert(!x.toasts.some(toast=>toast.variant==="error"))
 })
 test("quick scope request only runs approved selected files",async()=>{
   const result={guidance:{kind:"request",capability:"selected-files",reason:"Need source context"},reserved_turns:1,turn_limit:12}
@@ -452,6 +456,8 @@ test("quick scope request only runs approved selected files",async()=>{
   assert(!x.calls[1].argv.includes("--guided"))
   assert(!x.calls[1].argv.includes("--new-session"))
   assert.equal(x.calls[0].input,x.calls[1].input)
+  assert.equal(x.alerts.length,1)
+  assert(!x.toasts.some(toast=>toast.variant==="error"))
 })
 test("quick unsupported scope and exhausted budget cannot dispatch tools",async()=>{
   for(const result of [
@@ -462,6 +468,12 @@ test("quick unsupported scope and exhausted budget cannot dispatch tools",async(
     const x=fixture([],["a.py"],[],[true,true],"ok",result,quickBinding)
     await quickCommand(x).run("inspect")
     assert.equal(x.calls.length,1)
+    if (result.guidance.approved) {
+      assert.equal(x.toasts.at(-1).variant,"error")
+    } else {
+      assert.equal(x.alerts.length,1)
+      assert(!x.toasts.some(toast=>toast.variant==="error"))
+    }
   }
 })
 test("quick missing binding or declined initial consent performs no inference",async()=>{
