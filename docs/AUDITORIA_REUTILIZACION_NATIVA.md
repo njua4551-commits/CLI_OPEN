@@ -102,3 +102,43 @@ Per-commit gate: focused unit/negative fixtures, then exact SHA CI and local sui
 ## Decision before code changes
 
 Do R1 (native context + observable fact source) and R2 (transport boundary audit/adapter) before a broader migration. Prefer completing the existing authorized one-request interview on the known baseline separately from refactor experiments; do not require Qwen to pass to run the diagnostic interview. Keep official qualification strict. The refactor can be large in aggregate but should not be a single unreviewable commit. No source removal, main movement, OAuth inference, or automejora is authorized by this audit itself.
+
+## Mandatory implementation contract — native first, not native only (2026-11-30)
+
+This is a standing policy for all approved work, not authorization to advance a phase. The decision register above remains the detailed source map; preserve F0–F7 and the classifications in MATRIZ_F7.md. Before changing a subsystem, inspect the exact SDK revision in implementacion/pins.json and its actual checked-out source; do not infer an API from a different release, documentation alone, or another agent's report.
+
+| Action | Meaning and required proof |
+|---|---|
+| REUSE (EXISTENTE / CONFIGURABLE) | Use the native capability directly or configure it. Record the exact native symbol, path, revision and test. No parallel implementation. |
+| IMPROVE / EXTEND (EXTENSIBLE / PARCIAL) | Prefer a supported SDK/plugin hook, then a thin pinned adapter. Keep one owner for session, tool, provider, context and lifecycle state. Document the gap, additional policy, failure behavior and parity tests. |
+| CREATE (AUSENTE) | Only after a source inventory and a negative capability finding show that configuration or extension cannot meet the approved requirement. Keep the component narrow, with explicit ownership and interface. Obtain approval for architecture changes. |
+| REPLACE / REMOVE | Last resort; provide a measured reason, differential positive/negative tests, migration and rollback. Never remove a stronger guard just because native code accepts the ordinary case. |
+| DEFER / REJECT (APLAZADA / RECHAZADA) | Record blocker, evidence, next gate and the reason no implementation is allowed now. |
+
+### Ownership and improvement map
+
+| Area | Native owner / reuse | CLI_OPEN responsibility / permitted improvement |
+|---|---|---|
+| Agent loop, model resolution, provider authentication | OpenCode SDK, native provider catalog, session runner and variants | Explicit provider/model/destination consent, profile scope, budgets and capability checks; no credential extraction, alternate sign-in, account restrictions bypass or silent fallback. |
+| Tools, skills, MCP, Code Mode | Native Tool.Service, read/glob/grep, native MCP and skill registry, Tool.check | Scoped exposure and resource authorization, bounded read batches, trusted discovery, evidence; no second tool executor/registry or unrestricted execute. |
+| Sessions, history, context, compaction | Native session/message/history/context and compaction services | Selective project facts with provenance and expiry, bounded context and consent, deterministic deduplication only when semantics and privacy are preserved. Measure matched tasks, including compaction and retries. No competing transcript database for native session history. |
+| HTTP/SSE and model tool calls | Native provider integration, transport, protocol lowering and execution | Independent dispatch reservation, exact model/destination, strict full-stream verification, correlation, no replay before validation, byte/time/event limits and sanitized diagnostics. Reuse native framing only after differential equivalence; keep separate local, stateless account-text and experimental native-account contracts. |
+| Usage, cost, routing | Native catalog, variant and usage metadata | Shared durable task budgets, advisory routing, cost estimates explicitly distinct from provider billing and unknown plan quota; no automatic provider switch. |
+| TUI, web, Pair Device | Original native UI, pairing, session events and commands | Improve existing UX and expose scoped supervisor status/approval/cancel. Preserve pairing and authentication; do not expose ordinary composer as supervised until boundary tests pass. No second TUI or remote command service. |
+| Jobs, subagents, background | Native jobs, child sessions, automation and cancellation | Aggregate limits, explicit admission, isolated work, bounded reports; no second scheduler or silent restart after uncertain effects. |
+| Workspace, editing, formatter, Git | Native workspace/worktree, file tools, formatting and VCS where suitable | Independent isolation, reviewed candidate diff, exact digest, fixed validation, rollback and publication consent. Worktree alone is not an OS sandbox. |
+| OS integration and safety | Native platform/environment drivers and SDK lifecycle | Per-platform resource/isolation adapters, runtime integrity, admission, durable receipts and release qualification are legitimate project-owned components. Linux success is not Windows/macOS/WSL qualification. Fail closed for unsupported protections. |
+
+### Required change record and acceptance gate
+
+For every nontrivial change, record in docs/DECISIONES.md or the relevant existing decision entry: requirement and classification; pinned upstream source/symbol and existing local owner; missing behavior; chosen extension point and alternatives rejected; affected contracts and permissions; positive and negative tests; compatibility/rollback; actual metrics and remaining uncertainty. Do not duplicate this audit in another architecture file. Update its decision register when evidence changes. Use a small reversible diff and the existing test harness, with no real inference unless separately authorized.
+
+Review native CLI/TUI, OAuth text, local inference, MCP/skills, Pair Device, permissions, persistence and cancellation for affected regressions. Run the relevant offline tests and exact-SHA CI (portable, Linux, OpenCode); use the pinned SDK fixture for SDK changes. A synthetic pass is not a real-provider pass. A source inspection is not an executed test. Record blocked platform or provider qualifications explicitly. Do not claim that all features are protected merely because unrelated tests passed. Do not remove compatibility adapters or old working routes until equivalent behavior, limits and rollback are demonstrated. Any pin upgrade is a separate reviewed change with upstream diff, lock/artifact integrity and full affected regressions.
+
+### R2 case study: contract alignment without relaxation
+
+At c82536b, readArgs is called by createReadProbeGate AFTER verifyToolStream returns, after stage becomes stream-validation. A report ending at provider-dispatch with HTTP 200 and pending validation/replay cannot establish a readArgs rejection, nor establish successful MIME or SSE parsing. The second operator-supplied audit offered no captured sanitized argument classification or executed failing fixture; grep is source inspection, not a regression test. Its proposed change would also drop unknown-key rejection, safe-integer checks and the upper read bound.
+
+Pinned upstream [read.ts](https://github.com/anomalyco/opencode/blob/c0ad18b402eb2827fc1ee71c171b1177b3fc02d1/packages/core/src/tool/plugin/read.ts#L23-L31) explicitly describes offset as 1-based and limit as capped at 2000; its execute rejects zero limit. The synthetic one-line workspace is narrower than the general native tool by design. scopeRead currently narrows path; if a subsequent exact-stage diagnostic proves a read contract mismatch, prefer aligning the projected native schema/description with the same existing probe policy and testing the actual SDK lowering, not broadening the accepted scope. Retain exact input.txt, offset omitted/null or 1, bounded positive safe-integer limit and known keys until a reviewed equivalent contract is proven. No code change is authorized by this case study. scopeNativeTools, inspectRequest, verifyToolStream, scopeRead and bounded are CLI_OPEN-owned guards/helpers, not upstream OpenCode APIs. The native SDK already resolves account models from its catalog; the test fixture uses its own explicit synthetic provider.
+
+08f7313 and d62404d already add classified response-stage diagnostics and exact-ID cleanup verification. Audit and test those commits before another live probe. New evidence must report the actual stage/check, sanitized media class, bytes/events/completion, read count, reservations and cleanup separately. Never remove the dispatch receipt to make cleanup appear successful. R2 account tool execution and V1 remain unqualified. No new real inference is authorized by this policy.

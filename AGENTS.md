@@ -18,9 +18,17 @@ Preserve F0–F7, original OpenCode capabilities, and existing protections. Make
 - At the close of an approved phase, update `ESTADO.md` with SHA, phase, changes, tests, evidence, limits, pending items, and the next gate. Present the diff for review. Leave `ESTADO.md` untouched during initial inspection.
 - Use English for project-owned engineering content. Preserve original user requests and external content. Respond in the user's language as appropriate.
 
+## Mandatory native-first engineering gate
+
+- Read `docs/AUDITORIA_REUTILIZACION_NATIVA.md` (including its mandatory implementation contract) and `docs/MATRIZ_F7.md` before proposing or changing a subsystem. Verify the exact pin in `implementacion/pins.json` against native source, not just documentation or an agent report.
+- Reuse/configure native capabilities first; improve/extend through existing SDK/plugin hooks second; introduce a narrow project component only for a demonstrated gap. No second agent loop, session engine, tool registry, MCP client, general transport, scheduler, TUI or pairing system. Preserve the existing F7 classification vocabulary.
+- Record native source/symbol, local owner, gap, extension point, rejected alternatives, policy invariants, tests and rollback in the existing decision register. Stronger supervisor security, durable budgets and evidence are legitimate project responsibilities; native functionality alone does not prove equivalent protections.
+- Protect native and supervised paths separately. Run focused positive/negative regressions and exact-SHA CI; distinguish source inspection, synthetic tests and real-provider qualification. Pin upgrades and architectural replacements require separate review. No new live inference or phase advancement without authorization.
+- Never loosen permissions, bounds, model/destination binding or stream verification merely to make a probe pass. Align projected schemas with approved scope and test native lowering before changing acceptance.
+
 ## Documentation map
 
-- State and checkpoint: `ESTADO.md`. Continuity: `CONTINUAR.md`. Roadmap and gates: `PLAN_PARA_CODEX.md`. Architecture and decisions: `docs/DECISIONES.md`. Tests and evidence: `docs/PRUEBAS.md`. Changes: `docs/CAMBIOS.md`. F7 matrix: `docs/MATRIZ_F7.md`. Technical report: `INFORME_TECNICO.md`.
+- State and checkpoint: `ESTADO.md`. Continuity: `CONTINUAR.md`. Roadmap and gates: `PLAN_PARA_CODEX.md`. Architecture and decisions: `docs/DECISIONES.md`. Tests and evidence: `docs/PRUEBAS.md`. Changes: `docs/CAMBIOS.md`. F7 matrix: `docs/MATRIZ_F7.md`. Technical report: `INFORME_TECNICO.md`. Mandatory native-first architecture and ownership register: `docs/AUDITORIA_REUTILIZACION_NATIVA.md`.
 - Use existing files. Avoid duplicate state, architecture, roadmap, and audit documents.
 - Consult `ESTADO.md` for verified capabilities, pending gates, and checkpoint revisions.
 

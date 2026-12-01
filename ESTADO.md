@@ -1,3 +1,9 @@
+## Native-first architecture policy — documentation checkpoint
+
+The mandatory native-first contract is now in [AGENTS.md](AGENTS.md) and [docs/AUDITORIA_REUTILIZACION_NATIVA.md](docs/AUDITORIA_REUTILIZACION_NATIVA.md). R2.1 report on c82536b does not prove readArgs was reached; preserve the existing read bounds. Current runtime baseline d62404d includes 08f7313 diagnostics and exact-ID cleanup. Next gate: validate the current SHA offline, then obtain separate approval for any real probe. No new runtime change, test execution or inference in this documentation checkpoint; existing qualification status unchanged.
+
+---
+
 ## R2 account read probe: header-stage diagnosis and bounded correction
 
 Operator-supplied Freebuff report on c82536b1f048d4b5b259b375d8fa82647064a319: all three CI profiles and the local portable/native deterministic fixtures passed. One real account-backed probe reserved dispatch 1, observed HTTP 200, then failed with stage provider-dispatch, validation pending and replay pending. No second request, zero native reads, no verified token totals, no independently confirmed cleanup. The original report does not establish SSE content or the root cause. Inspection confirms that the probe already used scopeNativeTools, inspectRequest and verifyToolStream; parallel_tool_calls was already accepted. The old stage assignment occurred after the HTTP/media-type check. A nonmatching Content-Type is the strongest code-supported hypothesis, not a confirmed provider behavior.
