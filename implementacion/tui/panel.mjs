@@ -347,6 +347,31 @@ export function registerPanel(context, execute = startSupervisor) {
       if (files.length) argv.push("--source=" + absolute(config.project), ...filesArgs(files))
       await show("ChatGPT answer", await run(argv, prompt))
     },
+    async guidedAccount() {
+      const selected = await model()
+      const prompt = await ask("Guided ChatGPT task", "Describe the task without secrets. No files are sent initially.")
+      const common = ["chatgpt-ask", ...profileArgs(selected), "--prompt-stdin", ...accountFlags, "--seconds=240"]
+      await confirm("Authorize one account-backed request using " + selected +
+        ".\nIt can answer or request additional scope. No files or tool execution. No strict provider output-token cap.")
+      const initial = await run([...common, "--guided"], prompt)
+      const decision = initial.data.guidance
+      if (decision?.kind !== "request") {
+        await show("Guided ChatGPT result", initial)
+        return
+      }
+      if (decision.capability === "reviewed-development") {
+        await show("Development requires separate reviewed workflow (not started)", initial)
+        notify("Use ChatGPT development and correction to select files and an approved validator.")
+        return
+      }
+      if (decision.capability !== "selected-files") throw new Error("Unsupported capability request; no action started.")
+      const files = relativeFiles(await ask("Requested selected-file context",
+        clipped(decision.reason, 512) + "\nChoose only project-relative files; model cannot select paths."))
+      await confirm("Authorize a SECOND account-backed request to " + selected +
+        ".\nDisclose selected file snapshots: " + files.join(", ") +
+        "\nNo native tool execution, no edits, no additional requests.")
+      await show("Guided ChatGPT answer", await run([...common, "--source=" + absolute(config.project), ...filesArgs(files)], prompt))
+    },
     async chat() {
       const selected = await model()
       const mode = await select("Bounded local text conversation", [
@@ -456,6 +481,7 @@ export function registerPanel(context, execute = startSupervisor) {
     ["plan", "Active profile", "Current supervisor capabilities"],
     ["catalog", "ChatGPT models", "Existing private OAuth profile"],
     ["ask", "ChatGPT text question", "Explicit approval; optional selected files"],
+    ["guidedAccount", "ChatGPT guided task (preview)", "Answer or request selected files; explicit second approval"],
     ["chat", "ChatGPT conversation", "Bounded local continuity"],
     ["local", "Local supervised tools", "Read, search, Code Mode, selected skills or workers"],
     ["guided", "Guided local task (preview)", "Model recommends a read-only profile; user approves exact scope"],

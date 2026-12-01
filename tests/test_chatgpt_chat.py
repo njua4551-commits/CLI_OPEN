@@ -72,6 +72,42 @@ class ChatTests(unittest.TestCase):
             self.module["ask"](self.opts(discover_capabilities=True, source=self.root, include=["file"]), infer)
         self.assertEqual(len(self.calls), 2)
 
+    def test_guided_single_request_is_inert_and_compact(self):
+        options = self.opts(guided=True)
+        def infer(native, prompt):
+            self.calls.append((native, prompt))
+            self.assertFalse(native.discover_capabilities)
+            self.assertIn("selected-files", prompt)
+            self.assertNotIn("browser_navigate", prompt)
+            return {"answer": '{"kind":"request","capability":"selected-files","reason":"Need code"}', "requests": 1}
+        result = self.module["ask"](options, infer)
+        self.assertEqual(result["guidance"]["capability"], "selected-files")
+        self.assertTrue(result["requires_operator_approval"])
+        self.assertFalse(result["action_executed"])
+        self.assertFalse(result["native_tools"])
+        self.assertEqual(len(self.calls), 1)
+        self.assertFalse(self.opts().state.exists())
+        for extra in ({"source": self.root, "include": ["a.py"]},
+                      {"approve_chatgpt": False}, {"discover_capabilities": True}):
+            with self.assertRaises(ValueError):
+                self.module["ask"](self.opts(guided=True, **extra), infer)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_guidance_answers_or_rejects_untrusted_action_fields(self):
+        catalog = {"selected-files": "read-only"}
+        parse = self.module["parse_guidance"]
+        self.assertEqual(parse('{"kind":"answer","text":"OK"}', catalog)["text"], "OK")
+        for answer in ('{"kind":"request","capability":"shell","reason":"run"}',
+                       '{"kind":"request","capability":"selected-files","reason":"read","path":"outside"}',
+                       '{"kind":"request","capability":"selected-files","reason":"read","approved":true}',
+                       '{"kind":"request","capability":"shell","capability":"selected-files","reason":"x"}'):
+            with self.assertRaises(ValueError):
+                parse(answer, catalog)
+        result = self.module["ask"](self.opts(guided=True), self.infer)
+        self.assertEqual(result["guidance"], {"kind": "invalid"})
+        self.assertFalse(result["action_executed"])
+        self.assertEqual(result["requests"], 1)
+
     def test_approved_selected_source_only(self):
         source = self.root / "project"
         source.mkdir()

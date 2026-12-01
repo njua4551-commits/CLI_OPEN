@@ -230,8 +230,11 @@ def main(argv=None, *, local_stage=False):
         command.add_argument("--accept-plan-output", action="store_true")
     ask.add_argument("--source", type=Path)
     ask.add_argument("--include", action="append", default=[])
-    ask.add_argument("--discover-capabilities", action="store_true",
-                     help="Include observed clean native registry names; no tools or selected files")
+    ask_mode = ask.add_mutually_exclusive_group()
+    ask_mode.add_argument("--discover-capabilities", action="store_true",
+                          help="Include observed clean native registry names; no tools or selected files")
+    ask_mode.add_argument("--guided", action="store_true",
+                          help="Answer or recommend an existing OAuth workflow; no automatic execution")
     chat.add_argument("--state", type=Path, required=True, help="Dedicated private conversation directory")
     chat.add_argument("--new-session", action="store_true")
     chat.add_argument("--max-requests", type=int, help="Required on creation; immutable lifetime request budget")

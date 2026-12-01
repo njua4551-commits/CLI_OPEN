@@ -63,6 +63,32 @@ def authorized_tools(*, informational=False, project=False, responses=False, ski
     return names
 
 
+def oauth_guidance_catalog():
+    """Existing OAuth routes only; not a tool registry or an execution grant."""
+    return {
+        "selected-files": "Operator selects project files and approves disclosure and one additional text request; supervisor supplies bounded snapshots, not native tool calls.",
+        "reviewed-development": "Operator separately starts chatgpt-develop with selected files, budget and fixed validator; reviewed proposal, isolated validation, no automatic publication.",
+    }
+
+
+def discovery_requirements():
+    rows = {row["name"]: row["detail"] for row in inventory()}
+    return {
+        "local_profiles": {
+            "read": {"profile": "file-read/project-read", "requires": rows["read"], "executor": "native OpenCode"},
+            "glob": {"profile": "project-read", "requires": rows["glob"], "executor": "native OpenCode"},
+            "grep": {"profile": "project-read", "requires": rows["grep"], "executor": "native OpenCode"},
+            "skill": {"profile": "local Responses", "requires": rows["skill"], "executor": "native OpenCode"},
+            "run_read_batch": {"profile": "local Responses Code Mode", "requires": rows["run_read_batch"], "executor": "bounded native Code Mode"},
+            "subagent": {"profile": "local delegated read", "requires": rows["subagent"], "executor": "supervisor via native child sessions"},
+        },
+        "oauth_routes": oauth_guidance_catalog(),
+        "approval": "Operator grants scope and disclosure; supervisor enforces. None of these are callable tools in OAuth text.",
+        "mcp": rows["mcp"],
+        "unqualified": "Native OAuth tool sessions, external MCP, shell/write/patch tool execution and privilege broker.",
+    }
+
+
 def inventory(*, informational=False, project=False, responses=False, skills=(), code_mode=False, mcp=None):
     """Describe every relevant capability without implying execution authority."""
     tools = authorized_tools(informational=informational, project=project, responses=responses,

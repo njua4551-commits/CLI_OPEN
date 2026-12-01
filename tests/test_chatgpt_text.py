@@ -68,6 +68,20 @@ class ChatGPTTextTests(unittest.TestCase):
         self.assertEqual(json.loads(line.split(": ", 1)[1]),
                          ["glob", "grep", "skill", "run_read_batch", "subagent"])
 
+    def test_full_discovery_adds_profile_requirements_only_on_request(self):
+        budget = self.module["BUDGETS"]["selected"]()
+        pins = {"sdk_revision": "abcdef123456"}
+        options = SimpleNamespace(model="fixture", seconds=240)
+        plain = self.module["identity_prompt"](options, "Question", budget, pins)
+        options.discover_capabilities = True
+        scoped = self.module["identity_prompt"](options, "Question", budget, pins)
+        self.assertNotIn("Supervisor profile requirements", plain)
+        self.assertIn("Supervisor profile requirements", scoped)
+        self.assertIn("--include", scoped)
+        self.assertIn("bounded native Code Mode", scoped)
+        self.assertIn("supervisor via native child sessions", scoped)
+        self.assertEqual(scoped.count("[CLI_OPEN supervisor context]"), 1)
+
     def test_oauth_identity_is_bounded_with_long_model_and_maximum_request_budget(self):
         budget = self.module["BUDGETS"]["selected"](SimpleNamespace(request_bytes=1048576))
         options = SimpleNamespace(model="m" * 96, seconds=300)

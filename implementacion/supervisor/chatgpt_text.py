@@ -145,7 +145,11 @@ def identity_prompt(options, prompt, budget, pins):
         isolation="text only; no filesystem, shell, web or execution",
         memory="stateless bridge; supplied context/history only; no live memory", text_only=True,
     )
-    combined = block + "\n[end CLI_OPEN supervisor context]\n\nTask input follows:\n" + prompt
+    details = ""
+    if getattr(options, "discover_capabilities", False):
+        details = ("Supervisor profile requirements (descriptive, not permission):\n"
+                   + json.dumps(capabilities["discovery_requirements"](), separators=(",", ":")) + "\n\n")
+    combined = block + "\n[end CLI_OPEN supervisor context]\n\n" + details + "Task input follows:\n" + prompt
     BUDGETS["check_prompt"](combined, budget)
     return combined
 

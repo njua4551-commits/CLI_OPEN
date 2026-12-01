@@ -20,6 +20,7 @@ function fixture(action, prompts = [], selections = [], approvals = [], recommen
     calls.push({ config, argv, input, memory })
     return { cancel() {}, done: Promise.resolve({ path: "/reports/test.json",
       data: argv[0] === "chatgpt-models" ? { models: [{ id: "fixture", upstream: "fixture" }] } :
+        argv.includes("--guided") ? { answer: "recommendation", guidance: JSON.parse(recommendation) } :
         { answer: argv.includes("--informational") && calls.length === 1 ? recommendation : "ok" } }) }
   }
   const dispose = registerPanel(context, execute)
@@ -56,6 +57,40 @@ test("account question uses stdin, explicit file selection and both approvals", 
   assert(!call.argv.includes("question"))
   assert(call.argv.includes("--include=a.py") && call.argv.includes("--include=b.py"))
   assert(call.argv.includes("--approve-chatgpt") && call.argv.includes("--accept-plan-output"))
+})
+
+test("guided account question uses one request when no additional scope is needed", async () => {
+  const x = fixture(["guidedAccount"], ["question"], ["fixture"], [true], JSON.stringify({kind:"answer", text:"ok"}))
+  await x.open()
+  assert.equal(x.calls.length, 2)
+  assert(x.calls[1].argv.includes("--guided"))
+})
+
+test("guided account request cannot disclose files without second approval", async () => {
+  const x = fixture(["guidedAccount"], ["inspect", "a.py"], ["fixture"], [true, false],
+    JSON.stringify({kind:"request", capability:"selected-files", reason:"Need source"}))
+  await x.open()
+  assert.equal(x.calls.length, 2)
+  assert(x.calls[1].argv.includes("--guided"))
+  assert(!x.calls[1].argv.some(a => a.startsWith("--include")))
+})
+
+test("guided account approved second request uses only operator-selected files", async () => {
+  const x = fixture(["guidedAccount"], ["inspect", "a.py"], ["fixture"], [true, true],
+    JSON.stringify({kind:"request", capability:"selected-files", reason:"Need source"}))
+  await x.open()
+  assert.equal(x.calls.length, 3)
+  assert(x.calls[2].argv.includes("--include=a.py"))
+  assert(!x.calls[2].argv.includes("--guided"))
+  assert.equal(x.calls[2].input, "inspect")
+})
+
+test("guided account development recommendation never runs development automatically", async () => {
+  const x = fixture(["guidedAccount"], ["improve"], ["fixture"], [true],
+    JSON.stringify({kind:"request", capability:"reviewed-development", reason:"Need proposal"}))
+  await x.open()
+  assert.equal(x.calls.length, 2)
+  assert(x.alerts[0].title.includes("not started"))
 })
 
 test("local Code Mode keeps the supervisor as sole task owner", async () => {
