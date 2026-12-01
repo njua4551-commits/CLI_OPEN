@@ -295,8 +295,11 @@ test("context metrics are hidden by default even in structured previews", async(
   }
 })
 test("display settings toggle metrics on and off without supervisor calls",async()=>{
-  const x=fixture(["settings","on","local","settings","off","local"],
-    ["a.py","inspect","a.py","inspect"],["read-only","small","read-only","small"],
+  // fixture consumes action before selections for every dialog, not just
+  // the control center. Supply all selections in chronological order.
+  const choices=["settings","on","local","read-only","small","settings","off","local","read-only","small"]
+  const x=fixture(choices,
+    ["a.py","inspect","a.py","inspect"],[],
     [true,true],"ok",{native_capabilities:{request_measurement:measurementFixture},
       local_prompt_measurement:{scope:"local-chat-prompt",before_bytes:320,after_bytes:240,saved_bytes:80}})
   await x.open()
@@ -310,4 +313,15 @@ test("display settings toggle metrics on and off without supervisor calls",async
   await x.open()
   assert.equal(x.calls.length,2)
   assert.doesNotMatch(x.alerts[1].message,/Context \(last|Local prompt encoding/)
+  assert.deepEqual(choices,[])
+  for (const call of x.calls) {
+    assert.equal(call.argv[0],"run")
+    assert(call.argv.includes("--search-tools=none"))
+    assert(call.argv.includes("--budget-profile=small"))
+    assert.equal(call.input,"inspect")
+  }
+  assert.deepEqual(x.toasts.filter(t=>t.message.startsWith("Context diagnostics ")).map(t=>t.message),[
+    "Context diagnostics enabled for this TUI session.",
+    "Context diagnostics hidden for this TUI session.",
+  ])
 })
