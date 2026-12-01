@@ -289,7 +289,7 @@ function toolStreamValidator(model, advertised, previous, budget, generationToke
   } }
 }
 
-export function verifyToolStream(raw, model, advertised, previous = new Map(), overrides = {}, profile = undefined) {
+export function verifyToolStream(raw, model, advertised, previous = new Map(), overrides = {}) {
   const budget = { ...defaults, ...overrides }
   if (!text(raw) || byteLength(raw) > budget.stream_bytes) fail("stream_bytes")
   const reader = frameReader(toolStreamValidator(model, advertised, previous, budget, budget.generation_tokens),
@@ -325,7 +325,7 @@ async function boundedBody(body, limit, signal) {
 // Local-only integration: the existing authenticated gateway owns the durable
 // reservations. The guard cannot route to an account endpoint or retry.
 export function localToolGuard(endpoint, model, names, send = globalThis.fetch, report = () => {}, journal = undefined,
-  overrides = {}) {
+  overrides = {}, profile = undefined) {
   const url = new URL(endpoint)
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" ||
       url.pathname !== "/v1/responses" || !url.port || url.search || url.hash || url.username || url.password) fail()
