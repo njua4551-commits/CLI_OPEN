@@ -206,8 +206,12 @@ def main(argv=None, *, local_stage=False):
     tui_mode = tui.add_mutually_exclusive_group()
     tui_mode.add_argument("--preview-chat-page", action="store_true", help="Opt in to the experimental local conversation page; original OpenCode UI is the default")
     tui_mode.add_argument("--native-composer", action="store_true", help="Experimental guarded native text composer; requires a fixed local profile")
+    tui_mode.add_argument("--native-account-composer", action="store_true",
+                          help="Experimental ordinary multi-turn ChatGPT text composer")
     tui_mode.add_argument("--native-account-read-test", action="store_true",
                           help="One-turn native ChatGPT composer qualification with a synthetic read")
+    tui.add_argument("--native-account-delegate", action="store_true",
+                     help="Permit automatic bounded independent text workers, sharing account dispatch budget")
     tui.add_argument("--native-account-model", help="Exact connected ChatGPT catalog model ID")
     tui.add_argument("--native-account-fixture", choices=("read","skill","batch"), default="read",
                      help="One synthetic native tool qualification per account session")

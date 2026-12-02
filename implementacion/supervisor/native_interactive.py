@@ -289,6 +289,11 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
     model = options.native_account_model
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", model):
         raise ValueError("Invalid account catalog model.")
+    conversation = getattr(options,"native_account_composer",False)
+    requests = getattr(options,"native_session_requests",16)
+    output = getattr(options,"native_session_output_tokens",8192)
+    if conversation and (not 1 <= requests <= 16 or not 512 <= output <= 32768):
+        raise ValueError("Account conversation requires bounded request and reported-output limits.")
     fixture = getattr(options,"native_account_fixture","read")
     questions = {"read":"Devuelve únicamente la línea que contiene el archivo input.txt.",
                  "skill":"Devuelve únicamente el identificador de validación del procedimiento de inventario.",
@@ -338,7 +343,7 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
                 (stage/"node_modules"/name).symlink_to(target)
             for name in ("native_interactive.ts","task_sdk.ts","oauth_read_probe.ts","oauth_read_probe.mjs",
                          "chatgpt_text_transport.mjs","responses_tool_guard.mjs","task_request_policy.mjs","sse_frames.mjs",
-                         "task_skills.ts","task_code_mode.ts"):
+                         "task_skills.ts","task_code_mode.ts","account_conversation.mjs"):
                 shutil.copyfile(HERE/name,stage/name)
             session, placement = "ses_"+secrets.token_hex(16), "wrk_"+secrets.token_hex(16)
             password = secrets.token_urlsafe(32)
@@ -349,7 +354,11 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
                        ("XDG_STATE_HOME","state"),("XDG_CACHE_HOME","cache"))},
                    "OPENCODE_CONFIG_PROJECT_DISABLE":"true","OPENCODE_DISABLE_CLAUDE_CODE":"true",
                    "OPENCODE_DISABLE_MODELS_FETCH":"true","OPENCODE_DISABLE_FILEWATCHER":"true",
-                   "CLI_OPEN_INTERACTIVE_ACCOUNT_TEST":"1",
+                   "CLI_OPEN_INTERACTIVE_ACCOUNT_TEST":"0" if conversation else "1",
+                   "CLI_OPEN_INTERACTIVE_ACCOUNT_CHAT":"1" if conversation else "0",
+                   "CLI_OPEN_INTERACTIVE_ACCOUNT_REQUESTS":str(requests),
+                   "CLI_OPEN_INTERACTIVE_ACCOUNT_OUTPUT_LIMIT":str(output),
+                   "CLI_OPEN_INTERACTIVE_ACCOUNT_DELEGATE":"1" if getattr(options,"native_account_delegate",False) else "0",
                    "CLI_OPEN_INTERACTIVE_ACCOUNT_FIXTURE":fixture,
                    "CLI_OPEN_INTERACTIVE_ACCOUNT_UPSTREAM":selected["upstream"],
                    "CLI_OPEN_INTERACTIVE_ACCOUNT_SECONDS":str(seconds),
@@ -367,8 +376,12 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
                 confirm_native_session(host_port,password,session,workspace,model,provider="openai")
                 lease = SimpleNamespace(session=session,password=password)
                 ui_env = native_ui_environment(ui_environment({"session":session,"model":model,
-                       "scope":"account-read-test","status":str(status)}),lease)
-                print("In the ordinary native composer type exactly: "+questions[fixture],file=sys.stderr)
+                       "scope":"account-text" if conversation else "account-read-test","status":str(status)}),lease)
+                if conversation:
+                    print("Enter a normal question in the native composer. Max account requests: "+str(requests)+
+                          "; reported output stop threshold: "+str(output)+" (not a hard upstream cap).",file=sys.stderr)
+                else:
+                    print("In the ordinary native composer type exactly: "+questions[fixture],file=sys.stderr)
                 with managed([str(binary),"--server",f"http://127.0.0.1:{host_port}","--session",session],
                              graceful=True,cwd=workspace,env=ui_env,umask=0o077) as tui:
                     while tui.poll() is None:
@@ -381,7 +394,7 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
             print("Native account fixture cleanup: "+cleanup,file=sys.stderr)
             if cleanup != "verified-absent":
                 raise ValueError("Account fixture cleanup not verified; inspect the private report before another test.")
-            if not status.is_file() or json.loads(status.read_text()).get("verified") is not True:
+            if not status.is_file() or (not conversation and json.loads(status.read_text()).get("verified") is not True):
                 raise ValueError("Native account tool qualification not verified; inspect the private report. No automatic retry.")
             return result
         finally:

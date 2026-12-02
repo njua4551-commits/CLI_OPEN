@@ -75,6 +75,14 @@ class NativeTuiConfig(unittest.TestCase):
         with self.assertRaises(ValueError):
             TUI["launch_config"](*args,local_binding=(8099,"fixture"),native_session=metadata)
 
+    def test_account_text_ui_is_display_only(self):
+        meta={"session":"ses_fixture","model":"fixture","scope":"account-text","status":"/reports/account-read-status.json"}
+        args=(ROOT,Path("/project"),Path("/private-ui"),Path("/reports"),None,None,{"HOME":"/home/operator"})
+        env=TUI["launch_config"](*args,native_session=meta)
+        cfg=json.loads(env["OPENCODE_CLI_CONFIG_CONTENT"])["plugins"][0]["options"]
+        self.assertEqual(cfg["nativeSession"],meta)
+        self.assertIsNone(cfg["profile"])
+
     def test_native_composer_is_explicit_and_display_only(self):
         args = (ROOT, Path("/project"), Path("/private-ui"), Path("/reports"),
                 None, Path("/local.json"), {"HOME": "/home/operator", "OPENAI_API_KEY": "private"})

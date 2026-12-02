@@ -22,15 +22,18 @@ const modelID = required("CLI_OPEN_INTERACTIVE_MODEL")
 const sessionID = Session.ID.make(required("CLI_OPEN_INTERACTIVE_SESSION"))
 const workspaceID = Workspace.ID.make(required("CLI_OPEN_INTERACTIVE_WORKSPACE"))
 const accountTest = process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_TEST === "1"
-const bearer = accountTest ? "" : required("CLI_OPEN_INTERACTIVE_BEARER")
+const accountChat = process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_CHAT === "1"
+if(accountTest&&accountChat)throw new Error("Conflicting account modes")
+const accountMode=accountTest||accountChat
+const bearer = accountMode ? "" : required("CLI_OPEN_INTERACTIVE_BEARER")
 // The native catalog gets a non-authoritative placeholder. Only the trusted
 // transport injects the real gateway lease; it never enters native config.
 const providerKey = "cli-open-native-placeholder"
 const password = required("CLI_OPEN_INTERACTIVE_PASSWORD")
-const port = accountTest ? 0 : Number(required("CLI_OPEN_INTERACTIVE_GATEWAY"))
-if (!accountTest && (!Number.isInteger(port) || port < 1 || port > 65535)) throw new Error("Invalid gateway port")
-const endpoint = accountTest ? "https://api.openai.com/v1/responses" : "http://127.0.0.1:" + port + "/v1/chat/completions"
-const providerID = Provider.ID.make(accountTest ? "openai" : "cli-open-local")
+const port = accountMode ? 0 : Number(required("CLI_OPEN_INTERACTIVE_GATEWAY"))
+if (!accountMode && (!Number.isInteger(port) || port < 1 || port > 65535)) throw new Error("Invalid gateway port")
+const endpoint = accountMode ? "https://api.openai.com/v1/responses" : "http://127.0.0.1:" + port + "/v1/chat/completions"
+const providerID = Provider.ID.make(accountMode ? "openai" : "cli-open-local")
 const model = Model.Ref.make({providerID,id:Model.ID.make(modelID)})
 const modelMatches = (value:typeof model|undefined) => value?.providerID===model.providerID &&
   value?.id===model.id && (value?.variant??"default")==="default"
@@ -46,10 +49,10 @@ const equal = (actual:string|null,expected:string) => {
 }
 const deny = () => Effect.die(new Error("Interactive native session policy denied this operation"))
 const probe = accountTest ? await import("./oauth_read_probe.mjs") : undefined
-const probeOwner = accountTest ? await import("./oauth_read_probe") : undefined
-const probeReports = accountTest ? required("CLI_OPEN_INTERACTIVE_ACCOUNT_REPORTS") : ""
-const probeSeconds = accountTest ? Number(required("CLI_OPEN_INTERACTIVE_ACCOUNT_SECONDS")) : 0
-if (accountTest && (!Number.isSafeInteger(probeSeconds) || probeSeconds < 1 || probeSeconds > 300))
+const probeOwner = accountMode ? await import("./oauth_read_probe") : undefined
+const probeReports = accountMode ? required("CLI_OPEN_INTERACTIVE_ACCOUNT_REPORTS") : ""
+const probeSeconds = accountMode ? Number(required("CLI_OPEN_INTERACTIVE_ACCOUNT_SECONDS")) : 0
+if (accountMode && (!Number.isSafeInteger(probeSeconds) || probeSeconds < 1 || probeSeconds > 300))
   throw new Error("Invalid account qualification deadline")
 const probeDeadline = Date.now() + probeSeconds*1000
 const marker = accountTest ? "cli-open-probe-"+randomBytes(16).toString("hex") : ""
@@ -63,6 +66,15 @@ const fixtureSpec=accountTest?probe!.composerFixture(fixtureKind):undefined
 const skillModule=accountTest&&fixtureKind==="skill"?await import("./task_skills"):undefined
 const batchModule=accountTest&&fixtureKind==="batch"?await import("./task_code_mode"):undefined
 let accountGate:ReturnType<NonNullable<typeof probe>["createReadProbeGate"]>|undefined
+const conversationModule=accountChat?await import("./account_conversation.mjs"):undefined
+const conversation=conversationModule?.createAccountConversation({
+  model:required("CLI_OPEN_INTERACTIVE_ACCOUNT_UPSTREAM"),deadline:probeDeadline,
+  requestLimit:Number(process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_REQUESTS),
+  outputLimit:Number(process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_OUTPUT_LIMIT),
+  delegate:process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_DELEGATE==="1",spoolDirectory:probeReports,
+  reserve:(round:number,metadata:object)=>probeOwner!.persistPrivate(probeReports,"dispatch-"+round+".json",{round,reserved:true,...metadata}),
+  record:(round:number,metadata:object)=>probeOwner!.persistPrivate(probeReports,"settlement-"+round+".json",{round,...metadata}),
+})
 const permissions = [{action:"*",resource:"*",effect:"deny" as const},
   ...(accountTest&&fixtureKind!=="skill"?[{action:"read",resource:"input.txt",effect:"allow" as const}]:[]),
   ...(skillModule?[{action:"skill",resource:"cli-open-fixture",effect:"allow" as const}]:[]),
@@ -83,6 +95,7 @@ const sessionOverride = NativeSession.node.replace(NativeSession.node.mapLayer(n
             Buffer.byteLength(input.text,"utf8")>4096 || input.files?.length ||
             input.agents?.length || input.skills?.length || input.metadata!==undefined ||
             input.resume===false || (input.id && ids.has(input.id)) ||
+            (accountChat && Date.now()>=probeDeadline) ||
             (accountTest && (admitted || input.text!==fixtureSpec?.prompt || Date.now()>=probeDeadline))) return yield* deny()
         accepting=true
         try {
@@ -98,6 +111,9 @@ const sessionOverride = NativeSession.node.replace(NativeSession.node.mapLayer(n
               marker,deadline:probeDeadline,spoolDirectory:probeReports,readObserved:observedTool,
               prompt:fixtureSpec!.prompt, fixture:fixtureKind,
               reserve:(round:number)=>probeOwner.persistPrivate(probeReports,"dispatch-"+round+".json",{round,reserved:true})})
+          }
+          if (accountChat) {
+            try { conversation!.admit(input.text) } catch { return yield* deny() }
           }
           admitted=true
           return yield* native.prompt({...input,resume:true,delivery:"queue"},onAccepted)
@@ -253,7 +269,7 @@ try {
     config:{directory,project:false,claude:false,content:JSON.stringify({
       permissions,
       snapshots:false, model:providerID+"/"+modelID,
-      providers:{[providerID]:accountTest ? {settings:{baseURL:endpoint.slice(0,-"/responses".length),transport:"http"}} : {
+      providers:{[providerID]:accountMode ? {settings:{baseURL:endpoint.slice(0,-"/responses".length),transport:"http"}} : {
         name:"CLI_OPEN Local",package:"@opencode/ai/providers/openai-compatible",
         settings:{baseURL:"http://127.0.0.1:"+port+"/v1",apiKey:providerKey},
         models:{[modelID]:{capabilities:{tools:false},limit:{context:contextLimit,output:limit}}},
@@ -272,6 +288,12 @@ try {
         }))}]:[])],
     fetch:async(input:RequestInfo|URL,init?:RequestInit)=>{
       const request=new Request(input,init)
+      if (accountChat) {
+        if (!admitted || !conversation || !host || request.method!=="POST" || request.url!==endpoint ||
+            !(await host.runtime.runPromise(host.sessions.active)).has(sessionID)) throw new Error("Account conversation dispatch denied")
+        try{return await conversation.fetch(request)}
+        catch{return Response.json({error:{message:"Native account conversation rejected; no automatic retry"}},{status:400})}
+      }
       if (accountTest) {
         if (!admitted || !accountGate || !host || request.method!=="POST" || request.url!==endpoint ||
             !(await host.runtime.runPromise(host.sessions.active)).has(sessionID))
@@ -288,10 +310,10 @@ try {
       return fetch(new Request(request,{headers}),{redirect:"error"})
     },
   },{overrides:[restart,sessionOverride,supervisedCompactionOverride(),...(selectedBatch?[selectedBatch]:[])]}))
-  if (accountTest) probeOwner!.persistPrivate(probeReports,"probe-owner.json",{sessionID,workspaceID})
+  if (accountMode) probeOwner!.persistPrivate(probeReports,"probe-owner.json",{sessionID,workspaceID})
   await host.runtime.runPromise(host.workspace.create({id:workspaceID,provider:"cli-open-memory"}))
   await host.runtime.runPromise(host.sessions.create({id:sessionID,model,agent:"build",
-    title:accountTest?"CLI_OPEN account synthetic read":"CLI_OPEN local text",location:Location.Ref.make({directory:AbsolutePath.make(directory),workspaceID})}))
+    title:accountChat?"CLI_OPEN ChatGPT":accountTest?"CLI_OPEN account synthetic read":"CLI_OPEN local text",location:Location.Ref.make({directory:AbsolutePath.make(directory),workspaceID})}))
   const server=Bun.serve({
     hostname:"127.0.0.1",port:0,maxRequestBodySize:131072,idleTimeout:120,
     async fetch(request) {
@@ -342,6 +364,13 @@ try {
 } finally {
   if (host) {
     try {
+      if (accountChat) {
+        const status=conversation!.close()
+        probeOwner!.persistPrivate(probeReports,"account-read-status.json",{scope:"account-text",...status})
+        await host.runtime.runPromise(host.sessions.interrupt(sessionID,{resume:false})).catch(()=>{})
+        await host.runtime.runPromise(host.sessions.remove(sessionID))
+        await host.runtime.runPromise(host.workspace.destroy(workspaceID))
+      }
       if (accountTest) {
         accountGate?.close()
         const state=accountGate?.state

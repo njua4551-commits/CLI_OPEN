@@ -36,7 +36,7 @@ def launch_config(root, project, home, reports, profile, local_profile, environ,
         if native_session["scope"] == "text":
             if preview_chat_page or not local_binding or profile is not None or native_session.get("model") != local_binding[1]:
                 raise ValueError("Native text composer requires one fixed local profile.")
-        elif native_session["scope"] == "account-read-test":
+        elif native_session["scope"] in ("account-read-test","account-text"):
             # Only display metadata. No account DB path, local provider, or other
             # account actions are forwarded into the UI process.
             if preview_chat_page or local_binding or profile is not None or local_profile is not None:
@@ -84,14 +84,19 @@ def launch(options, check_runtime):
                      if local_profile else None)
     preview_chat_page = getattr(options, "preview_chat_page", False)
     native_composer = getattr(options, "native_composer", False)
+    account_chat = getattr(options, "native_account_composer", False)
     account_test = getattr(options, "native_account_read_test", False)
-    if account_test:
+    if getattr(options,"native_account_delegate",False) and not account_chat:
+        raise ValueError("Automatic account delegation requires --native-account-composer.")
+    if account_chat and getattr(options,"native_account_fixture","read") != "read":
+        raise ValueError("Synthetic fixture selection is not a conversation option.")
+    if account_test or account_chat:
         if (profile is None or local_profile is not None or not getattr(options, "native_account_model", None)
                 or not getattr(options, "approve_chatgpt", False) or not getattr(options, "accept_plan_output", False)):
             raise ValueError("Account read test requires a dedicated OAuth profile, exact model and explicit plan-use approval; no local provider.")
     elif (getattr(options, "native_account_model", None) or getattr(options, "approve_chatgpt", False)
           or getattr(options, "accept_plan_output", False) or getattr(options, "native_account_fixture", "read") != "read"):
-        raise ValueError("Account test options require --native-account-read-test.")
+        raise ValueError("Account options require a native account mode.")
     if (any(getattr(options, flag, False) for flag in
             ("native_memory", "native_memory_persist", "no_native_memory", "native_memory_write"))
             or any(getattr(options, flag, None) is not None for flag in
@@ -118,7 +123,10 @@ def launch(options, check_runtime):
         raise ValueError("Private report directory must be outside the project and OAuth profile.")
     print("CLI_OPEN native TUI preview. Open /cli-open or Ctrl+P > CLI_OPEN control center.",
           file=sys.stderr)
-    if account_test:
+    if account_chat:
+        print("Native ChatGPT text conversation: bounded account usage; no project file access. Independent text workers: "+
+              ("auto" if options.native_account_delegate else "off"),file=sys.stderr)
+    elif account_test:
         print("Native ChatGPT qualification: one synthetic tool, at most two account requests; no project disclosure.", file=sys.stderr)
     elif native_composer:
         print("Experimental native composer: fixed local text model " + local_binding[1], file=sys.stderr)
@@ -129,7 +137,7 @@ def launch(options, check_runtime):
         print("Original OpenCode interface. CLI_OPEN supervisor actions remain in the control center.", file=sys.stderr)
         if local_binding:
             print("Configured supervised local model: " + local_binding[1], file=sys.stderr)
-    if not native_composer and not account_test:
+    if not native_composer and not account_test and not account_chat:
         print("The default native composer is NOT a supervised CLI_OPEN session.", file=sys.stderr)
     else:
         print("Candidate native session: not yet qualified for production. No automatic fallback.", file=sys.stderr)
@@ -140,7 +148,7 @@ def launch(options, check_runtime):
             home = Path(temp)
             workspace = home / "workspace"
             workspace.mkdir(mode=0o700)
-            if account_test:
+            if account_test or account_chat:
                 native = runpy.run_path(str(Path(__file__).with_name("native_interactive.py")))
                 return native["launch_account_read"](ROOT, binary, home, workspace, reports, profile, options,
                     lambda session: launch_config(ROOT, project, home, reports, None, None, os.environ,
