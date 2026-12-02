@@ -642,3 +642,8 @@ Existing gateway/task_ledger.py remains owner of transactions and private POSIX 
 ## N10 candidate increment
 
 N10 candidate adapter `implementacion/supervisor/native_review.py` reuses candidate_validation.validate, checks declared session ID and expected Git base, projects exit status and digest evidence, and denies all correction retries. Not wired to native Session/Job/Worktree, not activated or tested. Trusted host identity and operator-bound command approval remain required; N09 blocks retries. No inference or credential changes. Next: complete N10 native wiring and tests before advancing.
+
+
+## N11 candidate increment
+
+N11 partial: task_skills.ts validates selected virtual skill IDs, duplicates and aggregate context before native registration (32 skills, 64 KiB). Limits are candidate defaults for the supervised extension only. Ordinary native registry, plugin configuration and permissions unchanged. Not tested; native collision handling, ordinary context integration and positive/negative regression qualification remain pending.
