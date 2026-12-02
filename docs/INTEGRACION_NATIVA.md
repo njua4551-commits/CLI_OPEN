@@ -135,3 +135,8 @@ En el pin, packages/core/src/plugin/hooks.ts declara que solo tool.execute.befor
 Ejecutar el [prompt canónico de auditoría final](PROMPT_AUDITORIA_FINAL.md) sin alterar el checkout. Registrar sus resultados en los registros existentes mediante un cambio posterior autorizado. La auditoría debe distinguir la ruta nativa normal de las rutas especializadas, y nunca declarar equivalencia a partir de documentación o pruebas aisladas.
 
 Rollback C1: revertir este commit; no altera runtime instalado ni pins. No confundir parche candidato con funcionalidad activa.
+
+
+## N10 candidate increment
+
+N10 candidate adapter `implementacion/supervisor/native_review.py` reuses candidate_validation.validate, checks declared session ID and expected Git base, projects exit status and digest evidence, and denies all correction retries. Not wired to native Session/Job/Worktree, not activated or tested. Trusted host identity and operator-bound command approval remain required; N09 blocks retries. No inference or credential changes. Next: complete N10 native wiring and tests before advancing.
