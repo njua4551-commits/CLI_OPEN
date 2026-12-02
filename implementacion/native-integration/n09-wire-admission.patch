@@ -2,15 +2,16 @@ diff --git a/packages/ai/src/route/wire-admission.ts b/packages/ai/src/route/wir
 new file mode 100644
 --- /dev/null
 +++ b/packages/ai/src/route/wire-admission.ts
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,140 @@
 +// CLI_OPEN N09: per-invocation admission, using the native route and decoder.
 +import { Effect, Stream } from "effect"
 +import { FetchHttpClient, HttpClientRequest } from "effect/http"
 +import { AIError, InvalidRequestError, LLMEvent, type LLMRequest, type Usage } from "../schema/index.js"
 +import type { HttpMiddleware } from "./executor-service.js"
 +import type { StreamOptions } from "./client.js"
++import { verifiedEncodedJson } from "./encoded-body.js"
 +
-+export type Wire = { readonly url: string; readonly bytes: Uint8Array; readonly transport: "http" | "websocket" }
++export type Wire = { readonly url: string; readonly bytes: Uint8Array; readonly jsonBytes?: Uint8Array; readonly transport: "http" | "websocket" }
 +export interface Admission {
 +  readonly authorize?: (url: string) => Effect.Effect<void, AIError>
 +  readonly reserve: (wire: Wire) => Effect.Effect<void, AIError>
@@ -51,8 +52,7 @@ new file mode 100644
 +        const body = req.body
 +        const size = "contentLength" in body ? body.contentLength : undefined
 +        if (web.method !== "POST" || typeof size !== "number" || !Number.isSafeInteger(size) ||
-+            size <= 0 || size > MAX_BODY || !web.body ||
-+            (web.headers.has("content-encoding") && web.headers.get("content-encoding") !== "identity")) {
++            size <= 0 || size > MAX_BODY || !web.body) {
 +          blocked = true
 +          return yield* denied()
 +        }
@@ -63,7 +63,13 @@ new file mode 100644
 +          blocked = true
 +          return yield* denied()
 +        }
-+        yield* reserve({ url: web.url, bytes, transport: "http" })
++        const encoding = web.headers.get("content-encoding")
++        const jsonBytes = encoding && encoding !== "identity" ? verifiedEncodedJson(body, encoding, bytes) : undefined
++        if (encoding && encoding !== "identity" && (!jsonBytes || jsonBytes.byteLength > MAX_BODY)) {
++          blocked = true
++          return yield* denied()
++        }
++        yield* reserve({ url: web.url, bytes, jsonBytes, transport: "http" })
 +        return yield* handler(req).pipe(
 +          Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
 +        )
@@ -141,7 +147,7 @@ diff --git a/packages/core/src/session/native-wire-budget.ts b/packages/core/src
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/session/native-wire-budget.ts
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,117 @@
 +// Host binding only; no prompt or credential data crosses the owner protocol.
 +import { AIError, InvalidRequestError, type LLMRequest } from "@opencode/ai/effect"
 +import type { StreamOptions } from "@opencode/ai/route"
@@ -166,18 +172,26 @@ new file mode 100644
 +  typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 +
 +// Inspect the final native wire model and actual output limit, not just its catalog.
-+export const projectWire = (request: LLMRequest, urlText: string, bytes: Uint8Array) => {
++export const projectWire = (request: LLMRequest, urlText: string, bytes: Uint8Array, wireSize = bytes.byteLength) => {
 +  const url = new URL(urlText)
 +  if (!["http:", "https:", "ws:", "wss:"].includes(url.protocol) || url.username || url.password || url.hash)
 +    throw new Error("destination")
 +  const body = record(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)))
 +  if (!body) throw new Error("body")
 +  const model = String(request.model.id)
-+  if (body.model !== model && !(body.model === undefined &&
-+      url.pathname.split("/").some((part) => decodeURIComponent(part).split(":")[0] === model)))
++  const segments = url.pathname.split("/").map(decodeURIComponent)
++  const pathModel = segments.some((part, i) =>
++    (segments[i - 1] === "models" || segments[i - 1] === "model" || segments[i - 1] === "deployments") &&
++    (part === model || part === model + ":streamGenerateContent" || part === model + ":generateContent"))
++  // Bedrock's modelId is validated in its route body and copied into the signed URL.
++  // Require both identities to agree when the body has modelId; never accept a conflicting alias.
++  if ((body.model !== undefined && body.model !== model) ||
++      (body.modelId !== undefined && (body.modelId !== model || !pathModel)) ||
++      (body.model === undefined && body.modelId === undefined && !pathModel))
 +    throw new Error("model")
 +  const caps = [body.max_tokens, body.max_completion_tokens, body.max_output_tokens,
-+    record(body.generationConfig)?.maxOutputTokens, record(body.inferenceConfig)?.maxTokens]
++    record(body.generationConfig)?.maxOutputTokens, record(body.generation_config)?.max_output_tokens,
++    record(body.inferenceConfig)?.maxTokens]
 +    .filter((value) => value !== undefined)
 +  if (!counter(request.maxTokens) || request.maxTokens === 0 || caps.length !== 1 ||
 +      !counter(caps[0]) || caps[0] === 0 || caps[0] > request.maxTokens)
@@ -185,9 +199,10 @@ new file mode 100644
 +  // A per-candidate cap is not an aggregate cap. Reject fan-out on final
 +  // wire bodies, including provider/SDK overlays that bypass catalog defaults.
 +  const fanout = [body.n, body.best_of, body.candidateCount, body.candidate_count,
-+    record(body.generationConfig)?.candidateCount, body.num_return_sequences, body.num_generations]
++    record(body.generationConfig)?.candidateCount, record(body.generation_config)?.candidate_count,
++    body.num_return_sequences, body.num_generations]
 +  if (fanout.some((value) => value !== undefined && value !== 1)) throw new Error("multiple choices")
-+  return { destination: Hash.sha256(url.href), tokens: caps[0], size: bytes.byteLength }
++  return { destination: Hash.sha256(url.href), tokens: caps[0], size: Math.max(wireSize, bytes.byteLength) }
 +}
 +
 +export const factory = (
@@ -219,7 +234,7 @@ new file mode 100644
 +      reserve: (wire) => Effect.gen(function* () {
 +        if (receipt !== undefined) return yield* denied()
 +        const projected = yield* Effect.try({
-+          try: () => projectWire(request, wire.url, wire.bytes), catch: denied,
++          try: () => projectWire(request, wire.url, wire.jsonBytes ?? wire.bytes, wire.bytes.byteLength), catch: denied,
 +        })
 +        const attemptKey = Hash.sha256(JSON.stringify([wire.transport, projected.destination,
 +          Hash.sha256(Buffer.from(wire.bytes))]))
@@ -3293,8 +3308,9 @@ diff --git a/packages/ai/test/n09-wire-admission.test.ts b/packages/ai/test/n09-
 new file mode 100644
 --- /dev/null
 +++ b/packages/ai/test/n09-wire-admission.test.ts
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,144 @@
 +import { expect } from "bun:test"
++import { gzipSync, zstdCompressSync } from "node:zlib"
 +import { Effect, Stream } from "effect"
 +import { HttpClientRequest } from "effect/http"
 +import { ai } from "../src/effect.js"
@@ -3391,3 +3407,99 @@ new file mode 100644
 +    expect(events).not.toContain("settle")
 +  }),
 +)
++
++for (const encoding of ["gzip", "zstd"] as const) {
++  it.effect("N09 native " + encoding + " preserves exact wire and bounded JSON projection", () =>
++    Effect.gen(function* () {
++      const events: string[] = []
++      const result = yield* LLMClient.generate(ai.request({ model, prompt: "Hello", maxTokens: 10,
++        http: { encoding } }), {
++        admission: () => Effect.succeed({
++          reserve: (wire) => Effect.sync(() => {
++            expect(wire.jsonBytes).toBeDefined()
++            const json = new TextDecoder().decode(wire.jsonBytes!)
++            expect(JSON.parse(json).model).toBe("fixture")
++            const expected = encoding === "gzip" ? gzipSync(json) : zstdCompressSync(json)
++            expect(Array.from(wire.bytes)).toEqual(Array.from(expected))
++            events.push("reserve")
++          }),
++          settle: () => Effect.sync(() => { events.push("settle") }),
++          abort: Effect.sync(() => { events.push("abort") }),
++        }),
++      }).pipe(Effect.provide(dynamicResponse((input) => Effect.sync(() => {
++        expect(input.request.headers["content-encoding"]).toBe(encoding)
++        events.push("dispatch")
++        return input.respond(complete, { headers: { "content-type": "text/event-stream" } })
++      }))))
++      expect(result.text).toBe("Hi")
++      expect(events).toEqual(["reserve", "dispatch", "settle"])
++    }),
++  )
++}
++
++it.effect("N09 unknown compressed replacement fails before reservation or dispatch", () =>
++  Effect.gen(function* () {
++    const events: string[] = []
++    yield* LLMClient.generate(request, {
++      ...fixture(events),
++      http: (req, handler) => handler(req.pipe(
++        HttpClientRequest.setHeader("content-encoding", "gzip"),
++        HttpClientRequest.bodyUint8Array(gzipSync(JSON.stringify({ model: "fixture", max_tokens: 10 })), "application/json"),
++      )),
++    }).pipe(Effect.provide(dynamicResponse((input) => Effect.sync(() => {
++      events.push("dispatch")
++      return input.respond(complete)
++    }))), Effect.flip)
++    expect(events).toEqual(["abort"])
++  }),
++)
+diff --git a/packages/ai/src/route/encoded-body.ts b/packages/ai/src/route/encoded-body.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/ai/src/route/encoded-body.ts
+@@ -0,0 +1,15 @@
++// CLI_OPEN N09: provenance for native JSON compression. No arbitrary decompression.
++const MAX = 32 * 1024 * 1024
++const encoded = new WeakMap<object, { encoding: string; bytes: Uint8Array; json: Uint8Array }>()
++export const rememberEncodedJson = (body: object, encoding: string, bytes: Uint8Array, text: string) => {
++  if (!["gzip", "zstd"].includes(encoding) || bytes.byteLength > MAX || text.length > MAX) return
++  const json = new TextEncoder().encode(text)
++  if (json.byteLength > MAX) return
++  encoded.set(body, { encoding, bytes: Uint8Array.from(bytes), json })
++}
++export const verifiedEncodedJson = (body: object, encoding: string, bytes: Uint8Array) => {
++  const saved = encoded.get(body)
++  if (!saved || saved.encoding !== encoding || saved.bytes.byteLength !== bytes.byteLength) return undefined
++  for (let i = 0; i < bytes.byteLength; i++) if (saved.bytes[i] !== bytes[i]) return undefined
++  return Uint8Array.from(saved.json)
++}
+diff --git a/packages/ai/src/protocols/shared.ts b/packages/ai/src/protocols/shared.ts
+--- a/packages/ai/src/protocols/shared.ts
++++ b/packages/ai/src/protocols/shared.ts
+@@ -1,7 +1,8 @@
+ import { Tool } from "@opencode/schema/tool"
+ import { Effect, Option, Predicate, Schema, SchemaGetter, SchemaTransformation } from "effect"
+ import { Headers, HttpClientRequest } from "effect/http"
+-import { Media } from "../media.js"
++import { Media } from "../media.js"
++import { rememberEncodedJson } from "../route/encoded-body.js"
+ import {
+   InvalidProviderOutputError,
+   InvalidRequestError,
+@@ -469,10 +470,12 @@
+       HttpClientRequest.setHeaders(headers),
+       HttpClientRequest.bodyText(input.body, "application/json"),
+     )
+-  return HttpClientRequest.post(input.url).pipe(
+-    HttpClientRequest.setHeaders(Headers.set(headers, "content-encoding", compressed.encoding)),
+-    HttpClientRequest.bodyUint8Array(compressed.body, "application/json"),
+-  )
++  const request = HttpClientRequest.post(input.url).pipe(
++    HttpClientRequest.setHeaders(Headers.set(headers, "content-encoding", compressed.encoding)),
++    HttpClientRequest.bodyUint8Array(compressed.body, "application/json"),
++  )
++  rememberEncodedJson(request.body, compressed.encoding, compressed.body, input.body)
++  return request
+ }
+ 
+ function compressBody(text: string, encoding: RequestEncoding | undefined) {

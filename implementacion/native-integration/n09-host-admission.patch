@@ -3476,7 +3476,7 @@ diff --git a/packages/core/src/session/title.ts b/packages/core/src/session/titl
 diff --git a/packages/core/test/aisdk.test.ts b/packages/core/test/aisdk.test.ts
 --- a/packages/core/test/aisdk.test.ts
 +++ b/packages/core/test/aisdk.test.ts
-@@ -1271,3 +1271,81 @@
+@@ -1271,3 +1271,103 @@
      expect(error.message).toBe("Provider request failed with HTTP 502")
    }),
  )
@@ -3556,6 +3556,28 @@ diff --git a/packages/core/test/aisdk.test.ts b/packages/core/test/aisdk.test.ts
 +    expect(() => project({ ...base, model: "other" })).toThrow("model")
 +    expect(project({ model: "api-model", generationConfig: { maxOutputTokens: 8, candidateCount: 1 } }).tokens).toBe(8)
 +    expect(() => project({ model: "api-model", generationConfig: { maxOutputTokens: 8, candidateCount: 2 } })).toThrow("multiple choices")
++  }),
++)
++
++it.effect("N09 Google Interactions and Bedrock project nested wire caps and exact model identity", () =>
++  Effect.gen(function* () {
++    const resolved = yield* compatibleModel(Object.assign(async () => {
++      throw new Error("no inference")
++    }, { preconnect: fetch.preconnect }))
++    const { projectWire } = yield* Effect.promise(() => import("@opencode/core/session/native-wire-budget"))
++    const request = ai.request({ model: resolved, prompt: "Hello", maxTokens: 8 })
++    const project = (url: string, body: Record<string, unknown>, size?: number) =>
++      projectWire(request, url, new TextEncoder().encode(JSON.stringify(body)), size)
++    const google = "https://example.test/v1/interactions"
++    const bedrock = "https://example.test/model/api-model/converse-stream"
++    expect(project(google, { model: "api-model", generation_config: { max_output_tokens: 8 } }).tokens).toBe(8)
++    expect(project(bedrock, { modelId: "api-model", inferenceConfig: { maxTokens: 8 } }).tokens).toBe(8)
++    expect(project(bedrock, { inferenceConfig: { maxTokens: 8 } }).tokens).toBe(8)
++    expect(project(google, { model: "api-model", generation_config: { max_output_tokens: 8 } }, 2048).size).toBe(2048)
++    expect(() => project(google, { model: "api-model", generation_config: { max_output_tokens: 8, candidate_count: 2 } })).toThrow("multiple choices")
++    expect(() => project(bedrock, { modelId: "other", inferenceConfig: { maxTokens: 8 } })).toThrow("model")
++    expect(() => project("https://example.test/other/api-model", { inferenceConfig: { maxTokens: 8 } })).toThrow("model")
++    expect(() => project(google, { model: "api-model", generation_config: { max_output_tokens: 9 } })).toThrow("output cap")
 +  }),
 +)
 diff --git a/packages/ai/test/n09-compaction.test.ts b/packages/ai/test/n09-compaction.test.ts
