@@ -148,6 +148,21 @@ class InteractiveProjection(unittest.TestCase):
                 self.assertEqual(len(envelope["entries"]), 1)
                 self.assertEqual(envelope["entries"][0]["text"], "database SQLite")
 
+    def test_reasoning_is_opt_in_and_does_not_change_output_budget(self):
+        for question, level in (("Define SQL", "low"), ("Audita la arquitectura", "high"),
+                                ("How do indexes work?", "medium")):
+            body = POLICY["project"](request([{"role":"user","content":question}], reasoning_effort="high"), "fixture", 512)
+            self.assertEqual(POLICY["select_depth"](question), level)
+            self.assertNotIn("reasoning_effort", body)
+            self.assertEqual(POLICY["with_reasoning"](body, "off", frozenset()), body)
+            guided = POLICY["with_reasoning"](body, "auto", frozenset())
+            self.assertNotIn("reasoning_effort", guided)
+            self.assertEqual(guided["messages"][-1], body["messages"][-1])
+            self.assertEqual(guided["max_tokens"], body["max_tokens"])
+            approved = POLICY["with_reasoning"](body, "auto", frozenset({level}))
+            self.assertEqual(approved["reasoning_effort"], level)
+            self.assertEqual(approved["max_tokens"], body["max_tokens"])
+
     def test_canonical_duplicate_hash(self):
         self.assertEqual(POLICY["request_key"](b'{"a":1,"b":2}'),
                          POLICY["request_key"](b'{"b":2,"a":1}'))

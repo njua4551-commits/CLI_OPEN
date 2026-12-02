@@ -508,6 +508,7 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
 
     memory = interactive["memory_reader"]() if interactive is not None else None
     save_memory = interactive["memory_writer"]() if interactive is not None else None
+    reasoning = interactive["reasoning_policy"]() if interactive is not None else None
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -577,8 +578,11 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                                             responses=responses is not None)
                 request_key = interactive["request_key"](payload) if interactive else None
                 statement = interactive["explicit_memory_statement"](request) if save_memory else None
+                if reasoning is not None:
+                    request = interactive["with_reasoning"](request, *reasoning)
                 if memory is not None:
                     request = interactive["with_memory"](request, memory)
+                if interactive is not None:
                     payload = serialize_request(model, request, stream=True)
                 if task is not None:
                     try:

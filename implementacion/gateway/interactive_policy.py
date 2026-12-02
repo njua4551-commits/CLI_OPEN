@@ -195,6 +195,54 @@ def memory_writer():
     return save
 
 
+
+DEPTH_HINTS = {
+    "low": "Answer directly and accurately; avoid unnecessary exposition.",
+    "medium": "Address the requirements, state important assumptions, and check the result.",
+    "high": "Consider dependencies and alternatives, verify important edge cases, and explain the result clearly.",
+}
+
+def reasoning_policy():
+    mode = os.environ.get("CLI_OPEN_INTERACTIVE_REASONING", "off")
+    raw = os.environ.get("CLI_OPEN_INTERACTIVE_PROVIDER_EFFORTS", "")
+    efforts = frozenset(raw.split(",")) if raw else frozenset()
+    if mode not in ("off", "auto", *DEPTH_HINTS) or not efforts <= DEPTH_HINTS.keys() or (mode == "off" and efforts):
+        raise ValueError("invalid local reasoning policy")
+    return mode, efforts
+
+def select_depth(text):
+    # No prompt-length-to-effort rule. Detect explicit intent; unknown is medium.
+    words = set(re.findall(r"[^\W_]+", text.casefold()))
+    high = {"audit", "audita", "auditar", "architecture", "arquitectura",
+            "debug", "depura", "depurar", "demuestra", "prove", "tradeoffs",
+            "refactor", "refactoriza", "migration", "migración", "migracion"}
+    low = {"brief", "concise", "breve", "corto", "traduce", "translate", "define"}
+    if words & high:
+        return "high"
+    if words & low:
+        return "low"
+    return "medium"
+
+def with_reasoning(request, mode, efforts):
+    if mode == "off":
+        return request
+    messages = request["messages"]
+    if not messages or messages[-1]["role"] != "user":
+        return request
+    depth = select_depth(messages[-1]["content"]) if mode == "auto" else mode
+    if depth not in DEPTH_HINTS:
+        raise ValueError("invalid response depth")
+    # Fixed instruction only; no user text is promoted to system authority.
+    marker = {"role": "system", "content": "CLI_OPEN response depth: " + DEPTH_HINTS[depth]}
+    first = next((i for i, m in enumerate(messages) if m["role"] not in ("system", "developer")), len(messages))
+    out = {**request, "messages": [*messages[:first], marker, *messages[first:]]}
+    # Only explicit operator-declared support enables a wire parameter. Never
+    # assume a Qwen or OpenAI-compatible endpoint actually implements it.
+    if depth in efforts:
+        out["reasoning_effort"] = depth
+    return out
+
+
 def request_key(payload):
     canonical = json.dumps(json.loads(payload), sort_keys=True, ensure_ascii=True,
                            allow_nan=False, separators=(",", ":")).encode("ascii")

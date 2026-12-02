@@ -203,6 +203,15 @@ def open_session(root, home, workspace, reports, binding, options, *, project=No
     gateway_env = {**clean_env, "CLI_OPEN_GATEWAY_TASK_TOKEN": token,
                    "CLI_OPEN_GATEWAY_TIMEOUT_SECONDS": str(min(seconds, 120)),
                    **{name: str(budget[key]) for key, name in budgets["GATEWAY_ENV"].items()}}
+    reasoning = getattr(options, "native_reasoning", "off")
+    efforts = getattr(options, "native_provider_effort", [])
+    if reasoning not in ("off", "auto", "low", "medium", "high") or any(
+            value not in ("low", "medium", "high") for value in efforts):
+        raise ValueError("Invalid native reasoning policy.")
+    if efforts and reasoning == "off":
+        raise ValueError("Provider effort declaration requires native reasoning.")
+    gateway_env["CLI_OPEN_INTERACTIVE_REASONING"] = reasoning
+    gateway_env["CLI_OPEN_INTERACTIVE_PROVIDER_EFFORTS"] = ",".join(sorted(set(efforts)))
     if project is not None:
         if not project.is_dir():
             raise ValueError("Native memory requires an existing selected project.")
