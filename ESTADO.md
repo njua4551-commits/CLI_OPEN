@@ -1,5 +1,9 @@
 # Native integration — current handoff
 
+## N09 existing-session startup
+
+N09 remains PARCIAL. The budgeted TUI requires an explicit existing session ID before rendering. The exact-pin native fixture now creates the session through the native API, reopens it in the governed TUI and checks that a missing session is rejected. Ordinary OpenCode still supports creating a session on the first prompt. Native dispatch, interruption and replay recovery through the TUI and full custom-transport coverage remain open.
+
 ## N09 governed native terminal regression
 
 On baseline `a9df6dd` (OpenCode source `c0ad18b`), the existing N09 startup fixture now also runs the normal governed native TUI entry point in a Linux pseudo-terminal. It checks prompt rendering, clean terminal exit, release of the private ledger lock and zero startup/exit reservations. N09 remains PARCIAL. Session dispatch from the TUI, interruption/recovery through that entry point, and coverage of custom plugin and automation transports remain open.

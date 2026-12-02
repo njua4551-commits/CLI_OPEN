@@ -210,7 +210,7 @@ def native_budget_candidate(bun):
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
                            check=True, timeout=120)
             subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tests/n09-cli-startup.py"),
-                            str(bun), str(sdk)], cwd=ROOT, check=True, timeout=120)
+                            str(bun), str(sdk)], cwd=ROOT, check=True, timeout=160)
             subprocess.run([str(bun), "test", "test/n09-host.test.ts"], cwd=sdk / "packages/server",
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true",
                                 "CLI_OPEN_N09_TEST_ROOT": str(ROOT),

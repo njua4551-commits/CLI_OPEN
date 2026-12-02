@@ -6891,3 +6891,19 @@ diff --git a/packages/core/test/plugin/provider-github-copilot.test.ts b/package
 +    }),
 +  )
 +})
+diff --git a/packages/cli/src/commands/handlers/default.ts b/packages/cli/src/commands/handlers/default.ts
+--- a/packages/cli/src/commands/handlers/default.ts
++++ b/packages/cli/src/commands/handlers/default.ts
+@@ -53,3 +53,6 @@
+     const session = Option.getOrUndefined(input.session)
+-    // A missing --session ID becomes the ID of the session the first prompt creates.
++    const budgeted = process.env.CLI_OPEN_N09_PROFILE !== undefined
++    if (budgeted && (session === undefined || input.continue))
++      return yield* Effect.fail(new Error("N09 requires an explicit existing root session"))
++    // Ordinary OpenCode can create a missing --session ID on the first prompt.
+     const sessionExists =
+@@ -61,2 +64,4 @@
+       })) !== undefined
++    if (budgeted && !sessionExists)
++      return yield* Effect.fail(new Error("N09 requires an explicit existing root session"))
+     const updater = yield* Updater.Service

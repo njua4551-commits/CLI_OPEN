@@ -1,5 +1,9 @@
 # Continue CLI_OPEN — native integration handoff
 
+## N09 existing-session startup
+
+Use a persisted native root session when launching N09. A missing ID exits before the TUI opens. The next N09 test should drive a complete session turn against a loopback fixture and then verify denial, interruption and durable recovery.
+
 ## N09 governed native terminal regression
 
 Run the checked-in N09 startup fixture with the exact patched source and pinned Bun, or use the OpenCode CI profile. Next cover an existing authorized session from the TUI against a synthetic loopback provider, including successful dispatch, zero dispatch on denial, interruption and reopening with unresolved usage. Provider qualification remains separate.

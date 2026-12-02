@@ -1,5 +1,9 @@
 # Technical decisions
 
+## N09 existing-session startup
+
+N09 remains PARCIAL. The pinned `packages/cli/src/commands/handlers/default.ts` already resolves explicit IDs through `findSession`. This check now refuses the native new-session fallback when the private N09 binding is selected, preserving exact session admission. The ordinary handler retains its existing behavior. Scope, provider and effect checks remain in the host and durable ledger. The native fixture creates a saved session using the existing API and tests successful reopening and missing-session refusal. Roll back by reverting this increment without migrating ledger state.
+
 ## N09 governed native terminal regression
 
 N09 remains PARCIAL. Reuse the pinned CLI root handler, native TUI renderer and CLI_OPEN governed launcher to exercise the private stdio child. A pseudo-terminal covers rendering and input where direct `serve --stdio` only covers startup and health. The fixture substitutes checkout and Bun locations for the disposable exact-pin CI tree, retaining checksum and tree verification. It validates private ledger creation, zero reservations, owner lock release and normal terminal exit. Rollback removes only the additional fixture coverage. No provider connections or runtime permissions are changed.

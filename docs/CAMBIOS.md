@@ -1,5 +1,9 @@
 # Cambios
 
+## N09 existing-session startup
+
+Require an existing explicit session in the budgeted native TUI and extend the exact-pin startup fixture to cover a saved session and a missing root.
+
 ## N09 governed native terminal regression
 
 Extend the existing N09 startup fixture in OpenCode CI to exercise the governed TUI through a pseudo-terminal with an isolated home and private profile. Check visible prompt, terminal exit, lock release and zero reservations.

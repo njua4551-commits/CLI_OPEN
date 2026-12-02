@@ -1,5 +1,9 @@
 # Pruebas y evidencia
 
+## N09 existing-session startup
+
+The N09 startup fixture now seeds a saved native session through the loopback session API, enters it using the governed TUI and checks that a missing root is refused before rendering. It still asserts zero reservations and an unlocked ledger after positive terminal exit. No inference or account is used.
+
 ## N09 governed native terminal regression
 
 `tests/n09-cli-startup.py` covers patched stdio startup, refusal of stateless generation, EOF shutdown and governed TUI prompt rendering and exit on Linux. The TUI case checks that both native request and effect tables remain empty and that the ledger's exclusive lock can be acquired after exit. It sends no prompts and uses no live account. This evidence covers startup through exit. It leaves session dispatch, cancellation and recovery through interactive TUI open.
