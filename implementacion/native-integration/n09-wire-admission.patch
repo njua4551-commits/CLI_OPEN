@@ -2,7 +2,7 @@ diff --git a/packages/ai/src/route/wire-admission.ts b/packages/ai/src/route/wir
 new file mode 100644
 --- /dev/null
 +++ b/packages/ai/src/route/wire-admission.ts
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,134 @@
 +// CLI_OPEN N09: per-invocation admission, using the native route and decoder.
 +import { Effect, Stream } from "effect"
 +import { FetchHttpClient, HttpClientRequest } from "effect/http"
@@ -12,6 +12,7 @@ new file mode 100644
 +
 +export type Wire = { readonly url: string; readonly bytes: Uint8Array; readonly transport: "http" | "websocket" }
 +export interface Admission {
++  readonly authorize?: (url: string) => Effect.Effect<void, AIError>
 +  readonly reserve: (wire: Wire) => Effect.Effect<void, AIError>
 +  readonly settle: (usage: Usage | undefined) => Effect.Effect<void, AIError>
 +  readonly abort: Effect.Effect<void>
@@ -78,6 +79,7 @@ new file mode 100644
 +      ...(websocket ? { webSocket: {
 +        execute: (exchange) => websocket.execute({
 +          ...exchange,
++          authorize: (url) => owner.authorize ? owner.authorize(url) : Effect.fail(denied()),
 +          admit: (url, message) => {
 +            const bytes = new TextEncoder().encode(message)
 +            if (bytes.byteLength === 0 || bytes.byteLength > MAX_BODY) {
@@ -114,7 +116,7 @@ new file mode 100644
 +    }),
 +    Stream.filter((event) => !LLMEvent.is.finish(event)),
 +    Stream.concat(Stream.fromEffect(Effect.suspend(() => {
-+      if (!terminal) return Effect.fail(denied())
++      if (!terminal || terminal.reason.normalized === "unknown" || terminal.reason.normalized === "error") return Effect.fail(denied())
 +      const result = terminal
 +      return g.finish(result.usage).pipe(Effect.as(result))
 +    }))),
@@ -139,7 +141,7 @@ diff --git a/packages/core/src/session/native-wire-budget.ts b/packages/core/src
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/session/native-wire-budget.ts
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,104 @@
 +// Host binding only; no prompt or credential data crosses the owner protocol.
 +import { AIError, InvalidRequestError, type LLMRequest } from "@opencode/ai/effect"
 +import type { StreamOptions } from "@opencode/ai/route"
@@ -193,11 +195,23 @@ new file mode 100644
 +): NonNullable<StreamOptions["admission"]> => (request) =>
 +  Effect.gen(function* () {
 +    const owner = binding.owner as Partial<RequestOwner>
-+    if (!owner.reserveRequest || !owner.settleRequest || !owner.abort) return yield* denied()
++    if (!owner.reserveRequest || !owner.settleRequest || !owner.abort || !owner.checkTarget) return yield* denied()
 +    const scope = yield* NativeBudget.resolveScope(binding, sessionID).pipe(Effect.mapError(denied))
 +    let receipt: number | undefined
 +    let settled = false
 +    return {
++      authorize: (urlText) => Effect.gen(function* () {
++        const destination = yield* Effect.try({
++          try: () => {
++            const url = new URL(urlText)
++            if (!["wss:", "ws:"].includes(url.protocol) || url.username || url.password || url.hash) throw new Error("destination")
++            return Hash.sha256(url.href)
++          }, catch: denied,
++        })
++        yield* Effect.tryPromise({
++          try: () => owner.checkTarget!(scope, [providerID, modelID, destination]), catch: denied,
++        })
++      }),
 +      reserve: (wire) => Effect.gen(function* () {
 +        if (receipt !== undefined) return yield* denied()
 +        const projected = yield* Effect.try({
@@ -317,41 +331,161 @@ diff --git a/packages/ai/src/route/client.ts b/packages/ai/src/route/client.ts
 diff --git a/packages/ai/src/route/transport/websocket-channel.ts b/packages/ai/src/route/transport/websocket-channel.ts
 --- a/packages/ai/src/route/transport/websocket-channel.ts
 +++ b/packages/ai/src/route/transport/websocket-channel.ts
-@@ -16,8 +16,9 @@
- }
+@@ -17,6 +17,8 @@
 
  export interface WebSocketChannelExchange {
--  readonly id: string
--  readonly connect: {
-+  readonly id: string
+   readonly id: string
++  readonly authorize?: (url: string) => Effect.Effect<void, AIError>
 +  readonly admit?: (url: string, message: string) => Effect.Effect<void, AIError>
-+  readonly connect: {
+   readonly connect: {
      readonly url: string
      readonly headers: Headers.Headers
-     /** Provider-safe connection age after which the channel executor should reconnect before sending. */
 diff --git a/packages/core/src/session/model-transport.ts b/packages/core/src/session/model-transport.ts
 --- a/packages/core/src/session/model-transport.ts
 +++ b/packages/core/src/session/model-transport.ts
-@@ -374,8 +374,13 @@
-         if (create.mode === "full") channel.checkpoint = undefined
-         const message = interceptor?.send
-           ? yield* interceptor.send(create.message).pipe(Effect.onInterrupt(() => closeChannel(owner, channel)))
+@@ -312,69 +312,75 @@
+         const exchange: WebSocketChannelExchange = selected
+           ? { ...input, connect: { ...input.connect, url: selected.url, headers: Headers.fromInput(selected.headers) } }
+           : input
+-        const key = affinity(exchange)
+-        const now = yield* Clock.currentTimeMillis
+-        const current = owner.channel
+-        const rotateAfterMs = exchange.connect.rotateAfterMs ?? ROTATE_AFTER_MS
+-        const rotation = current
+-          ? current.affinity !== key
+-            ? "affinity"
+-            : now - current.openedAt >= rotateAfterMs
+-              ? "age"
+-              : undefined
+-          : undefined
+-        if (current && rotation) {
+-          yield* Effect.logDebug("session websocket rotating", {
+-            sessionTransport: "websocket",
+-            phase: "connect",
+-            reason: rotation,
+-          })
+-          yield* metric("rotation", { reason: rotation })
+-          yield* metric("reconnect")
+-          yield* closeChannel(owner, current)
+-        }
+-
+-        if (owner.channel)
+-          yield* Effect.logDebug("session websocket reused", {
+-            sessionTransport: "websocket",
+-            phase: "connect",
+-          })
+-        if (owner.channel) yield* metric("reuse")
+-        const channel = owner.channel
+-          ? owner.channel
+-          : yield* open(owner, exchange, key).pipe(
+-              Effect.catch((error) => {
+-                if (error.reason._tag === "Transport" && error.reason.code === "owner-closed") return Effect.fail(error)
+-                // Any connect failure, transient or not, pins the Session to HTTP until restart or move:
+-                // a network that refuses the upgrade would otherwise charge every step for a failed connect.
+-                owner.httpFallback = true
+-                return Effect.logWarning("session websocket connect failed; using http", {
+-                  sessionTransport: "websocket",
+-                  phase: "connect",
+-                  delivery: "not-sent",
+-                  code: error.reason._tag === "Transport" ? error.reason.code : error.reason._tag,
+-                }).pipe(
+-                  Effect.andThen(metric("connect_failure")),
+-                  Effect.andThen(metric("fallback")),
+-                  Effect.as(undefined),
+-                )
+-              }),
+-            )
+-        if (!channel) return fallback(exchange)
+-
+-        if (channel.pending) {
+-          channel.pending = undefined
+-          channel.checkpoint = undefined
+-        }
+-
+-        const create = yield* exchange.driver.create(channel.checkpoint).pipe(
+-          Effect.tapError(() => closeChannel(owner, channel)),
+-          Effect.onInterrupt(() => closeChannel(owner, channel)),
+-        )
+-        if (create.mode === "full") channel.checkpoint = undefined
+-        const message = interceptor?.send
+-          ? yield* interceptor.send(create.message).pipe(Effect.onInterrupt(() => closeChannel(owner, channel)))
 -          : create.message
--        yield* Effect.logDebug("session websocket sending", {
++        if (exchange.authorize) yield* exchange.authorize(exchange.connect.url)
++        const key = affinity(exchange)
++        const now = yield* Clock.currentTimeMillis
++        const current = owner.channel
++        const rotateAfterMs = exchange.connect.rotateAfterMs ?? ROTATE_AFTER_MS
++        const rotation = current
++          ? current.affinity !== key
++            ? "affinity"
++            : now - current.openedAt >= rotateAfterMs
++              ? "age"
++              : undefined
++          : undefined
++        if (current && rotation) {
++          yield* Effect.logDebug("session websocket rotating", {
++            sessionTransport: "websocket",
++            phase: "connect",
++            reason: rotation,
++          })
++          yield* metric("rotation", { reason: rotation })
++          yield* metric("reconnect")
++          yield* closeChannel(owner, current)
++        }
++
++        if (owner.channel)
++          yield* Effect.logDebug("session websocket reused", {
++            sessionTransport: "websocket",
++            phase: "connect",
++          })
++        if (owner.channel) yield* metric("reuse")
++        const channel = owner.channel
++          ? owner.channel
++          : yield* open(owner, exchange, key).pipe(
++              Effect.catch((error) => {
++                if (error.reason._tag === "Transport" && error.reason.code === "owner-closed") return Effect.fail(error)
++                // Any connect failure, transient or not, pins the Session to HTTP until restart or move:
++                // a network that refuses the upgrade would otherwise charge every step for a failed connect.
++                owner.httpFallback = true
++                return Effect.logWarning("session websocket connect failed; using http", {
++                  sessionTransport: "websocket",
++                  phase: "connect",
++                  delivery: "not-sent",
++                  code: error.reason._tag === "Transport" ? error.reason.code : error.reason._tag,
++                }).pipe(
++                  Effect.andThen(metric("connect_failure")),
++                  Effect.andThen(metric("fallback")),
++                  Effect.as(undefined),
++                )
++              }),
++            )
++        if (!channel) return fallback(exchange)
++
++        if (channel.pending) {
++          channel.pending = undefined
++          channel.checkpoint = undefined
++        }
++
++        const create = yield* exchange.driver.create(channel.checkpoint).pipe(
++          Effect.tapError(() => closeChannel(owner, channel)),
++          Effect.onInterrupt(() => closeChannel(owner, channel)),
++        )
++        if (create.mode === "full") channel.checkpoint = undefined
++        const message = interceptor?.send
++          ? yield* interceptor.send(create.message).pipe(Effect.onInterrupt(() => closeChannel(owner, channel)))
 +          : create.message
 +        if (exchange.admit)
 +          yield* exchange.admit(exchange.connect.url, message).pipe(
 +            Effect.tapError(() => closeChannel(owner, channel)),
 +            Effect.onInterrupt(() => closeChannel(owner, channel)),
 +          )
-+        yield* Effect.logDebug("session websocket sending", {
+         yield* Effect.logDebug("session websocket sending", {
            sessionTransport: "websocket",
            phase: "send",
-           mode: create.mode,
 diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/session/model-request.ts
 --- a/packages/core/src/session/model-request.ts
 +++ b/packages/core/src/session/model-request.ts
-@@ -39,442 +39,449 @@
+@@ -39,442 +39,453 @@
  import { PluginHooks } from "../plugin/hooks.js"
  import { QuestionTool } from "../tool/plugin/question.js"
  import { Tool } from "../tool.js"
@@ -1152,14 +1286,15 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +                      )
 +                    : HttpClientRequest.fromWeb(before.request)
 +              const res = yield* handler(sent)
++              const response = new Response(
++                [204, 205, 304].includes(res.status) ? null : yield* Stream.toReadableStreamEffect(res.stream),
++                { status: res.status, headers: res.headers },
++              )
 +              const after = yield* hooks.trigger("session", "http.response", {
-+                ...scope,
-+                request: before.request,
-+                response: new Response(
-+                  [204, 205, 304].includes(res.status) ? null : yield* Stream.toReadableStreamEffect(res.stream),
-+                  { status: res.status, headers: res.headers },
-+                ),
++                ...scope, request: before.request, response,
 +              })
++              if (nativeBudget && (after.response !== response || response.bodyUsed || response.body?.locked))
++                return yield* Effect.fail(new Error("N09 response hook changed terminal evidence"))
 +              return HttpClientResponse.fromWeb(sent, after.response)
 +            })
 +        : undefined
@@ -1185,7 +1320,10 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +                receive: (frame) =>
 +                  hooks
 +                    .trigger("session", "experimental.ws.receive", { ...scope, frame })
-+                    .pipe(Effect.map((event) => event.frame)),
++                    .pipe(Effect.map((event) => {
++                      if (nativeBudget && event.frame !== frame) throw new Error("N09 response hook changed terminal evidence")
++                      return event.frame
++                    })),
 +              },
 +              model.chunkTimeout,
 +            )

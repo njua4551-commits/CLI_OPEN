@@ -103,6 +103,12 @@ export async function openNativeOwner({ python, script, state, profile, timeout 
     throw error
   }
   return Object.freeze({
+    checkScope: (scope) => call("check_scope", {
+      ancestry: [...scope.ancestry], location_digest: scope.locationDigest,
+    }),
+    checkTarget: (scope, target) => call("check_target", {
+      ancestry: [...scope.ancestry], location_digest: scope.locationDigest, target: [...target],
+    }),
     reserveEffect: (scope, effectKey) => call("reserve_effect", {
       ancestry: [...scope.ancestry], location_digest: scope.locationDigest, effect_key: effectKey,
     }),

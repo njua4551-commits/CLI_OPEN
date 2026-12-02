@@ -193,6 +193,15 @@ def native_budget_candidate(bun):
                            cwd=sdk / "packages/ai",
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
                            check=True, timeout=120)
+            subprocess.run([str(bun), "test", "--test-name-pattern", "N09",
+                            "test/session-model-transport.test.ts"], cwd=sdk / "packages/core",
+                           env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=120)
+            subprocess.run([str(bun), "test", "test/n09-host.test.ts"], cwd=sdk / "packages/server",
+                           env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true",
+                                "CLI_OPEN_N09_TEST_ROOT": str(ROOT),
+                                "CLI_OPEN_N09_TEST_PYTHON": str(Path(sys.executable).resolve())},
+                           check=True, timeout=120)
     finally:
         subprocess.run(["git", "apply", "-R", *patches], cwd=sdk, check=True, timeout=20)
         if status() != before:

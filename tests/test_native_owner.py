@@ -48,6 +48,19 @@ class NativeOwnerTest(unittest.TestCase):
                     kind="primary", attempt_key=key * 64, size=30, tokens=10)
         return self.call(child, seq, "reserve_request", **dict(data, **change))
 
+    def test_preflight_scope_and_target_are_read_only_and_fail_closed(self):
+        child = self.start()
+        scope = dict(ancestry=["ses_root"], location_digest=SCOPE)
+        self.assertTrue(self.call(child, 1, "check_scope", **scope)["ok"])
+        self.assertFalse(self.call(child, 2, "check_scope", **dict(scope, ancestry=["ses_other"]))["ok"])
+        self.assertFalse(self.call(child, 3, "check_target", **scope, target=None)["ok"])
+        self.assertFalse(self.call(child, 4, "check_target", **scope, target=["fixture", "other", TARGET[2]])["ok"])
+        self.assertTrue(self.call(child, 5, "check_target", **scope, target=TARGET)["ok"])
+        self.assertTrue(self.reserve(child, 6)["ok"])
+        self.assertFalse(self.call(child, 7, "check_scope", **scope)["ok"])
+        self.assertEqual(self.call(child, 8, "settle_request", receipt=6, usage=None)["error"], "uncertain")
+        self.assertFalse(self.call(child, 9, "check_target", **scope, target=TARGET)["ok"])
+
     def test_shared_caps_and_effects(self):
         child = self.start()
         self.assertFalse(self.reserve(child, 1, target=["other", *TARGET[1:]])["ok"])

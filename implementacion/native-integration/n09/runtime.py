@@ -4,15 +4,19 @@ The Git index used to derive the expected patched tree is private and temporary.
 This checks project-owned source and the upstream lock, not arbitrary changes in
 installed/ignored dependencies or a compromised local operating system.
 """
+import ctypes
 import hashlib
 import json
 import os
 from pathlib import Path
 import platform
+import runpy
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[3]
 PINS = json.loads((ROOT / "implementacion/pins.json").read_text(encoding="utf-8"))
@@ -112,6 +116,85 @@ def read_profile(path):
     return path, value
 
 
+
+def governed_run(command, *, cwd, env, seconds, governor_module=None, owner_module=None):
+    """Use the existing host admission and inherited limits for the entire native tree.
+
+    Keep the original foreground terminal. A Linux child subreaper lets the owner
+    reap native server/worker descendants after their parent exits. The existing
+    governor's sampled accounting is not a hard aggregate CPU guarantee.
+    """
+    if type(seconds) is not int or not 1 <= seconds <= 86400:
+        raise ValueError("N09 requires a bounded session lifetime")
+    if governor_module is None:
+        governor_module = runpy.run_path(str(ROOT / "implementacion/supervisor/resource_limits.py"))
+    if owner_module is None:
+        owner_module = runpy.run_path(str(ROOT / "implementacion/supervisor/task_owner.py"))
+    if not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
+        raise ValueError("N09 requires PID identity-safe process cleanup")
+    libc = ctypes.CDLL(None, use_errno=True)
+    # PR_SET_CHILD_SUBREAPER: this private CLI supervisor, not the caller's shell.
+    if libc.prctl(36, 1, 0, 0, 0) != 0:
+        raise ValueError("N09 could not establish child ownership")
+    governor = governor_module["admit"](seconds, mode="enforce", env=env)
+    core = governor_module["_core"]
+    deadline = time.monotonic() + seconds
+
+    def terminate_owned():
+        # pidfds prevent signaling unrelated processes after PID reuse. The
+        # subreaper keeps orphaned descendants attached to this owner.
+        until = time.monotonic() + 3
+        while True:
+            snapshot = core["sample"](os.getpid())["cpu_ticks"]
+            descendants = [(pid, start) for pid, start in snapshot if pid != os.getpid()]
+            if not descendants:
+                return
+            for pid, start in descendants:
+                try:
+                    fd = os.pidfd_open(pid)
+                    try:
+                        info = core["_stat"](pid)
+                        if info is not None and info["start"] == start:
+                            signal.pidfd_send_signal(fd, signal.SIGKILL)
+                    finally:
+                        os.close(fd)
+                except ProcessLookupError:
+                    continue
+            while True:
+                try:
+                    reaped, _ = os.waitpid(-1, os.WNOHANG)
+                except ChildProcessError:
+                    break
+                if reaped == 0:
+                    break
+            if time.monotonic() >= until:
+                raise ValueError("N09 could not confirm cleanup of owned descendants")
+            time.sleep(0.025)
+
+    try:
+        with owner_module["managed"](command, cwd=cwd, env=env, graceful=True) as child:
+            while child.poll() is None:
+                if time.monotonic() >= deadline:
+                    raise ValueError("N09 session deadline reached")
+                governor.poll()
+                time.sleep(0.05)
+            governor.poll(force=True)
+            return child.returncode
+    finally:
+        try:
+            terminate_owned()
+        finally:
+            summary = governor.summary()
+            governor.close()
+            # Only numeric/resource evidence; never print provider URLs or prompt data.
+            print("N09 resources: " + json.dumps({
+                "mode": summary["mode"],
+                "isolation": summary["isolation"],
+                "cpu_guarantees": summary["cpu_guarantees"],
+                "advisory": summary["advisory"],
+            }, ensure_ascii=True), file=sys.stderr)
+
+
 def launch(options, project):
     check_platform()
     verify_tree(CANDIDATE)
@@ -143,6 +226,7 @@ def launch(options, project):
         # No attach, daemon fallback, or unsupervised replacement. The native
         # CLI launches its own stdio server with the owner installed.
         entry = CANDIDATE / "packages/cli/src/index.ts"
-        return subprocess.run([str(BUN), "--preload", "@opentui/solid/preload",
-                               str(entry), "--standalone", "--session", root, str(project)],
-                              cwd=CANDIDATE / "packages/cli", env=env, check=False).returncode
+        return governed_run([str(BUN), "--preload", "@opentui/solid/preload",
+                             str(entry), "--standalone", "--session", root, str(project)],
+                            cwd=CANDIDATE / "packages/cli", env=env,
+                            seconds=value["profile"].get("seconds"))

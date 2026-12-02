@@ -2,7 +2,7 @@ diff --git a/packages/core/src/native-budget.ts b/packages/core/src/native-budge
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/native-budget.ts
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,87 @@
 +// CLI_OPEN N09 candidate. No default activation; trusted host supplies the owner and native store.
 +import { Tool } from "@opencode/schema/tool"
 +import { Hash } from "@opencode/util/hash"
@@ -16,6 +16,8 @@ new file mode 100644
 +  readonly locationDigest: string
 +}
 +export interface Owner {
++  readonly checkScope?: (scope: Scope) => Promise<void>
++  readonly checkTarget?: (scope: Scope, target: readonly [string, string, string]) => Promise<void>
 +  readonly reserveEffect: (scope: Scope, key: string) => Promise<number>
 +  readonly settleEffect: (receipt: number, completed: boolean) => Promise<unknown>
 +}
@@ -57,7 +59,14 @@ new file mode 100644
 +    return { ancestry: [parent.id, session.id], locationDigest: location } satisfies Scope
 +  })
 +
-+export const effect = <A, E, R>(context: Tool.Context, name: string, run: Effect.Effect<A, E, R>, host?: Binding) =>
++export const authorizeScope = (binding: Binding, sessionID: SessionSchema.ID) =>
++  Effect.gen(function* () {
++    const scope = yield* resolveScope(binding, sessionID)
++    if (!binding.owner.checkScope) return yield* denied()
++    yield* Effect.tryPromise({ try: () => binding.owner.checkScope!(scope), catch: denied })
++  })
++
++export const effect = <A, E, R>(context: Pick<Tool.Context, "sessionID" | "messageID" | "id">, name: string, run: Effect.Effect<A, E, R>, host?: Binding) =>
 +  Effect.gen(function* () {
 +    const binding = host ?? (yield* Current)
 +    if (!binding) return yield* run

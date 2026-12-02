@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 import runpy
+import signal
+import sys
 import subprocess
 import tempfile
 import unittest
@@ -57,6 +59,29 @@ class NativeRuntimeTest(unittest.TestCase):
             path.write_text('{"state":"a","state":"b","profile":{}}')
             with self.assertRaises(ValueError):
                 RUNTIME["read_profile"](path)
+
+    @unittest.skipUnless(sys.platform == "linux" and hasattr(os, "pidfd_open")
+                         and hasattr(signal, "pidfd_send_signal"), "Linux pidfd fixture")
+    def test_governed_native_deadline_reaps_owned_child(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pidfile = Path(tmp) / "child.pid"
+            runtime_path = ROOT / "implementacion/native-integration/n09/runtime.py"
+            child_code = ("import os,time,pathlib; pathlib.Path(" + repr(str(pidfile)) +
+                          ").write_text(str(os.getpid())); time.sleep(30)")
+            code = (
+                "import os,runpy,sys\n"
+                f"runtime=runpy.run_path({str(runtime_path)!r})\n"
+                f"try:\n runtime['governed_run']([sys.executable,'-I','-B','-c',{child_code!r}],"
+                f"cwd={tmp!r},env={{'PATH':'/usr/bin:/bin','CLI_OPEN_TASK_RSS_BYTES':'536870912'}},seconds=1)\n"
+                "except ValueError as error:\n print(str(error)); sys.exit(7)\n"
+            )
+            result = subprocess.run([sys.executable, "-I", "-B", "-c", code],
+                                    capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 7, result.stderr)
+            self.assertIn("deadline reached", result.stdout)
+            self.assertIn("N09 resources:", result.stderr)
+            pid = int(pidfile.read_text())
+            self.assertFalse(Path(f"/proc/{pid}").exists())
 
 
 if __name__ == "__main__":

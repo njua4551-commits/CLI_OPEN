@@ -69,6 +69,15 @@ class NativeFamily:
             raise ValueError("native family scope mismatch")
         return ancestry[-1]
 
+    def authorize(self, ancestry, location_digest, target=None):
+        """Read-only preflight; dispatch still needs a separate durable reservation."""
+        self.member(ancestry, location_digest)
+        if target is not None and (not isinstance(target, (tuple, list)) or len(target) != 3
+                or any(not isinstance(v, str) for v in target) or tuple(target) not in self.targets):
+            raise ValueError("native destination not authorized")
+        with self.ledger.connection() as db:
+            self.ledger.native_check(db)
+
     def reserve(self, ancestry, location_digest, *, target, kind, attempt_key, size, tokens):
         member = self.member(ancestry, location_digest)
         if (not isinstance(target, (tuple, list)) or len(target) != 3

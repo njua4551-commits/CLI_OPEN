@@ -66,7 +66,21 @@ def serve(family, source, output):
             if type(message.get("seq")) is not int or message["seq"] != seq:
                 raise ProtocolError("invalid sequence")
             op = message.get("op")
-            if op == "reserve_request":
+            if op in ("check_scope", "check_target"):
+                expected = {"ancestry", "location_digest"}
+                if op == "check_target":
+                    expected.add("target")
+                fields(message, expected)
+                try:
+                    family.authorize(message["ancestry"], message["location_digest"],
+                                     message.get("target"))
+                    if op == "check_target" and message["target"] is None:
+                        raise ValueError("missing destination")
+                except ValueError:
+                    reply(output, seq, ok=False, error="admission_denied")
+                else:
+                    reply(output, seq, ok=True)
+            elif op == "reserve_request":
                 fields(message, {"ancestry", "location_digest", "target", "kind",
                                  "attempt_key", "size", "tokens"})
                 if len(active) >= family.ledger.native_inflight:
