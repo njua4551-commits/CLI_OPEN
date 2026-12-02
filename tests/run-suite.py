@@ -113,6 +113,9 @@ def preflight(skip_oauth=False):
         # The fixture has multiple independent bounded child deadlines.
         run(sys.executable, "-I", "-B", "tests/d0710-task.py", timeout=300)
     python("tests/fase5-review.py")
+    run("/usr/bin/env", "CLI_OPEN_TEST_NATIVE_REVIEW_SANDBOX=1",
+        sys.executable, "-I", "-B", "tests/test_native_review.py",
+        "NativeReviewTests.test_bound_validation_executes_exact_candidate_in_sandbox")
     python("tests/cachyos-text-development.py")
     # Outer fixture timeout must exceed its bounded 180-second internal deadline.
     run(sys.executable, "-I", "-B", "tests/cachyos-text-development.py", "--correct", timeout=210)

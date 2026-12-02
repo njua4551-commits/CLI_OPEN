@@ -1,5 +1,7 @@
 # Integración nativa CLI_OPEN — plan y auditoría
 
+For the current status and next actions, use [ESTADO.md](../ESTADO.md) and [CONTINUAR.md](../CONTINUAR.md). This page preserves the mandatory completion contract and historical implementation records. Each checkpoint describes its own revision.
+
 ## N18 follow-up — N16 usage regression repair
 
 Exact-head [run 46846054660](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46846054660), Linux/OpenCode job 143338497779: all four new N18 synthetic tests passed (native tool capability and model switch, exact owner target, two adapter response/usage parity and denial, distinct reasoning lowering). N09 admission, native startup, Code Mode, N12 MCP, N16 compaction and native preparation passed. The suite then stopped at N16 usage observation (expected 2, received null); N11/N10 and later checks were not reached. Portable, Linux and Windows passed; macOS queued at inspection.

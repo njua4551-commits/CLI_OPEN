@@ -115,6 +115,33 @@ class NativeReviewTests(unittest.TestCase):
         self.assertFalse(report["retry_allowed"])
         self.assertEqual(self.git(self.primary, "show-ref"), before)
 
+    @unittest.skipUnless(os.environ.get("CLI_OPEN_TEST_NATIVE_REVIEW_SANDBOX") == "1",
+                         "requires an explicitly selected Linux Bubblewrap test")
+    def test_bound_validation_executes_exact_candidate_in_sandbox(self):
+        supervisor = ROOT / "implementacion/supervisor"
+        sandbox = runpy.run_path(str(supervisor / "__main__.py"))["bubblewrap_command"]
+        workspace = runpy.run_path(str(supervisor / "workspace.py"))
+        git = runpy.run_path(str(supervisor / "workspace_git.py"))
+        edits = [
+            {"operation": "create", "path": "test_candidate.py",
+             "text": "from pathlib import Path\nassert Path('candidate.txt').read_text() == 'approved\\n'\n"},
+            {"operation": "create", "path": "candidate.txt", "text": "approved\n"},
+        ]
+        changes = workspace["review"](self.worktree, edits, sandbox)
+        digest = git["approval"](self.worktree, self.base, changes, edits)
+        command = ["python3", "-I", "-B", "test_candidate.py"]
+        approval = self.plan(command, approval=digest)["command_approval"]
+        run = MODULE["run_bound_review"]
+        before = self.git(self.primary, "show-ref")
+        report = run(self.worktree, self.db, SESSION, self.base, {"edits": edits},
+                     digest, command, 30, approval, sandbox)
+        self.assertEqual(report["outcome"], "passed")
+        self.assertFalse(report["published"])
+        self.assertFalse(report["retry_allowed"])
+        self.assertFalse((self.worktree / "test_candidate.py").exists())
+        self.assertFalse((self.worktree / "candidate.txt").exists())
+        self.assertEqual(self.git(self.primary, "show-ref"), before)
+
     def test_exit_classification_and_uncertain_evidence(self):
         classify = MODULE["classify_exit"]
         for code, outcome in [(0, "passed"), (1, "failed"), (124, "failed"),

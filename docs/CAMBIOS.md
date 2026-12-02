@@ -1,5 +1,9 @@
 # Cambios
 
+## N10 isolated candidate validation regression
+
+Register a real Bubblewrap N10 candidate-validation regression in the Linux test suite, covering execution of approved content and absence of publication.
+
 ## N09 exhausted target preflight
 
 Refuse N09 WebSocket target preflight when any positive model request budget dimension is exhausted. Preserve the existing durable final-wire reservation and effect admission.

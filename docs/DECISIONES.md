@@ -1,5 +1,9 @@
 # Technical decisions
 
+## N10 isolated candidate validation regression
+
+N10 stays PARTIAL. Reuse the pinned native Git Worktree metadata contract and the existing run_bound_review → candidate_validation.validate → workspace_validation.validate_tree path. The local test uses a real linked Git worktree, a synthetic native-schema session row and actual Bubblewrap rather than another executor. Approval validation, no publication and no automatic retry remain in force. Rollback removes the fixture and Linux suite registration only.
+
 ## N09 exhausted target preflight
 
 N09 remains PARTIAL. The existing native WebSocket pre-connect authorization in the patched pin `c0ad18b` delegates to the private owner check_target operation. Its existing Python owner now checks remaining request, input-byte and output-token capacity in NativeFamily.authorize. Session-only scope and separate effect admission remain independent. Keep the transactional final-wire reservation because preflight does not claim capacity. No pin, schema, credentials or permissions changed. Rollback removes only the target preflight capacity check and its assertions.

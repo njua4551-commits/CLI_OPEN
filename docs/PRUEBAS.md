@@ -1,5 +1,13 @@
 # Pruebas y evidencia
 
+## N10 isolated candidate validation regression
+
+Follow-up on the installed `c0ad18b` candidate: the four native N10 Job/command tests and the independent Bubblewrap candidate-validation test passed locally. The command fixture uses a synthetic worker. The Bubblewrap test uses the project validator on a disposable Git tree. The combined TUI-to-real-worker path remains unverified.
+
+Provider qualification blocker found by source inspection: the pinned OpenAI integration removes `options.maxTokens` for its context/compaction hooks and documents that the ChatGPT backend rejects explicit output limits. N09 `projectWire` requires a positive output cap in the final request. A catalog limit alone cannot establish ChatGPT OAuth compatibility. No real request was sent. Keep strict admission and qualify a separately authorized provider route that accepts a wire output cap.
+
+On CachyOS Linux x86_64 and base `54599a2`, the N10 Bubblewrap regression passed locally in 8.177 seconds. It verified exact approved candidate content, no changes to Git refs or worktree files, and no retry/publication. The adjacent native Python discovery ran 34 tests with one opt-in case skipped, which was run separately. The Node delegation-policy file passed. Existing negative tests reject changed command approval and changed native session binding. No interactive prompt, inference, or new exact-SHA CI was run.
+
 ## N09 exhausted target preflight
 
 Local regressions on base `50fd113` plus working-tree changes: 33 Python native tests passed, including positive target preflight, denial after an exhausted request budget through the real private owner, and independent scope/effect behavior. Ten pinned native HTTP and N16 synthetic fixtures passed; N16 observed input 2/output 1 and distinguished missing usage from reported zero. No real provider, billing observation or new exact-SHA CI.
