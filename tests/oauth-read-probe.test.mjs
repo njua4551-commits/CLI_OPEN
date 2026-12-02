@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import {test} from "node:test"
-import {createReadProbeGate,PROBE_PROMPT,COMPOSER_PROBE_PROMPT} from "../implementacion/supervisor/oauth_read_probe.mjs"
+import {createReadProbeGate,PROBE_PROMPT,COMPOSER_PROBE_PROMPT,composerFixture} from "../implementacion/supervisor/oauth_read_probe.mjs"
 import {ENDPOINT} from "../implementacion/supervisor/chatgpt_text_transport.mjs"
 const marker="cli-open-probe-"+"a".repeat(32)
 const message={type:"message",role:"user",content:PROBE_PROMPT}
@@ -196,4 +196,32 @@ test("ordinary composer fixture admits a natural question with no explicit tool 
   gate.close()
   assert.throws(()=>createReadProbeGate({model:"fixture",marker,prompt:"arbitrary text",deadline:Date.now()+30000,
     reserve:()=>{},readObserved:()=>0}))
+})
+
+test("skill and bounded batch fixture select native tool definitions, not a slash command",async()=>{
+  for(const [kind,name,args,properties] of [
+    ["skill","skill",{id:"cli-open-fixture"},{id:{type:"string"}}],
+    ["batch","run_read_batch",{code:"return await tools.read({path:'input.txt'})"},{code:{type:"string"}}],
+  ]){
+    const spec=composerFixture(kind)
+    let observations=0
+    const sent=[]
+    const toolCall={...call,name,arguments:JSON.stringify(args)}
+    const question={...message,content:spec.prompt}
+    const nativeTool={type:"function",name,parameters:{type:"object",properties,required:Object.keys(properties)}}
+    const initial={...body,input:[question],tools:[nativeTool,{...tool,name:"shell"}]}
+    const gate=createReadProbeGate({model:"fixture",marker,fixture:kind,prompt:spec.prompt,deadline:Date.now()+30000,
+      reserve:()=>{},readObserved:()=>observations,send:async(url,init)=>{
+        sent.push(JSON.parse(init.body))
+        return sent.length===1?response(toolCall,true):response({type:"message",id:"msg_final",role:"assistant",content:[{type:"output_text",text:marker}]})
+      }})
+    await (await gate.fetch(req(initial))).text()
+    assert.deepEqual(sent[0].tools.map(t=>t.name),[name])
+    assert(!JSON.stringify(sent[0]).includes(marker))
+    observations++
+    await (await gate.fetch(req({...initial,input:[question,toolCall,{type:"function_call_output",call_id:toolCall.call_id,output:"fixture result: "+marker}]}))).text()
+    assert.equal(sent[1].input.at(-1).output,marker)
+    assert(gate.state.completed)
+    gate.close()
+  }
 })

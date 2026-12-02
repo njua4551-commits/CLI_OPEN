@@ -90,7 +90,7 @@ def launch(options, check_runtime):
                 or not getattr(options, "approve_chatgpt", False) or not getattr(options, "accept_plan_output", False)):
             raise ValueError("Account read test requires a dedicated OAuth profile, exact model and explicit plan-use approval; no local provider.")
     elif (getattr(options, "native_account_model", None) or getattr(options, "approve_chatgpt", False)
-          or getattr(options, "accept_plan_output", False)):
+          or getattr(options, "accept_plan_output", False) or getattr(options, "native_account_fixture", "read") != "read"):
         raise ValueError("Account test options require --native-account-read-test.")
     if (any(getattr(options, flag, False) for flag in
             ("native_memory", "native_memory_persist", "no_native_memory", "native_memory_write"))
@@ -119,7 +119,7 @@ def launch(options, check_runtime):
     print("CLI_OPEN native TUI preview. Open /cli-open or Ctrl+P > CLI_OPEN control center.",
           file=sys.stderr)
     if account_test:
-        print("Native ChatGPT qualification: one synthetic read, at most two account requests; no project disclosure.", file=sys.stderr)
+        print("Native ChatGPT qualification: one synthetic tool, at most two account requests; no project disclosure.", file=sys.stderr)
     elif native_composer:
         print("Experimental native composer: fixed local text model " + local_binding[1], file=sys.stderr)
         print("Native text history is stored in the private reports directory. The session is bounded; no file or remote access.", file=sys.stderr)

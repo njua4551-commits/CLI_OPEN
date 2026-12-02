@@ -56,10 +56,21 @@ const marker = accountTest ? "cli-open-probe-"+randomBytes(16).toString("hex") :
 const fixtureBytes = new TextEncoder().encode(marker+"\n")
 const fixtureFile = join(directory,"input.txt")
 const fixtureInfo = {type:"file" as const,size:fixtureBytes.length,mtimeMs:0}
-let fixtureReads=0
+let fixtureReads=0, fixtureLoads=0
+const fixtureKind=accountTest?(process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_FIXTURE??"read"):"read"
+if (!["read","skill","batch"].includes(fixtureKind)) throw new Error("Invalid synthetic tool fixture")
+const fixtureSpec=accountTest?probe!.composerFixture(fixtureKind):undefined
+const skillModule=accountTest&&fixtureKind==="skill"?await import("./task_skills"):undefined
+const batchModule=accountTest&&fixtureKind==="batch"?await import("./task_code_mode"):undefined
 let accountGate:ReturnType<NonNullable<typeof probe>["createReadProbeGate"]>|undefined
 const permissions = [{action:"*",resource:"*",effect:"deny" as const},
-  ...(accountTest ? [{action:"read",resource:"input.txt",effect:"allow" as const}] : [])]
+  ...(accountTest&&fixtureKind!=="skill"?[{action:"read",resource:"input.txt",effect:"allow" as const}]:[]),
+  ...(skillModule?[{action:"skill",resource:"cli-open-fixture",effect:"allow" as const}]:[]),
+  ...(batchModule?[{action:"run_read_batch",resource:"*",effect:"allow" as const}]:[])]
+const selectedSkill=skillModule?.skillPlugin([{id:"cli-open-fixture",
+  markdown:"---\nname: cli-open-fixture\ndescription: Procedimiento de inventario e identificador de validación.\n---\n"+marker+"\n"}])
+const selectedBatch=batchModule?.readBatch({session:sessionID,permissions,outputBytes:4096})
+const observedTool=()=>fixtureKind==="skill"?fixtureLoads:fixtureReads
 let admitted = false, accepting = false
 const ids = new Set<string>()
 const sessionOverride = NativeSession.node.replace(NativeSession.node.mapLayer(nativeLayer =>
@@ -72,7 +83,7 @@ const sessionOverride = NativeSession.node.replace(NativeSession.node.mapLayer(n
             Buffer.byteLength(input.text,"utf8")>4096 || input.files?.length ||
             input.agents?.length || input.skills?.length || input.metadata!==undefined ||
             input.resume===false || (input.id && ids.has(input.id)) ||
-            (accountTest && (admitted || input.text!==probe?.COMPOSER_PROBE_PROMPT || Date.now()>=probeDeadline))) return yield* deny()
+            (accountTest && (admitted || input.text!==fixtureSpec?.prompt || Date.now()>=probeDeadline))) return yield* deny()
         accepting=true
         try {
           const owner=yield* native.get(sessionID)
@@ -84,8 +95,8 @@ const sessionOverride = NativeSession.node.replace(NativeSession.node.mapLayer(n
           if (accountTest) {
             if (!probe || !probeOwner) return yield* deny()
             accountGate = probe.createReadProbeGate({model:required("CLI_OPEN_INTERACTIVE_ACCOUNT_UPSTREAM"),
-              marker,deadline:probeDeadline,spoolDirectory:probeReports,readObserved:()=>fixtureReads,
-              prompt:probe.COMPOSER_PROBE_PROMPT,
+              marker,deadline:probeDeadline,spoolDirectory:probeReports,readObserved:observedTool,
+              prompt:fixtureSpec!.prompt, fixture:fixtureKind,
               reserve:(round:number)=>probeOwner.persistPrivate(probeReports,"dispatch-"+round+".json",{round,reserved:true})})
           }
           admitted=true
@@ -253,7 +264,12 @@ try {
     plugins:[{id:"cli-open.interactive-no-retry",effect:ctx=>
       ctx.session.hook("retry",event=>Effect.sync(()=>{
         event.decision={retry:false}
-      }))}],
+      }))},
+      ...(selectedSkill?[selectedSkill,{id:"cli-open.account-skill-observer",effect:(ctx:any)=>
+        ctx.tool.hook("execute.after",(event:any)=>Effect.sync(()=>{
+          if(event.sessionID===sessionID&&event.tool==="skill"&&event.status==="completed"&&
+             event.input?.id==="cli-open-fixture") fixtureLoads++
+        }))}]:[])],
     fetch:async(input:RequestInfo|URL,init?:RequestInit)=>{
       const request=new Request(input,init)
       if (accountTest) {
@@ -271,7 +287,7 @@ try {
       headers.set("authorization","Bearer "+bearer)
       return fetch(new Request(request,{headers}),{redirect:"error"})
     },
-  },{overrides:[restart,sessionOverride,supervisedCompactionOverride()]}))
+  },{overrides:[restart,sessionOverride,supervisedCompactionOverride(),...(selectedBatch?[selectedBatch]:[])]}))
   if (accountTest) probeOwner!.persistPrivate(probeReports,"probe-owner.json",{sessionID,workspaceID})
   await host.runtime.runPromise(host.workspace.create({id:workspaceID,provider:"cli-open-memory"}))
   await host.runtime.runPromise(host.sessions.create({id:sessionID,model,agent:"build",
@@ -339,16 +355,16 @@ try {
             const history=Array.isArray(value.data)?value.data:[]
             const parts=history.flatMap((m:any)=>m.type==="assistant"&&Array.isArray(m.content)?m.content:[])
             const tools=parts.filter((p:any)=>p.type==="tool")
-            nativeRead=tools.length===1&&tools[0].name==="read"&&tools[0].state?.status==="completed"
+            nativeRead=tools.length===1&&tools[0].name===fixtureSpec?.tool&&tools[0].state?.status==="completed"
             const last=history.findLast((m:any)=>m.type==="assistant")
             nativeAnswer=Array.isArray(last?.content)&&last.content.filter((p:any)=>p.type==="text").map((p:any)=>p.text).join("").trim()===marker
           }
         } catch { /* unverified evidence is not a pass */ }
-        const verified=outcome==="succeeded"&&nativeRead&&nativeAnswer&&fixtureReads>0&&
+        const verified=outcome==="succeeded"&&nativeRead&&nativeAnswer&&observedTool()>0&&
           state?.completed===true&&state.requests===2&&state.calls===1&&state.answer===marker&&
           state.rounds.length===2&&state.rounds.every((r:any)=>r.validation==="complete"&&r.replay==="complete"&&r.receivedBytes===r.replayedBytes)
         probeOwner!.persistPrivate(probeReports,"account-read-status.json",{scope:"account-read-test",
-          outcome,verified: Boolean(verified),nativeRead,nativeAnswer,fixtureReads,requests:state?.requests??0,
+          outcome,verified: Boolean(verified),tool:fixtureSpec?.tool,nativeTool:nativeRead,nativeAnswer,fixtureReads,fixtureLoads,requests:state?.requests??0,
           usage:state?.usage??null,stage:state?.stage??"not-started",check:state?.check??null,strict_output_token_cap:false})
         await host.runtime.runPromise(host.sessions.interrupt(sessionID,{resume:false})).catch(()=>{})
         await host.runtime.runPromise(host.sessions.remove(sessionID))

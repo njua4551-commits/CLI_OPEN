@@ -289,6 +289,12 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
     model = options.native_account_model
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", model):
         raise ValueError("Invalid account catalog model.")
+    fixture = getattr(options,"native_account_fixture","read")
+    questions = {"read":"Devuelve únicamente la línea que contiene el archivo input.txt.",
+                 "skill":"Devuelve únicamente el identificador de validación del procedimiento de inventario.",
+                 "batch":"Procesa input.txt mediante una operación por lotes de solo lectura y devuelve únicamente su línea."}
+    if fixture not in questions:
+        raise ValueError("Invalid synthetic account tool fixture.")
     seconds = options.native_session_seconds
     if not 1 <= seconds <= 300:
         raise ValueError("Account qualification lifetime is limited to 300 seconds.")
@@ -331,7 +337,8 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
                                  "effect":sdk/"node_modules/effect"}.items():
                 (stage/"node_modules"/name).symlink_to(target)
             for name in ("native_interactive.ts","task_sdk.ts","oauth_read_probe.ts","oauth_read_probe.mjs",
-                         "chatgpt_text_transport.mjs","responses_tool_guard.mjs","task_request_policy.mjs","sse_frames.mjs"):
+                         "chatgpt_text_transport.mjs","responses_tool_guard.mjs","task_request_policy.mjs","sse_frames.mjs",
+                         "task_skills.ts","task_code_mode.ts"):
                 shutil.copyfile(HERE/name,stage/name)
             session, placement = "ses_"+secrets.token_hex(16), "wrk_"+secrets.token_hex(16)
             password = secrets.token_urlsafe(32)
@@ -343,6 +350,7 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
                    "OPENCODE_CONFIG_PROJECT_DISABLE":"true","OPENCODE_DISABLE_CLAUDE_CODE":"true",
                    "OPENCODE_DISABLE_MODELS_FETCH":"true","OPENCODE_DISABLE_FILEWATCHER":"true",
                    "CLI_OPEN_INTERACTIVE_ACCOUNT_TEST":"1",
+                   "CLI_OPEN_INTERACTIVE_ACCOUNT_FIXTURE":fixture,
                    "CLI_OPEN_INTERACTIVE_ACCOUNT_UPSTREAM":selected["upstream"],
                    "CLI_OPEN_INTERACTIVE_ACCOUNT_SECONDS":str(seconds),
                    "CLI_OPEN_INTERACTIVE_ACCOUNT_REPORTS":str(reports),
@@ -360,7 +368,7 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
                 lease = SimpleNamespace(session=session,password=password)
                 ui_env = native_ui_environment(ui_environment({"session":session,"model":model,
                        "scope":"account-read-test","status":str(status)}),lease)
-                print("In the ordinary native composer type exactly: Devuelve únicamente la línea que contiene el archivo input.txt.",file=sys.stderr)
+                print("In the ordinary native composer type exactly: "+questions[fixture],file=sys.stderr)
                 with managed([str(binary),"--server",f"http://127.0.0.1:{host_port}","--session",session],
                              graceful=True,cwd=workspace,env=ui_env,umask=0o077) as tui:
                     while tui.poll() is None:

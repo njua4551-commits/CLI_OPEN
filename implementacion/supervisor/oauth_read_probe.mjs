@@ -10,10 +10,15 @@ export const PROBE_PROMPT = "CLI_OPEN supervised synthetic read probe. Use read 
 // The native composer qualification deliberately does not tell the model
 // which tool to select. Its authorized native registry supplies that schema.
 export const COMPOSER_PROBE_PROMPT = "Devuelve únicamente la línea que contiene el archivo input.txt."
+export function composerFixture(kind) {
+  if (kind==="read") return {tool:"read",prompt:COMPOSER_PROBE_PROMPT}
+  if (kind==="skill") return {tool:"skill",prompt:"Devuelve únicamente el identificador de validación del procedimiento de inventario."}
+  if (kind==="batch") return {tool:"run_read_batch",prompt:"Procesa input.txt mediante una operación por lotes de solo lectura y devuelve únicamente su línea."}
+  deny("unknown-fixture")
+}
 const limit = 1024 * 1024
 const budget = { request_bytes: 128 * 1024, stream_bytes: limit, answer_bytes: 4096,
   event_bytes: 256 * 1024, max_events: 16384, history_items: 32, generation_tokens: 256000 }
-const allowed = new Set(["read"])
 const readKeys = ["path", "offset", "limit"]
 const readLimit = 2000
 class ProbeRejected extends Error {}
@@ -76,11 +81,35 @@ function readArgsCheck(args) {
   return null
 }
 
+function projectFixtureTool(tool,fixture) {
+  if (fixture==="read") return projectProbeRead(tool)
+  const schema=tool.parameters
+  const key=fixture==="skill"?"id":"code"
+  if (schema?.type!=="object"||!schema.properties||Array.isArray(schema.properties)||
+      Object.keys(schema.properties).join(",")!==key) deny("fixture-schema")
+  const properties={...schema.properties}
+  properties[key]={...properties[key],...(fixture==="skill"?{enum:["cli-open-fixture"]}:{minLength:1,maxLength:2048})}
+  const description=fixture==="skill"
+    ?"Load the authorized inventory procedure cli-open-fixture; it contains the validation identifier."
+    :"Run a bounded read-only JavaScript batch with tools.read({path:'input.txt'}). Return the observed line. Only this synthetic file is available."
+  return {...tool,description,parameters:{...schema,properties,required:[key],additionalProperties:false}}
+}
+function fixtureArgsCheck(args,fixture) {
+  if (fixture==="read") return readArgsCheck(args)
+  if (!args||typeof args!=="object"||Array.isArray(args)) return "shape"
+  const key=fixture==="skill"?"id":"code"
+  if (Object.keys(args).join(",")!==key) return "unknown-key"
+  if (fixture==="skill") return args.id==="cli-open-fixture"?null:"skill-id"
+  return typeof args.code==="string"&&args.code.trim()&&Buffer.byteLength(args.code)<=2048&&!args.code.includes("\0")?null:"code"
+}
+
 // The caller owns the isolated native session and a durable per-probe
 // reservation. reserve is synchronous and must fail before any network send.
 export function createReadProbeGate({model, marker, deadline, reserve, readObserved, spoolDirectory,
-  prompt = PROBE_PROMPT, send = globalThis.fetch}) {
-  if (prompt !== PROBE_PROMPT && prompt !== COMPOSER_PROBE_PROMPT) deny("unapproved-probe-prompt")
+  prompt = PROBE_PROMPT, fixture = "read", send = globalThis.fetch}) {
+  const spec=composerFixture(fixture)
+  if (prompt !== spec.prompt && !(fixture==="read"&&prompt===PROBE_PROMPT)) deny("unapproved-probe-prompt")
+  const allowed = new Set([spec.tool])
   if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(model) || !/^cli-open-probe-[a-f0-9]{32}$/.test(marker) ||
       !Number.isFinite(deadline) || typeof reserve !== "function" || typeof readObserved !== "function") deny()
   const state = {requests:0, rounds:[], calls:0, completed:false, answer:null, usage:null, stage:"ready", check:null}
@@ -98,22 +127,22 @@ export function createReadProbeGate({model, marker, deadline, reserve, readObser
       state.stage = "request-validation"
       const raw = await bounded(request.body, budget.request_bytes, signal)
       const native = JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw))
-      const scoped = scopeRead(scopeNativeTools(native, allowed), true)
+      const scoped = scopeRead(scopeNativeTools(native, allowed), fixture==="read")
       const advertised = inspectRequest(scoped, model, allowed, history, budget)
       const users = scoped.input.filter(x => x.type === "message" && x.role === "user")
       if (users.length !== 1 || contentText(users[0].content, "input_text") !== prompt ||
           scoped.input.some(x => x.type === "additional_tools")) deny()
       let projected = {model, store:false, stream:true, input:[{role:"user",content:prompt}]}
       if (!state.requests) {
-        if (scoped.tools?.length !== 1 || scoped.tools[0].name !== "read" ||
-            advertised.size !== 1 || !advertised.has("read") || readObserved() !== 0) deny()
-        projected = {...projected, tools:[projectProbeRead(scoped.tools[0])], tool_choice:"auto", parallel_tool_calls:false}
+        if (scoped.tools?.length !== 1 || scoped.tools[0].name !== spec.tool ||
+            advertised.size !== 1 || !advertised.has(spec.tool) || readObserved() !== 0) deny()
+        projected = {...projected, tools:[projectFixtureTool(scoped.tools[0],fixture)], tool_choice:"auto", parallel_tool_calls:false}
       } else {
         if (state.rounds[0].replay !== "complete" || readObserved() < 1 || history.size !== 1) deny()
         const result = scoped.input.find(x => x.type === "function_call_output")
         const text = contentText(result?.output,"input_text")
         if (typeof text !== "string" || Buffer.byteLength(text) > 4096 ||
-            !text.split("\n").includes("1: " + marker)) deny()
+            (fixture==="read"?!text.split("\n").includes("1: "+marker):text.split(marker).length!==2)) deny()
         // Only prior verified provider output and the independently observed
         // single synthetic line can leave this host. Never forward native
         // system prompts, arbitrary paths, extra tool results or local data.
@@ -164,8 +193,8 @@ export function createReadProbeGate({model, marker, deadline, reserve, readObser
       if (state.requests === 1) {
         if (verified.calls.size !== 1) deny("expected-single-read")
         for (const [id,call] of verified.calls) {
-          if (call.name !== "read") deny("read-scope")
-          round.readCheck = readArgsCheck(call.args)
+          if (call.name !== spec.tool) deny("read-scope")
+          round.readCheck = fixtureArgsCheck(call.args,fixture)
           if (round.readCheck !== null) deny("read-scope")
           history.set(id,call)
         }

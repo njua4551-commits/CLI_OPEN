@@ -209,6 +209,8 @@ def main(argv=None, *, local_stage=False):
     tui_mode.add_argument("--native-account-read-test", action="store_true",
                           help="One-turn native ChatGPT composer qualification with a synthetic read")
     tui.add_argument("--native-account-model", help="Exact connected ChatGPT catalog model ID")
+    tui.add_argument("--native-account-fixture", choices=("read","skill","batch"), default="read",
+                     help="One synthetic native tool qualification per account session")
     tui.add_argument("--approve-chatgpt", action="store_true", help="Authorize the synthetic account tool qualification")
     tui.add_argument("--accept-plan-output", action="store_true", help="Acknowledge no strict upstream output-token cap")
     tui.add_argument("--native-session-seconds", type=int, default=300, help="Native candidate admission lifetime (default 300, maximum 1800 seconds)")
