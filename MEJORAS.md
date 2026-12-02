@@ -16,6 +16,8 @@ Esta es la única matriz operativa por funcionalidad; [ESTADO](ESTADO.md) resume
 
 | Stage 2 Block 10 — native planning / B17 / N07/N16/N17 | Candidate: native todowrite schema/permissions/history and original sidebar reused; ordinary economy guidance on multi-step prompts, optional managed plan snapshot format with stable IDs, earlier dependencies, H/M/L priority, S/M/L rough effort, completion criteria and pending blocker; deterministic duplicate/dependency/active-state bounds; compact native sidebar counts. | Qualify CI, actual model plan selection, persistence, native permissions, progress and replan quality. Cross-update identity, quantitative resource/token estimates and hard replan caps are not enforced by this snapshot checker. F8 durable dependency scheduling, hibernation and autonomous job execution stay gated. |
 
+| Stage 2 Block 11 — continuity and recovery / N03/N04/N05/N10/N16 | Candidate: ordinary economy guidance for explicit continuation and typed interrupted/missing native tool results; bounded current-history inspection; stale running tool outcome warning persisted by native settlement; no transparent model retry after observable output; native compaction summary preserves evidence, plan and unresolved effects. | Qualify exact-pin CI, workstation resume/revert/compaction, tool outcome reconciliation and same-task continuation quality. Guidance is advisory, not automatic Git/worktree validation or proof of exactly-once external effects. No new persistent store, automatic replay, rollback, or F8 activation. |
+
 ## N01–N18 — alcance obligatorio
 
 Todas las filas globales siguen PARCIAL hasta satisfacer su contrato completo. La segunda columna indica qué avances no se deben repetir; la tercera es el trabajo residual.

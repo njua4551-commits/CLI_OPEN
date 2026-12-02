@@ -1,5 +1,9 @@
 # Cambios
 
+## Stage 2 Block 11 candidate (base df21a65)
+
+Added native continuation intent and typed interrupted-effect guidance, durable stale-running-tool warning, conservative no-auto-retry-after-output ordinary economy gate and native compaction continuity rule. Updated existing Settings description and CI native runner tests. Corrected previous block's reported trailing whitespace in n16-token-economy.patch. No extra provider calls, storage, scheduler, dependency or scope expansion.
+
 ## Stage 2 Block 10 candidate (base ba345df)
 
 Extended native todowrite with optional bounded managed plan snapshots, ordinary request guidance and native sidebar plan counts. Native flag, permissions, session history, tool execution and unstructured todos preserved. Registered native todo fixtures in existing CI. No new store, scheduler, provider call, dependencies or F8 activation.

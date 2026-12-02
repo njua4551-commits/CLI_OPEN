@@ -2611,7 +2611,7 @@ diff --git a/packages/core/src/session/compaction.ts b/packages/core/src/session
 +- Prefer short references over detailed restatement. It is fine to leave out information the next agent can recover from the code or the files listed above.
 +- Preserve exact file paths, symbols, commands, error strings, URLs, and identifiers.
 +- Carry forward only user questions or requests that remain unanswered or require further action. Do not repeat ones that newer history has answered or resolved. Preserve exact wording when carrying one forward.
-+- Preserve consequential workflow state, including whether changes are uncommitted, committed, pushed, under review, or merged.
++- Preserve consequential workflow state, including whether changes are uncommitted, committed, pushed, under review, or merged.${process.env.CLI_OPEN_N16_ECONOMY === "1" && !process.env.CLI_OPEN_N09_PROFILE ? "\n- Preserve completed evidence, active plan dependencies, blocked work and interrupted or unknown effects separately. Record observed project/revision/diff state only; never treat an incomplete operation or an earlier approval as authority to replay." : ""}
 +- Do not mention the summary process or that context was compacted.`
 +
 +export const buildPrompt = (update: boolean, legacy = false) => {

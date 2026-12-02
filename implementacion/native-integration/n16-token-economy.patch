@@ -2,7 +2,7 @@ diff --git a/packages/core/src/session/n04-memory.ts b/packages/core/src/session
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/session/n04-memory.ts
-@@ -0,0 +1,240 @@
+@@ -0,0 +1,271 @@
 +// N04/N05 optional request context. No separate transcript, transport, agent,
 +// compactor, provider, or permission authority. Consent is local and ephemeral.
 +import { execFile } from "node:child_process"
@@ -66,6 +66,30 @@ new file mode 100644
 +  return false
 +}
 +
++
++// Stage 2 Block 11: continuity uses only current native history, not a second checkpoint store.
++export function resumeIntent(query: string) {
++  if (typeof query !== "string" || query.length > 512) return false
++  const text = query.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase()
++  return /^(?:(?:please|por favor)\s+)?(?:continue|resume|carry on|pick up where|continua(?:r)?|sigue|siguiente|reanuda(?:r)?|retoma(?:r)?|prosigue)(?:\b|$)/u.test(text)
++}
++
++export function interruptedTool(messages: LLMRequest["messages"]) {
++  for (const message of messages.slice(-24).reverse()) {
++    if (message.role === "user") return false
++    if (message.role !== "tool") continue
++    for (const part of message.content.slice(0, 16)) {
++      if (part.result.type !== "error") continue
++      const value = part.result.value
++      if (!value || typeof value !== "object" || !("error" in value)) continue
++      const error = value.error
++      if (!error || typeof error !== "object" || !("type" in error)) continue
++      if (error.type === "aborted" || error.type === "tool.result-missing") return true
++    }
++  }
++  return false
++}
++
 +export function intelligenceGuidance(request: LLMRequest, model: IntelligenceModel) {
 +  const query = projectContext(request.messages)?.query
 +  if (!query) return undefined
@@ -77,6 +101,13 @@ new file mode 100644
 +  const small = Number.isSafeInteger(model.context) && model.context > 0 && model.context <= 32768
 +  const names = new Set(request.tools.map(tool => tool.name))
 +  const tools = model.tools === true && names.size > 0 && request.toolChoice?.type !== "none"
++  if (resumeIntent(query) || interruptedTool(request.messages)) {
++    const text = "Resume from native history and current plan. Preserve completed evidence; re-check current project, Git HEAD/diff and relevant files before edits. Treat interrupted or unknown effects as unresolved; never replay without verification and required approval. Continue only missing work."
++      + (tools ? " Use only available authorized tools." : " Report what cannot be verified.")
++      + (format ? " Return valid JSON only." : "")
++    return Buffer.byteLength(text, "utf8") <= 512 && !request.system.some(part => part.text === text)
++      ? SystemPart.make(text) : undefined
++  }
 +  if (!complex && !format && !failed && !planning) return undefined
 +  const parts: string[] = []
 +  if (complex) parts.push("Split work into short verifiable steps; check required outcomes, report missing work and evidence.")
@@ -472,7 +503,7 @@ diff --git a/packages/core/test/n16-native-economy.test.ts b/packages/core/test/
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/test/n16-native-economy.test.ts
-@@ -0,0 +1,293 @@
+@@ -0,0 +1,317 @@
 +import { expect, test } from "bun:test"
 +import { Message, ToolDefinition, type SystemPart } from "@opencode/ai/effect"
 +import { OpenAIChat } from "@opencode/ai/protocols"
@@ -766,6 +797,31 @@ new file mode 100644
 +    }
 +  }).pipe(Effect.provideService(SessionModelTransport.Service, transport)),
 +)
++test("stage 2 block 11 recognizes explicit continuation and typed interrupted tool evidence", () => {
++  expect(N04Memory.resumeIntent("Continúa desde donde quedaste")).toBe(true)
++  expect(N04Memory.resumeIntent("Siguiente bloque")).toBe(true)
++  expect(N04Memory.resumeIntent("Please resume the task")).toBe(true)
++  expect(N04Memory.resumeIntent("Revisa el código")).toBe(false)
++  expect(N04Memory.resumeIntent("x".repeat(513))).toBe(false)
++  const user = Message.user("Implement the feature")
++  const interrupted = Message.tool({id:"interrupted",name:"shell",result:{type:"error",value:{error:{type:"aborted"}}}})
++  const missing = Message.tool({id:"missing",name:"shell",result:{type:"error",value:{error:{type:"tool.result-missing"}}}})
++  const inputError = Message.tool({id:"invalid",name:"shell",result:{type:"error",value:{error:{type:"tool.input.invalid"}}}})
++  const untyped = Message.tool({id:"untyped",name:"shell",result:{type:"error",value:"aborted"}})
++  expect(N04Memory.interruptedTool([user,interrupted])).toBe(true)
++  expect(N04Memory.interruptedTool([user,missing])).toBe(true)
++  expect(N04Memory.interruptedTool([interrupted,user])).toBe(false)
++  expect(N04Memory.interruptedTool([user,inputError])).toBe(false)
++  expect(N04Memory.interruptedTool([user,untyped])).toBe(false)
++  const base = {tools:[],system:[],messages:[Message.user("Continúa")]} as unknown as Parameters<typeof N04Memory.intelligenceGuidance>[0]
++  const guide = N04Memory.intelligenceGuidance(base,{context:8192,tools:false})
++  expect(guide?.text).toContain("never replay without verification")
++  expect(guide?.text).toContain("Report what cannot be verified")
++  expect(Buffer.byteLength(guide!.text,"utf8")).toBeLessThanOrEqual(512)
++  expect(N04Memory.intelligenceGuidance({...base,system:[guide!]},{context:8192,tools:false})).toBeUndefined()
++  expect(N04Memory.intelligenceGuidance({...base,messages:[user,interrupted]},{context:8192,tools:true})?.text).toContain("interrupted or unknown effects")
++})
+
 diff --git a/packages/ai/test/n16-usage-observation.test.ts b/packages/ai/test/n16-usage-observation.test.ts
 new file mode 100644
 --- /dev/null
@@ -1378,7 +1434,7 @@ diff --git a/packages/tui/src/feature-plugins/sidebar/todo.tsx b/packages/tui/sr
 @@ -16,25 +16,31 @@
      () => list().filter((item) => item.status === "pending" || item.status === "in_progress").length,
    )
- 
+
 -  return (
 -    <Show when={list().length > 0}>
 -      <box>
@@ -1426,3 +1482,81 @@ diff --git a/packages/tui/src/feature-plugins/sidebar/todo.tsx b/packages/tui/sr
                <span style={{ fg: theme.text.muted }}> ({remaining()} remaining)</span>
              </Show>
            </text>
+diff --git a/packages/core/src/session/runner/llm.ts b/packages/core/src/session/runner/llm.ts
+--- a/packages/core/src/session/runner/llm.ts
++++ b/packages/core/src/session/runner/llm.ts
+@@ -432,7 +432,9 @@
+             id: tool.id,
+             error: {
+               type: "aborted",
+-              message: `Tool execution interrupted: ${tool.name}${childID ? ` (sessionID: ${childID})` : ""}`,
++              message: `Tool execution interrupted: ${tool.name}${childID ? ` (sessionID: ${childID})` : ""}` +
++                (process.env.CLI_OPEN_N16_ECONOMY === "1" && !process.env.CLI_OPEN_N09_PROFILE && tool.state.status === "running"
++                  ? ". Outcome uncertain; inspect current state before any retry." : ""),
+             },
+             ...(metadata && Object.keys(metadata).length > 0 ? { metadata } : {}),
+             executed: tool.executed === true,
+diff --git a/packages/core/test/session-runner.test.ts b/packages/core/test/session-runner.test.ts
+--- a/packages/core/test/session-runner.test.ts
++++ b/packages/core/test/session-runner.test.ts
+@@ -6730,6 +6730,60 @@
+     ])
+   })
+
++  scenario("stage 2 block 11 stops ordinary economy retry after observable tool output", function* (s) {
++    const previous = process.env.CLI_OPEN_N16_ECONOMY
++    try {
++      process.env.CLI_OPEN_N16_ECONOMY = "1"
++      yield* s.admit("Continue after tool")
++      yield* s.llm.push(
++        TestLLM.failAfter(
++          incompleteStream(),
++          LLMEvent.stepStart({ index: 0 }),
++          LLMEvent.toolCall({ id: "call-recovery-stop", name: "echo", input: { text: "settled" } }),
++        ),
++      )
++      expect((yield* s.resume.pipe(Effect.exit))._tag).toBe("Failure")
++      expect(s.requests).toHaveLength(1)
++      expect(s.executions).toEqual(["settled"])
++      expect(yield* recordedEventTypes(sessionID)).not.toContain("session.retry.scheduled.1")
++    } finally {
++      if (previous === undefined) delete process.env.CLI_OPEN_N16_ECONOMY
++      else process.env.CLI_OPEN_N16_ECONOMY = previous
++    }
++  })
++
++  scenario("stage 2 block 11 preserves a stale running tool outcome as uncertain", function* (s) {
++    const previous = process.env.CLI_OPEN_N16_ECONOMY
++    try {
++      process.env.CLI_OPEN_N16_ECONOMY = "1"
++      yield* s.admit("Resume interrupted tool")
++      yield* SessionInbox.promote(s.db, s.bus, sessionID, "steer")
++      const assistantMessageID = SessionMessage.ID.create()
++      yield* s.bus.publish(SessionEvent.Step.Started, {
++        sessionID, assistantMessageID, agent: Agent.ID.make("build"),
++        model: { id: ID.make("fake-model"), providerID: Provider.ID.make("fake") }, started: 0,
++      })
++      yield* s.bus.publish(SessionEvent.Tool.Input.Started, {
++        sessionID, assistantMessageID, id: "call-stale-recovery", name: "echo",
++      })
++      yield* s.bus.publish(SessionEvent.Tool.Input.Ended, {
++        sessionID, assistantMessageID, id: "call-stale-recovery", text: '{"text":"stale"}',
++      })
++      yield* s.bus.publish(SessionEvent.Tool.Called, {
++        sessionID, assistantMessageID, id: "call-stale-recovery", input: { text: "stale" }, executed: false,
++      })
++      s.requests.length = 0
++      yield* s.llm.push([])
++      yield* s.resume
++      expect(s.requests).toHaveLength(1)
++      expect(s.executions).toEqual([])
++      expect(JSON.stringify(yield* s.context)).toContain("Outcome uncertain; inspect current state before any retry.")
++    } finally {
++      if (previous === undefined) delete process.env.CLI_OPEN_N16_ECONOMY
++      else process.env.CLI_OPEN_N16_ECONOMY = previous
++    }
++  })
++
+   scenario("retries an incomplete stream from a settled local tool defect", function* (s) {
+     yield* s.admit("Continue after tool defect")
+     yield* s.llm.push(

@@ -2997,7 +2997,7 @@ diff --git a/packages/core/src/session/runner/step.ts b/packages/core/src/sessio
 +        )
 +          return Outcome.RecoverFull()
 +        const retry =
-+          !input.prepared.options.admission && llmFailure && llmError && !isContextOverflowFailure(llmFailure)
++          !input.prepared.options.admission && !(process.env.CLI_OPEN_N16_ECONOMY === "1" && recorded.outputStarted) && llmFailure && llmError && !isContextOverflowFailure(llmFailure)
              ? yield* restore(
                  input.retry(
                    llmFailure,
