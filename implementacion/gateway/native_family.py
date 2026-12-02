@@ -55,8 +55,8 @@ class NativeFamily:
         # Root-to-leaf chain must be resolved from native storage by the host,
         # never taken from model text or headers. One child level initially.
         if (not isinstance(ancestry, (tuple, list)) or not 1 <= len(ancestry) <= 2
-                or ancestry[0] != self.root or len(set(ancestry)) != len(ancestry)
                 or any(not isinstance(s, str) or not SESSION.fullmatch(s) for s in ancestry)
+                or ancestry[0] != self.root or len(set(ancestry)) != len(ancestry)
                 or location_digest != self.location_digest):
             raise ValueError("native family scope mismatch")
         return ancestry[-1]
@@ -107,7 +107,13 @@ class NativeFamily:
                 usage = None
                 raise ValueError("duplicate terminal usage")
             reported = True
-            usage = validated_usage
+            # Snapshot terminal counters so mutable caller data cannot change evidence.
+            if (not isinstance(validated_usage, (tuple, list))
+                    or len(validated_usage) != 2
+                    or any(type(n) is not int or not 0 <= n < 2**31 for n in validated_usage)):
+                invalid = True
+                raise ValueError("invalid terminal usage")
+            usage = tuple(validated_usage)
 
         try:
             yield terminal
