@@ -1347,7 +1347,7 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +      const optional = kind === "primary"
 +        ? N04Memory.optionalBudget(model.limit, input.inputTokens, request.maxTokens) : 0
 +      const guidance = optional >= 512 ? N04Memory.selectiveGuidance(request, {
-+        economy, child: !!nativeBudget?.owner.automaticDelegationRoot && !!session.parentID,
++        economy, child: !!nativeBudget?.owner.automaticDelegationRoot && !!session.parentID, model: !nativeBudget && !session.parentID ? { context: model.limit.context, tools: model.capabilities.tools } : undefined,
 +      }) : undefined
 +      if (guidance) request = { ...request, system: [...request.system, guidance] }
 +      const memoryBudget = optional - (guidance ? 512 : 0)

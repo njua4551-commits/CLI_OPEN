@@ -2,7 +2,7 @@ diff --git a/packages/core/src/session/n04-memory.ts b/packages/core/src/session
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/session/n04-memory.ts
-@@ -0,0 +1,143 @@
+@@ -0,0 +1,235 @@
 +// N04/N05 optional request context. No separate transcript, transport, agent,
 +// compactor, provider, or permission authority. Consent is local and ephemeral.
 +import { execFile } from "node:child_process"
@@ -39,7 +39,99 @@ new file mode 100644
 +  return /\b(?:audit\w*|investig\w*|dependenc\w*|symbol\w*|simbolo\w*|repository|repositorio|trace|traza\w*|architecture|arquitectura|callers|referencias|references|regressions?|regresiones?|root cause|causa raiz)\b/u.test(normalized)
 +}
 +
-+export function selectiveGuidance(request: LLMRequest, options: { economy?: boolean; child?: boolean } = {}) {
++// Stage 2 block 9: bounded, request-local intelligence using native capabilities.
++// A context window is not a claim about model size, quality or price.
++type IntelligenceModel = { context: number; tools: boolean }
++const JSON_CHECK_BYTES = 16384
++
++export function strictJsonIntent(query: string) {
++  if (typeof query !== "string" || Buffer.byteLength(query, "utf8") > 8192) return false
++  const text = query.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
++  return /(?:^|[.!?\n]\s*)(?:(?:respond|reply|return|output)\s+(?:only|exclusively)\s+(?:with\s+)?(?:valid\s+)?json\b|(?:responde|devuelve|entrega)\s+(?:solo|solamente|unicamente)\s+(?:con\s+)?(?:un\s+)?json\b)/u.test(text)
++}
++
++function complexPrompt(query: string) {
++  const text = query.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
++  return isResearchPrompt(query) || (text.match(/[\p{L}\p{N}]+/gu) ?? []).length >= 80 ||
++    /\b(?:implement\w*|refactor\w*|debug\w*|depura\w*|migrat\w*|migra\w*|integrat\w*|integra\w*|diagnos\w*|corrig\w*|fix|verif\w*|validate|valida\w*)\b/u.test(text)
++}
++
++export function recentToolFailure(messages: LLMRequest["messages"]) {
++  for (const message of messages.slice(-16).reverse()) {
++    if (message.role === "user") return false
++    if (message.role === "tool")
++      return message.content.slice(0, 16).some(part => part.result.type === "error")
++  }
++  return false
++}
++
++export function intelligenceGuidance(request: LLMRequest, model: IntelligenceModel) {
++  const query = projectContext(request.messages)?.query
++  if (!query) return undefined
++  const complex = complexPrompt(query)
++  const format = strictJsonIntent(query)
++  const failed = recentToolFailure(request.messages)
++  const small = Number.isSafeInteger(model.context) && model.context > 0 && model.context <= 32768
++  const names = new Set(request.tools.map(tool => tool.name))
++  const tools = model.tools === true && names.size > 0 && request.toolChoice?.type !== "none"
++  if (!complex && !format && !failed) return undefined
++  const parts: string[] = []
++  if (complex) parts.push("Split work into short verifiable steps; check required outcomes, report missing work and evidence.")
++  if (small && complex) parts.push("Use narrow context and incremental results; avoid redundant reads.")
++  if (tools && (complex || failed)) {
++    parts.push("Use only listed native tools; match arguments to their schemas.")
++    if (isResearchPrompt(query) && names.has("read") && (names.has("grep") || names.has("glob")))
++      parts.push("Trace relevant sources with scoped search and cite file:line.")
++  } else if (complex || failed) {
++    parts.push("Do not invent tool calls or claim actions not performed.")
++  }
++  if (failed) parts.push("Correct explicit invalid arguments only if safe; never repeat denied or uncertain effects.")
++  if (format) parts.push("Return valid JSON only; check syntax before finishing.")
++  const text = parts.join(" ")
++  return text && Buffer.byteLength(text, "utf8") <= 512 && !request.system.some(part => part.text === text)
++    ? SystemPart.make(text) : undefined
++}
++
++// Only explicit JSON-only prompts; one completed text block, bounded memory.
++// No extra inference or authority over native tool execution.
++export function strictJsonCheck(request: LLMRequest) {
++  if (request.messages.at(-1)?.role !== "user" ||
++      !strictJsonIntent(projectContext(request.messages)?.query ?? "")) return undefined
++  let block: unknown
++  let value = ""
++  let bytes = 0
++  let ended = false
++  let skipped = false
++  return {
++    observe(event: { type: string; id?: unknown; text?: unknown }) {
++      if (skipped) return
++      if (event.type.startsWith("tool-")) { skipped = true; value = ""; return }
++      if (!["text-start", "text-delta", "text-end"].includes(event.type)) return
++      if (typeof event.id !== "string" || ended || (block !== undefined && block !== event.id)) {
++        skipped = true; value = ""; return
++      }
++      block = event.id
++      if (event.type === "text-end") {
++        ended = true
++        if (typeof event.text !== "string") return
++        bytes = 0
++        value = ""
++      }
++      if (typeof event.text !== "string") return
++      bytes += Buffer.byteLength(event.text, "utf8")
++      if (bytes > JSON_CHECK_BYTES) { skipped = true; value = ""; return }
++      value += event.text
++    },
++    result(): "valid" | "invalid" | "skipped" {
++      if (skipped || !ended) return "skipped"
++      try { JSON.parse(value); return "valid" } catch { return "invalid" }
++    },
++  }
++}
++
++export function selectiveGuidance(request: LLMRequest, options: { economy?: boolean; child?: boolean; model?: IntelligenceModel } = {}) {
++  if (options.economy === true && options.model && !options.child)
++    return intelligenceGuidance(request, options.model)
 +  const names = new Set(request.tools.map(tool => tool.name))
 +  if (!names.has("read") || !(names.has("grep") || names.has("glob"))) return undefined
 +  const research = options.child === true || isResearchPrompt(projectContext(request.messages)?.query ?? "")
@@ -375,7 +467,7 @@ diff --git a/packages/core/test/n16-native-economy.test.ts b/packages/core/test/
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/test/n16-native-economy.test.ts
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,293 @@
 +import { expect, test } from "bun:test"
 +import { Message, ToolDefinition, type SystemPart } from "@opencode/ai/effect"
 +import { OpenAIChat } from "@opencode/ai/protocols"
@@ -583,6 +675,92 @@ new file mode 100644
 +  expect(N04Memory.selectiveGuidance(simple,{child:true})?.text).toContain("file:line")
 +  expect(N04Memory.selectiveGuidance(simple,{economy:true})?.text).toContain("Avoid duplicate reads")
 +})
++
++test("stage 2 block 9 uses declared model capabilities and bounded task guidance", () => {
++  const base = { tools: [{name:"read"},{name:"grep"}], system: [],
++    messages: [Message.user("Audita dependencias del repositorio")] } as unknown as Parameters<typeof N04Memory.intelligenceGuidance>[0]
++  const model = { context: 8192, tools: true }
++  const guide = N04Memory.intelligenceGuidance(base,model)
++  expect(guide?.text).toContain("file:line")
++  expect(guide?.text).toContain("narrow context")
++  expect(Buffer.byteLength(guide!.text,"utf8")).toBeLessThanOrEqual(512)
++  expect(N04Memory.intelligenceGuidance({...base,system:[guide!]},model)).toBeUndefined()
++  expect(N04Memory.intelligenceGuidance({...base,messages:[Message.user("Translate hello")]},model)).toBeUndefined()
++  expect(N04Memory.intelligenceGuidance({...base,tools:[]},{...model,tools:false})?.text).toContain("Do not invent")
++  expect(N04Memory.intelligenceGuidance(base,{...model,context:0})?.text).not.toContain("narrow context")
++  expect(N04Memory.intelligenceGuidance(base,{...model,context:200000})?.text).not.toContain("narrow context")
++  const failed = Message.tool({id:"bad",name:"read",result:{type:"error",value:"fixture failure"}})
++  const history = [Message.user("Implement the change"), failed]
++  expect(N04Memory.recentToolFailure(history)).toBe(true)
++  expect(N04Memory.recentToolFailure([...history,Message.user("New task")])).toBe(false)
++  expect(N04Memory.intelligenceGuidance({...base,messages:history},model)?.text).toContain("never repeat denied")
++})
++
++test("stage 2 block 9 checks explicitly requested JSON without another inference", () => {
++  const base = { tools: [], system: [], messages: [Message.user("Responde únicamente con JSON válido.")] } as unknown as Parameters<typeof N04Memory.strictJsonCheck>[0]
++  expect(N04Memory.strictJsonIntent("Explain JSON")).toBe(false)
++  expect(N04Memory.strictJsonIntent("Return only valid JSON.")).toBe(true)
++  const make = () => N04Memory.strictJsonCheck(base)!
++  const good = make()
++  good.observe({type:"text-delta",id:"one",text:'{"ok":'})
++  good.observe({type:"text-end",id:"one",text:'{"ok":true}'})
++  expect(good.result()).toBe("valid")
++  const bad = make()
++  bad.observe({type:"text-end",id:"one",text:'not json'})
++  expect(bad.result()).toBe("invalid")
++  const partial = make()
++  partial.observe({type:"text-delta",id:"one",text:'{'})
++  expect(partial.result()).toBe("skipped")
++  const tool = make()
++  tool.observe({type:"tool-call"})
++  tool.observe({type:"text-end",id:"one",text:"not json"})
++  expect(tool.result()).toBe("skipped")
++  const large = make()
++  large.observe({type:"text-delta",id:"one",text:"x".repeat(16385)})
++  expect(large.result()).toBe("skipped")
++  const multiple = make()
++  multiple.observe({type:"text-end",id:"one",text:"null"})
++  multiple.observe({type:"text-start",id:"two"})
++  expect(multiple.result()).toBe("skipped")
++  expect(N04Memory.strictJsonCheck({...base,messages:[...base.messages,Message.assistant("prior partial")]})).toBeUndefined()
++})
++
++it.effect("stage 2 block 9 applies on ordinary native primary preparation, not auxiliary requests", () =>
++  Effect.gen(function* () {
++    const old = process.env.CLI_OPEN_N16_ECONOMY
++    try {
++      const requests = yield* SessionModelRequest.Service.pipe(Effect.provide(SessionModelRequest.layer))
++      const small = { ...model, limit: { context: 8192, output: 1024 } }
++      const input = {
++        session, model: small, agent: Agent.ID.make("build"),
++        inputTokens: { measured: 100, estimated: 100 },
++        system: [plain("Original instruction")],
++        messages: [Message.user("Implement and verify the change")],
++        tools: {
++          definitions: [new ToolDefinition({name:"lookup",description:"Fixture",inputSchema:{type:"object",properties:{}}})],
++          execute: () => Effect.die("unexpected tool execution"),
++        },
++      }
++      delete process.env.CLI_OPEN_N16_ECONOMY
++      const before = yield* requests.primary(input)
++      process.env.CLI_OPEN_N16_ECONOMY = "1"
++      const after = yield* requests.primary(input)
++      expect(after.request.system.map(part=>part.text).join("\n")).toContain("short verifiable steps")
++      expect(before.request.system).toHaveLength(1)
++      expect(after.request.model.id).toBe(before.request.model.id)
++      expect(after.request.tools).toEqual(before.request.tools)
++      expect(after.request.maxTokens).toBe(before.request.maxTokens)
++      expect(after.request.messages).toEqual(before.request.messages)
++      for(const kind of ["compaction","title","generate"] as const) {
++        const other = yield* requests[kind](input)
++        expect(other.request.system.map(part=>part.text).join("\n")).not.toContain("short verifiable steps")
++      }
++    } finally {
++      if (old === undefined) delete process.env.CLI_OPEN_N16_ECONOMY
++      else process.env.CLI_OPEN_N16_ECONOMY = old
++    }
++  }).pipe(Effect.provideService(SessionModelTransport.Service, transport)),
++)
 diff --git a/packages/ai/test/n16-usage-observation.test.ts b/packages/ai/test/n16-usage-observation.test.ts
 new file mode 100644
 --- /dev/null
@@ -724,3 +902,50 @@ diff --git a/packages/core/test/session-compaction.test.ts b/packages/core/test/
  it.effect("automatic compaction swaps in the background summary without another model call", () =>
    Effect.gen(function* () {
      requests = []
+diff --git a/packages/core/src/session/runner/step.ts b/packages/core/src/session/runner/step.ts
+--- a/packages/core/src/session/runner/step.ts
++++ b/packages/core/src/session/runner/step.ts
+@@ -20,6 +20,7 @@
+ import { SessionEvent } from "../event.js"
+ import { SessionMessage } from "../message.js"
+ import { SessionModelRequest } from "../model-request.js"
++import * as N04Memory from "../n04-memory.js"
+ import { SessionSchema } from "../schema.js"
+ import { toSessionError } from "../to-session-error.js"
+ import { SessionUsage } from "../usage.js"
+@@ -80,6 +81,8 @@
+     const pendingStartSnapshot = yield* snapshots.capture().pipe(Effect.forkScoped)
+     const started = yield* Clock.currentTimeMillis
+     let firstOutputAt: number | undefined
++    const jsonCheck = process.env.CLI_OPEN_N16_ECONOMY === "1" && !input.prepared.options.admission
++      ? N04Memory.strictJsonCheck(input.prepared.request) : undefined
+     const modelAttributes = {
+       "gen_ai.provider.name": input.model.ref.providerID,
+       "gen_ai.request.model": input.model.ref.id,
+@@ -140,6 +143,7 @@
+           // Wait here, where cancellation still works, rather than inside the uninterruptible publish.
+           if (!publisher.hasStarted()) yield* Fiber.join(pendingStartSnapshot)
+           yield* publisher.publish(event)
++          jsonCheck?.observe(event)
+           if (firstOutputAt === undefined && publisher.record().outputStarted)
+             firstOutputAt = yield* Clock.currentTimeMillis
+           if (event.type !== "tool-call" || event.providerExecuted) return
+@@ -287,6 +291,18 @@
+           yield* publisher.failIncompleteTools()
+         }
+ 
++        // Validate only completed, explicitly JSON-only ordinary text responses.
++        // Preserve native error/terminal handling; never reissue a request.
++        const terminal = publisher.record()
++        if (jsonCheck && Exit.isSuccess(stream) && !terminal.providerFailed && !terminal.failure &&
++            !terminal.needsContinuation && terminal.finish?.finish === "stop" && toolRuns.length === 0) {
++          const result = jsonCheck.result()
++          if (process.env.CLI_OPEN_N16_METRICS === "1")
++            yield* Effect.logInfo("CLI_OPEN stage 2 block 9 JSON syntax", { result, additional_requests: 0 })
++          if (result === "invalid") yield* publisher.failAssistant(toSessionError(new AIError({
++            reason: new InvalidProviderOutputError({ message: "Explicit JSON-only response is not valid JSON." }),
++          })))
++        }
+         const record = publisher.record()
+         if (record.finish || record.failure) {
+           const startSnapshot = yield* Fiber.join(pendingStartSnapshot)

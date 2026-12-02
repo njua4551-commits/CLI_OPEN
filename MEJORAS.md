@@ -8,6 +8,12 @@ VERIFICADO: probado en el alcance indicado; conservar y no reimplementar. PARCIA
 
 Esta es la única matriz operativa por funcionalidad; [ESTADO](ESTADO.md) resume el checkpoint y [CONTINUAR](CONTINUAR.md) ordena el trabajo residual. El [contrato N01–N18](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre), F0–F7 y [SECURITY](SECURITY.md) siguen siendo obligatorios. No cambiar requisitos, pin, autoridad de sesiones, permisos ni límites para conseguir un resultado verde. Prueba sintética, proveedor real, TUI real, facturación y CI exacto son evidencias distintas.
 
+## Stage 2 — additional intelligence increments
+
+| Increment / native owner | Implementation | Remaining qualification / scope |
+| --- | --- | --- |
+| Stage 2 Block 9 — N05/N06/N12/N16 | Candidate: ordinary N16 economy Settings activates bounded capability-aware primary request guidance, current typed tool failure signals, strict explicit JSON syntax check on completed tool-free single-block text. Native variants, tool validation, incomplete-stream handling and bounded output continuations retained. | Exact-pin CI and ordinary TUI/provider qualification; compare matched correctness and consumption. JSON syntax only, not arbitrary schema or semantic completeness. No new routing or automatic retry. |
+
 ## N01–N18 — alcance obligatorio
 
 Todas las filas globales siguen PARCIAL hasta satisfacer su contrato completo. La segunda columna indica qué avances no se deben repetir; la tercera es el trabajo residual.

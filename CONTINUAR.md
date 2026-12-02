@@ -1,5 +1,9 @@
 # Continue CLI_OPEN — current handoff
 
+## Stage 2 Block 9 handoff
+
+Block 9 candidate is integrated with the existing ordinary Token economy Settings and native request/runner. See MEJORAS.md and docs/PRUEBAS.md for qualification and scope. Next requested increment: Stage 2 Block 10 (dynamic planning), only after the operator requests it. Reuse native session/task/Job mechanisms. No new risk gate is opened.
+
 Read [AGENTS.md](AGENTS.md), [ESTADO.md](ESTADO.md), [MEJORAS.md](MEJORAS.md) and the [mandatory N01–N18 contract](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre). Confirm current HEAD, effective runtime and local changes; work on authorized residuals only. Do not restart Phase 0 or reimplement verified work.
 
 ## Ready on verified workstation

@@ -1,5 +1,9 @@
 # Cambios
 
+## Stage 2 Block 9 candidate (base 6ec2d831)
+
+Added deterministic task/capability guidance, current tool failure signal, explicit bounded JSON-only syntax validation and ordinary N16 economy Settings connection. Reused native variants, MCP/tools, compaction and terminal errors. Extended existing native N16 CI fixture; no dependency, provider call, settings store or retry loop. No measured quality or savings claim.
+
 ## Block 8 — N18/B18 matched native adapter benchmark
 
 The exact unmodified SDK pin and verified patched source now share a temporary, identical offline OpenAI Chat/Anthropic Messages test (text and tool-schema cases). The existing F8 process sampler measures wall time, CPU and sampled tree RSS; the new comparison records actual fixture HTTP body bytes, fixture request count and normalized synthetic usage. Missing cache/reasoning/cost stays null; known zero is distinct. It validates matched cases and usage parity, rejects incomplete or invalid metrics, and does not report verified billing or edit correctness. CI runs the same fixture before and after applying the existing native patches and verifies restoration; local two-trial execution alternates order and verifies both source trees. No change to native provider selection, permissions, TUI, pins, or activation gates. Existing N18 adapter and guarded regressions remain enabled. No live inference, local Bun execution or full TUI/agent benchmark is claimed. Exact-head CI and real-provider/agent-quality qualification remain pending.
