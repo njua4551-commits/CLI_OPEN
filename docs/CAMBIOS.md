@@ -1,5 +1,10 @@
 # Cambios
 
+## N09 dispatch scope checkpoint — partial
+
+Commits be54425, 02d80a9 and dad5ed5 add trusted Python dispatch/effect scopes, fail-closed missing or duplicate terminal evidence, immutable validated usage counters and ancestry type validation. Commit 2bd2e9d adds offline mock-ledger regression fixtures (`python3 -m unittest discover -s tests -p test_native_dispatch_scope.py`). Tests not executed by editor; no native transport wiring or activation. N09 remains the next blocking implementation task: connect pinned native HTTP/WebSocket/AISDK and Tool.Service admission, verified ancestry, terminal usage and cancellation; preserve providers and permissions. N10 feedback commit ed04021 is partial and retries remain blocked. No inference, credential or pin changes.
+
+
 ## N09 — native family ledger increment
 
 - Extend existing durable ledger with opt-in family profile and native request/effect reservations; add scoped adapter and offline fixtures. No transport wiring or activation yet. Keep N07 auto blocked.
