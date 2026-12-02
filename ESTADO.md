@@ -1,5 +1,10 @@
 # CLI_OPEN — current checkpoint
 
+## Block 1 — source-candidate implementation (base 6c84fde)
+
+The ordinary patched TUI now has explicit ephemeral memory consent with exact project/session/provider/model/destination, optional lexical path hints, expiry/revocation, request-only projection and direct HTTP revalidation. N05 uses native prompt estimates/output reservation to bound optional context and native tools/compaction. B09 includes tool-call references. These are implemented candidate paths, not real-provider or CI verification. Unsupported, child, auxiliary and strict N09 routes remain memory-off. Native compaction and permission/budget gates are unchanged. No full N01–N18 release claim.
+
+
 Evidence cut: [7452c94](https://github.com/njua4551-commits/CLI_OPEN/commit/7452c94d50b910022d948e577e5bc3a6dfe19032), 2026-12-02. Documentation consolidation only; not a new runtime or CI qualification. **NO-GO for full N01–N18 integration.** Use [MEJORAS.md](MEJORAS.md) for the single live feature-status matrix and [CONTINUAR.md](CONTINUAR.md) for execution order. The [mandatory contract](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre) remains unchanged.
 
 ## Block 1 incremental checkpoint (base 1f4001cf)

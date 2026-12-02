@@ -242,6 +242,7 @@ def launch(options, project):
         env = dict(os.environ, CLI_OPEN_N09_PROFILE=str(host))
         env.pop("CLI_OPEN_N10_HOST", None)
         env.pop("CLI_OPEN_N11_SNAPSHOT", None)
+        env.pop("CLI_OPEN_N04_HOST", None)
         configure_token_policy(options, env)
         add_selected_skills(options, project, Path(directory), env)
         if getattr(options, "native_review_plan", None) is not None:
@@ -293,7 +294,7 @@ def launch_selected(options, project, *, settings=None):
     print("Native source TUI: progressive Code Mode; ordinary native permissions, not an N09 budget.", file=sys.stderr)
     with tempfile.TemporaryDirectory(prefix="cli-open-n11-host-") as directory:
         env = dict(os.environ)
-        for name in ("CLI_OPEN_N09_PROFILE", "CLI_OPEN_N10_HOST", "CLI_OPEN_N11_SNAPSHOT"):
+        for name in ("CLI_OPEN_N09_PROFILE", "CLI_OPEN_N10_HOST", "CLI_OPEN_N11_SNAPSHOT", "CLI_OPEN_N04_HOST"):
             env.pop(name, None)
         configure_token_policy(options, env)
         add_selected_skills(options, project, Path(directory), env)
@@ -301,6 +302,24 @@ def launch_selected(options, project, *, settings=None):
             if getattr(options, "native_selected_skill", []) or getattr(options, "native_budget_profile", None):
                 raise ValueError("Settings restart cannot inherit a scoped source or budget.")
             reports, profile, policy, account_limits = settings
+            # A grant lasts only for this ordinary source TUI lifetime.
+            # Never inherit it from the environment or expose credentials.
+            home = Path(env["HOME"]).resolve()
+            state = Path(env.get("XDG_STATE_HOME") or home / ".local/state").resolve()
+            consent = Path(directory) / "memory-consent"
+            memory_store = state / "cli-open/memoria"
+            project_path = Path(project).resolve()
+            if not any(p.is_relative_to(project_path) or p.is_relative_to(ROOT)
+                       for p in (consent, memory_store)):
+                consent.mkdir(mode=0o700)
+                env["CLI_OPEN_N04_HOST"] = json.dumps({
+                    "project": str(project_path), "consent": str(consent),
+                    "store": str(memory_store), "home": str(home),
+                    "python": str(Path(sys.executable).resolve(strict=True)),
+                    "script": str(ROOT / "implementacion/memoria"),
+                }, separators=(",", ":"))
+            else:
+                print("N04 automatic memory unavailable: state must be outside the project/runtime.", file=sys.stderr)
             overlay = runpy.run_path(str(ROOT / "implementacion/supervisor/tui.py"))["native_extension_environment"]
             env = overlay(ROOT, project, reports, profile, env,
                           show_context_metrics=getattr(options, "show_context_metrics", False),

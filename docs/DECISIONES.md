@@ -1,5 +1,10 @@
 # Technical decisions
 
+## N04/N05 native automatic context (base 6c84fde)
+
+Extend native SessionModelRequest rather than replace the runner. Reuse the private Python memory store, lexical discovery, native tools, model limits and compaction. A source launcher creates a private per-process consent directory; one-hour grants require explicit UI confirmation and exact project/session/provider/model/full HTTP URL, with separate opt-in for paths. Grant changes, deletion, expiration and entry changes are checked again immediately before native direct HTTP dispatch; redirects, children, auxiliary requests, WebSockets, HTTP hooks and strict N09 are excluded. Grants authorize disclosure only, never tool permissions. Ordinary same-UID execution is not an adversarial host sandbox; previous provider disclosures cannot be recalled. Optional context uses a conservative maximum 4096 UTF-8 bytes from native measured/estimated headroom, preserves output reservation and native compaction, and adds no provider request. No hard token-limit or universal DLP claim. Original pinned runtime remains available.
+
+
 ## Block 1 incremental decision (base 1f4001cf)
 
 Extend the existing private JSONL memory rather than create a store: retrieval expires at 90 days by default, configurable at explicit add (1–365 days); legacy entries use creation time and the same default. Invalid/future timestamps fail closed. Expiry is exclusion, not physical deletion; existing explicit purge/forget remains authoritative. Existing N16 request projection folds exact identical logs and redacts known credential shapes in eligible native shell text; preserve original history, permission/cache/metadata boundaries and opt-out. No global DLP guarantee, no automatic memory disclosure; destination-bound consent remains a blocking residual. Rollback via revert; no pin or policy changes.

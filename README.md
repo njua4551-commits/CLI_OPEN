@@ -4,6 +4,9 @@ CLI_OPEN extends OpenCode's native TUI, sessions, models and tools with explicit
 
 ## Native runtime
 
+For the Block 1 source candidate, use `bin/cli-open tui --native-token-economy --native-token-metrics` after preparing it. In an existing native session, `/cli-open-settings` > **Native project memory** supports saving notes and explicitly granting, inspecting or revoking automatic retrieval for one hour, scoped to the exact session, project, provider, model and full credential-free inference HTTP URL. Optional lexical path hints are separately approved. Supported direct HTTP primary requests revalidate the grant and exact target before dispatch; excluded routes continue without automatic memory. No notes are automatically written. Context is request-only, uses native model headroom and compaction, and does not change native tool permissions. Exact-head CI and workstation qualification are required; see [tests](docs/PRUEBAS.md).
+
+
 - `bin/cli-open` opens the ordinary native TUI with additive CLI_OPEN Settings. `bin/cli-open tui --native-only` opens the pinned original without extensions.
 - `bin/cli-open tui --native-token-metrics` opens the verified source candidate. Add `--native-token-economy` for the matched economy comparison or use `--native-code-mode` to select the source runtime for progressive MCP discovery. Native tools and permission configuration still govern availability.
 - If the candidate is missing or the patch set changed, run `bin/cli-open n09-prepare`. Use `--install-dependencies` only when the frozen dependencies need installation and that installation is approved.

@@ -137,6 +137,9 @@ def native_extension_environment(root, project, reports, profile, environ, *, sh
         "showContextMetrics":show_context_metrics is True}}]
     if native_policy is not None:
         overlay["plugins"][-1]["options"]["nativePolicy"] = native_policy
+    if "CLI_OPEN_N04_HOST" in env and native_policy is not None:
+        # Only launch_selected creates this value. Original-runtime launches clear it.
+        overlay["plugins"][-1]["options"]["memoryConsentDir"] = json.loads(env["CLI_OPEN_N04_HOST"])["consent"]
     if account_limits is not None:
         overlay["plugins"][-1]["options"]["accountLimits"] = account_limits
     env["OPENCODE_CLI_CONFIG_CONTENT"] = json.dumps(overlay,ensure_ascii=False)
@@ -434,7 +437,9 @@ def account_menu(options,check_runtime,binary,project,profile,home,workspace,rep
             else:
                 if not check_runtime()["ready_for_integration_tests"]:
                     raise ValueError("Pinned runtime is not ready; no automatic fallback.")
-                env=native_extension_environment(ROOT,project,reports,profile,os.environ,
+                original_env = dict(os.environ)
+                original_env.pop("CLI_OPEN_N04_HOST", None)
+                env=native_extension_environment(ROOT,project,reports,profile,original_env,
                     show_context_metrics=getattr(current,"show_context_metrics",False),
                     native_policy=policy, account_limits=account_limit_ceiling(options))
                 args = native_session_arguments(current, ordinary=True)

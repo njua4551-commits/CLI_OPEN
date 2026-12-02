@@ -1,5 +1,10 @@
 # Cambios
 
+## Block 1 source integration (base 6c84fde)
+
+Added ephemeral scoped memory consent/status/revocation in the existing native Settings, automatic request-only context lookup and exact-target HTTP revalidation, lexical hints with separate consent, dynamic optional context headroom, selective native tool guidance and tool-call references for log folding. No new provider, tool permission, inference, separate compactor or transcript. New deterministic regressions for local grants and native budget/projection; exact-head CI and operator runtime qualification still pending.
+
+
 ## Block 1 incremental changes (base 1f4001cf)
 
 N04: retrieval TTL, legacy handling, stale secret filtering, explicit add TTL and stale-aware deduplication. B09: known secret redaction in existing opt-in plain shell request projection, independent of log-folding scan budget; original session tool result untouched. New deterministic fixtures; no claim of runtime or provider verification. N05 dynamic final-context budget and automatic consent remain open.

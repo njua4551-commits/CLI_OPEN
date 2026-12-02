@@ -120,7 +120,7 @@ export function startSupervisor(config, argv, input = "", memory = false) {
         if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("invalid report")
         // Native memory drafts may contain user text. Do not retain an extra
         // report or transcript for these explicitly local operations.
-        if (memory && ["native-prepare", "native-save", "native-forget"].includes(argv[0])) {
+        if (memory && ["native-prepare", "native-save", "native-forget", "native-consent-grant", "native-consent-status", "native-consent-revoke"].includes(argv[0])) {
           resolve({data})
           return
         }
@@ -925,13 +925,56 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
   async function nativeMemoryMenu(){
     const project=nativeMemoryProject(context)
     if(!project) throw new Error("Memory is available only in the original local project. Switch to its native session or home.")
-    const choice=await select("Native project memory — local only",[
+    const route=context.ui?.router?.current?.()
+    const sessionID=route?.type==="session"?route.sessionID:undefined
+    const consentAvailable=typeof config.memoryConsentDir==="string" && typeof sessionID==="string"
+    const choice=await select("Native project memory — scoped consent",[
       {title:"Prepare a memory-enriched prompt",value:"prepare",description:"Retrieve relevant entries locally; review and manually submit"},
       {title:"Save a memory entry",value:"save",description:"Explicit local persistence; never automatic"},
       {title:"Forget a memory entry",value:"forget",description:"Remove an entry by its exact ID"},
+      ...(consentAvailable?[
+        {title:"Authorize automatic memory for this session",value:"grant",description:"One hour, exact provider/model/HTTP destination; relevant notes and optional path hints"},
+        {title:"Automatic memory consent status",value:"status",description:"Inspect the current local grant; no model request"},
+        {title:"Revoke automatic memory consent",value:"revoke",description:"Stop future automatic disclosures for this session"},
+      ]:[]),
       {title:"Back",value:"back"},
     ])
     if(choice==="back")return
+    if(["grant","status","revoke"].includes(choice)){
+      if(!consentAvailable)throw new Error("Open a session in the patched native TUI first.")
+      const stillCurrent=()=>!disposed&&nativeMemoryProject(context)===project&&
+        context.ui?.router?.current?.()?.type==="session"&&
+        context.ui.router.current().sessionID===sessionID
+      const data={session:sessionID}
+      if(choice==="grant"){
+        const owner=context.data?.session?.get?.(sessionID)
+        data.provider=await ask("Exact native provider ID","The model selection is not changed.",
+          typeof owner?.model?.providerID==="string"?owner.model.providerID:undefined)
+        data.model=await ask("Exact native model ID","Use the catalog ID, not a display label.",
+          typeof owner?.model?.id==="string"?owner.model.id:undefined)
+        data.target=await ask("Exact final HTTP request URL",
+          "Enter the credential-free full inference URL, for example https://api.example.com/v1/chat/completions. No query, wildcard or API key.")
+        data.paths=(await select("Include relevant project path hints?",[
+          {title:"Notes only",value:"notes"},{title:"Notes and non-sensitive relative paths",value:"paths"}]))==="paths"
+        await confirm("Allow relevant saved notes"+(data.paths?" and lexical project paths":"")+
+          " to be sent automatically for up to one hour, only from this session to "+
+          data.provider+" / "+data.model+" at "+data.target+
+          "? The provider may retain disclosed data. Revocation cannot recall earlier requests. "+
+          "Only supported direct HTTP routes are eligible; no child/auxiliary requests.")
+      }else if(choice==="revoke"){
+        await confirm("Revoke future automatic memory disclosures for this session? Earlier requests are unchanged.")
+      }
+      if(!stillCurrent())throw new Error("Session or project changed; no consent operation started.")
+      const result=await run(["native-consent-"+choice,"--project="+project,
+        "--consent-dir="+config.memoryConsentDir],JSON.stringify(data),true)
+      if(!stillCurrent())return
+      await dialog.alert({title:"Automatic memory consent",message:result.data.active===true
+        ? "Active local grant"+(result.data.target?" for "+clean(result.data.provider)+" / "+clean(result.data.model)+" at "+clean(result.data.target):"")+
+          ". Expires: "+new Date(result.data.expires*1000).toISOString()+
+          ". Actual disclosure is checked again at request time; unsupported routes stay off."
+        : "No active grant. Earlier messages and provider requests are unchanged."})
+      return
+    }
     const input=await ask(
       choice==="prepare"?"Question for memory retrieval":choice==="save"?"Memory to save":"Memory entry ID",
       choice==="prepare"?"Local lookup only. Review the draft before copying it into the normal composer.":
@@ -963,7 +1006,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       const desired=readSettings(preferences)
       const choice=await select("CLI_OPEN Settings — "+(persistent?"saved preferences":"session preferences"),[
         {title:"Native session and history",value:"native-session",description:"Read the active native session cache without copying messages"},
-        {title:"Native project memory",value:"native-memory",description:"Retrieve, save or forget locally; manual disclosure only"},
+        {title:"Native project memory",value:"native-memory",description:"Retrieve, save or forget locally; authorize/revoke automatic memory in a patched source session"},
         {title:"Context diagnostics: "+(desired.metrics?"on":"off"),value:"metrics",description:"Display measurements in supervised reports"},
         {title:"Selective project memory: "+(desired.memory?"on":"off"),value:"memory",description:"Preference for supervised ChatGPT; disclosure confirmed at launch"},
         {title:"Automatic analysis workers: "+(desired.delegate?"on":"off"),value:"delegate",description:"Optional extra account requests in supervised sessions"},

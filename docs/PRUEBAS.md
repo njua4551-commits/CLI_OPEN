@@ -1,5 +1,10 @@
 # Pruebas y evidencia
 
+## Block 1 source candidate acceptance (base 6c84fde)
+
+Deterministic fixtures: tests/fase7-memoria.py covers default-denied, grant, exact provider/model/session/project/base, expiry, revocation and budget; N16 native fixture covers optional headroom and immutable request projection. No Bun or live inference was executed by the editing environment. On the workstation: `bin/cli-open n09-prepare --install-dependencies`; `bin/cli-open tui --native-token-economy --native-token-metrics`. In an existing session open `/cli-open-settings` > Native project memory, save a non-sensitive test note, authorize automatic memory for the exact selected provider/model/final HTTP URL and optionally path hints. Ask a relevant question; verify the optional-context counters and outgoing request with a controlled synthetic endpoint, then revoke and repeat; verify mismatched endpoint and changed model do not receive memory. Check normal tool execution, original history, compact/manual/automatic behavior and compare economy off/on with the same task. Do not use credentials, private notes or billed calls in synthetic tests. Real provider compatibility and token/cost savings require separate authorization and measurements.
+
+
 ## Block 1 incremental fixtures (base 1f4001cf)
 
 Added local memory fixture for expiry, legacy record expiry, purge, invalid TTL and known Bearer rejection in tests/fase7-memoria.py. Added native B09 test for credential projection, original history, opt-out and idempotence in existing N16 fixture. Exact-pin Bun and workstation TUI not run by this editor; check exact-head CI. No real provider request or billing evidence. Existing commands: `bin/cli-open n09-prepare --install-dependencies`, `bin/cli-open tui --native-token-economy --native-token-metrics`. Automatic memory disclosure is still blocked.

@@ -531,7 +531,7 @@ diff --git a/packages/core/src/session/model-transport.ts b/packages/core/src/se
 diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/session/model-request.ts
 --- a/packages/core/src/session/model-request.ts
 +++ b/packages/core/src/session/model-request.ts
-@@ -39,442 +39,487 @@
+@@ -39,442 +39,509 @@
  import { PluginHooks } from "../plugin/hooks.js"
  import { QuestionTool } from "../tool/plugin/question.js"
  import { Tool } from "../tool.js"
@@ -976,6 +976,7 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +import * as NativeBudget from "../native-budget.js"
 +import * as NativeWireBudget from "./native-wire-budget.js"
 +import * as N16Economy from "./n16-economy.js"
++import * as N04Memory from "./n04-memory.js"
 +import { SessionAffinity } from "./affinity.js"
 +import { SessionModelTransport } from "./model-transport.js"
 +import { SessionRunnerModel } from "./runner/model.js"
@@ -1320,7 +1321,7 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +        modelHook.baseURL !== undefined && modelHook.baseURL !== baseURL
 +          ? base.model.route.with({ endpoint: { baseURL: modelHook.baseURL } })
 +          : base.model.route
-+      const request = {
++      let request = {
 +        ...base,
 +        ...(nativeBudget && base.maxTokens === undefined ? { maxTokens: outputLimit(model.limit) } : {}),
 +        model: route === base.model.route ? base.model : LanguageModel.update(base.model, { route }),
@@ -1329,7 +1330,28 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +      const hasHttpHooks =
 +        (yield* hooks.has("session", "http.request", model.ref.providerID)) ||
 +        (yield* hooks.has("session", "http.response", model.ref.providerID))
-+      const http: StreamOptions["http"] = hasHttpHooks
++      // Optional context never truncates required history or consumes the
++      // output reserve. Only supported direct native HTTP routes can disclose.
++      const optional = kind === "primary"
++        ? N04Memory.optionalBudget(model.limit, input.inputTokens, request.maxTokens) : 0
++      const guidance = economy && optional >= 512 ? N04Memory.selectiveGuidance(request) : undefined
++      if (guidance) request = { ...request, system: [...request.system, guidance] }
++      const memoryBudget = optional - (guidance ? 512 : 0)
++      const memory = kind === "primary" && !nativeBudget && !session.parentID &&
++          session.location.workspaceID === undefined && !hasHttpHooks &&
++          model.transport !== "websocket" && N04Memory.directHttp(request) && memoryBudget >= 768
++        ? yield* Effect.promise(() => N04Memory.prepare(request, {
++            project: session.location.directory, session: session.id,
++            provider: model.ref.providerID, model: model.ref.id,
++            base: route.endpoint.baseURL ?? "", budget: memoryBudget,
++          })) : undefined
++      if (memory) request = { ...request, messages: memory.messages }
++      if (metrics && kind === "primary")
++        yield* Effect.logInfo("CLI_OPEN N04/N05 optional context", {
++          budget_bytes: optional, memory_entries: memory?.result.entries ?? 0,
++          path_hints: memory?.result.paths ?? 0, provider_tokens_verified: false,
++        })
++      const http: StreamOptions["http"] = memory ? N04Memory.guard(memory) : hasHttpHooks
 +        ? (req, handler) =>
 +            Effect.gen(function* () {
 +              const request = yield* HttpClientRequest.toWeb(req)

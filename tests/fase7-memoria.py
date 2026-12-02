@@ -151,6 +151,49 @@ def main():
         assert call(store, "add", "--project", str(project), "--text", "Bearer " + "a" * 32).returncode == 1
         assert ok(store, "invalidate", "--project", str(project), "--purge")["entries"] == 0
 
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        project = root / "project"
+        project.mkdir()
+        consent = root / "consent"
+        consent.mkdir(mode=0o700)
+        store = str(root / "store")
+        ok(store, "add", "--project", str(project), "--text", "N04 synthetic context fixture")
+        def command(name, payload, selected=project):
+            result = subprocess.run([sys.executable, "-I", "-B", str(MODULE), "--store", store,
+                                     name, "--project", str(selected), "--consent-dir", str(consent)],
+                                    input=json.dumps(payload), capture_output=True, text=True, timeout=15)
+            assert result.returncode == 0, result.stderr
+            return json.loads(result.stdout)
+        scope = {"session": "ses_fixture", "provider": "fixture", "model": "fixture-model",
+                 "target": "https://provider.test/v1/chat/completions", "paths": False}
+        lookup = {"session": scope["session"], "provider": scope["provider"], "model": scope["model"],
+                  "base": "https://provider.test/v1", "query": "synthetic context", "budget": 2048}
+        assert command("native-context", lookup) == {"active": False}
+        assert command("native-consent-grant", scope)["active"]
+        found = command("native-context", lookup)
+        assert found["active"] and found["entries"] == 1 and "synthetic context fixture" in found["text"]
+        assert len(found["text"].encode()) <= 2048
+        assert command("native-context", lookup)["digest"] == found["digest"]
+        for key, value in (("session", "ses_other"), ("provider", "other"),
+                           ("model", "other"), ("base", "https://other.test/v1"),
+                           ("base", "https://provider.test/v1/other"), ("budget", 128)):
+            assert command("native-context", {**lookup, key: value}) == {"active": False}
+        other = root / "other"
+        other.mkdir()
+        assert command("native-context", lookup, other) == {"active": False}
+        assert command("native-consent-status", {"session": scope["session"]})["active"]
+        assert command("native-consent-revoke", {"session": scope["session"]}) == {
+            "active": False, "dispatched": False}
+        assert command("native-context", lookup) == {"active": False}
+        command("native-consent-grant", scope)
+        records = [p for p in consent.glob("*.jsonl") if p.stat().st_size]
+        assert len(records) == 1
+        grant = json.loads(records[0].read_text())
+        grant["expires"] = 1
+        records[0].write_text(json.dumps(grant) + "\n")
+        assert command("native-context", lookup) == {"active": False}
+
     print("PASS memoria: alta, recuperación selectiva, presupuesto, invalidación, purga, aislamiento y secretos")
 
 
