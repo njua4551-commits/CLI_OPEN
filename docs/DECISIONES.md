@@ -1,5 +1,10 @@
 # Technical decisions
 
+## N10 review evidence checkpoint — partial
+
+Commit 5afb449 requires a valid Git candidate tree identity and validated-candidate mode before returning review evidence. Earlier ed04021 reuses bounded secret-screened feedback for definite failures. Native Session/Job/Worktree wiring and regression execution remain pending. N09 still blocks automatic retries; no activation, inference, publication of candidate changes, credential or pin changes. N10 work authorized as an increment, not closure of N09.
+
+
 ## N09 dispatch scope checkpoint — partial
 
 Commits be54425, 02d80a9 and dad5ed5 add trusted Python dispatch/effect scopes, fail-closed missing or duplicate terminal evidence, immutable validated usage counters and ancestry type validation. Commit 2bd2e9d adds offline mock-ledger regression fixtures (`python3 -m unittest discover -s tests -p test_native_dispatch_scope.py`). Tests not executed by editor; no native transport wiring or activation. N09 remains the next blocking implementation task: connect pinned native HTTP/WebSocket/AISDK and Tool.Service admission, verified ancestry, terminal usage and cancellation; preserve providers and permissions. N10 feedback commit ed04021 is partial and retries remain blocked. No inference, credential or pin changes.
