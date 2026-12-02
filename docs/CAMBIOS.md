@@ -1,5 +1,9 @@
 # Cambios
 
+## Stage 2 Block 10 candidate (base ba345df)
+
+Extended native todowrite with optional bounded managed plan snapshots, ordinary request guidance and native sidebar plan counts. Native flag, permissions, session history, tool execution and unstructured todos preserved. Registered native todo fixtures in existing CI. No new store, scheduler, provider call, dependencies or F8 activation.
+
 ## Stage 2 Block 9 candidate (base 6ec2d831)
 
 Added deterministic task/capability guidance, current tool failure signal, explicit bounded JSON-only syntax validation and ordinary N16 economy Settings connection. Reused native variants, MCP/tools, compaction and terminal errors. Extended existing native N16 CI fixture; no dependency, provider call, settings store or retry loop. No measured quality or savings claim.

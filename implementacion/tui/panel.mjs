@@ -1045,7 +1045,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         {title:"Selective project memory: "+(desired.memory?"on":"off"),value:"memory",description:"Preference for supervised ChatGPT; disclosure confirmed at launch"},
         {title:"Automatic analysis workers: "+(desired.delegate?"on":"off"),value:"delegate",description:"Optional extra account requests in supervised sessions"},
         ...(config.nativePolicy ? [
-          {title:"Token economy: "+settingStatus(desired.economy,launchedPolicy.economy),value:"economy",description:"Native context economy, bounded model guidance and explicit JSON checks (candidate; ordinary runtime)"},
+          {title:"Token economy: "+settingStatus(desired.economy,launchedPolicy.economy),value:"economy",description:"Native context economy, model guidance, JSON checks and native task planning (candidate; ordinary runtime)"},
           {title:"Adaptive Linux resources: "+settingStatus(desired.resourceGovernor,launchedPolicy.resourceGovernor),value:"resourceGovernor",description:"Opt-in one-hour governed source TUI; CPU/RAM/process limits, admission and cleanup"},
           {title:"Native token metrics: "+settingStatus(desired.tokenMetrics,launchedPolicy.tokenMetrics),value:"tokenMetrics",description:"Numeric native observations, not billing"},
           {title:"Patched source (MCP discovery / project memory): "+settingStatus(desired.sourceDiscovery,launchedPolicy.sourceDiscovery),value:"sourceDiscovery",description:"Select patched runtime only; memory consent and tool permissions remain separate"},

@@ -2,7 +2,7 @@ diff --git a/packages/core/src/session/n04-memory.ts b/packages/core/src/session
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/session/n04-memory.ts
-@@ -0,0 +1,235 @@
+@@ -0,0 +1,240 @@
 +// N04/N05 optional request context. No separate transcript, transport, agent,
 +// compactor, provider, or permission authority. Consent is local and ephemeral.
 +import { execFile } from "node:child_process"
@@ -12,6 +12,7 @@ new file mode 100644
 +import type { StreamOptions } from "@opencode/ai/route"
 +import { Effect } from "effect"
 +import { FetchHttpClient, HttpClientRequest } from "effect/http"
++import * as ManagedPlan from "../tool/plugin/managed-plan.js"
 +
 +type Limit = { context: number; input?: number; output: number }
 +type Estimate = { measured: number; estimated: number }
@@ -71,10 +72,12 @@ new file mode 100644
 +  const complex = complexPrompt(query)
 +  const format = strictJsonIntent(query)
 +  const failed = recentToolFailure(request.messages)
++  const planning = !format && ManagedPlan.planIntent(query) && model.tools === true &&
++    request.toolChoice?.type !== "none" && request.tools.some(tool => tool.name === "todowrite")
 +  const small = Number.isSafeInteger(model.context) && model.context > 0 && model.context <= 32768
 +  const names = new Set(request.tools.map(tool => tool.name))
 +  const tools = model.tools === true && names.size > 0 && request.toolChoice?.type !== "none"
-+  if (!complex && !format && !failed) return undefined
++  if (!complex && !format && !failed && !planning) return undefined
 +  const parts: string[] = []
 +  if (complex) parts.push("Split work into short verifiable steps; check required outcomes, report missing work and evidence.")
 +  if (small && complex) parts.push("Use narrow context and incremental results; avoid redundant reads.")
@@ -87,6 +90,8 @@ new file mode 100644
 +  }
 +  if (failed) parts.push("Correct explicit invalid arguments only if safe; never repeat denied or uncertain effects.")
 +  if (format) parts.push("Return valid JSON only; check syntax before finishing.")
++  if (planning) parts.push("Use native todowrite for a compact dependency-ordered plan; update only on change.")
++  if (Buffer.byteLength(parts.join(" "), "utf8") > 512 && planning) parts.pop()
 +  const text = parts.join(" ")
 +  return text && Buffer.byteLength(text, "utf8") <= 512 && !request.system.some(part => part.text === text)
 +    ? SystemPart.make(text) : undefined
@@ -949,3 +954,475 @@ diff --git a/packages/core/src/session/runner/step.ts b/packages/core/src/sessio
          const record = publisher.record()
          if (record.finish || record.failure) {
            const startSnapshot = yield* Fiber.join(pendingStartSnapshot)
+diff --git a/packages/core/src/tool/plugin/managed-plan.ts b/packages/core/src/tool/plugin/managed-plan.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/core/src/tool/plugin/managed-plan.ts
+@@ -0,0 +1,49 @@
++// Stage 2 Block 10: validate a native todo snapshot, not an execution scheduler.
++type Todo = { readonly content: string; readonly status: "pending" | "in_progress" | "completed" | "cancelled" }
++
++export const enabled = () => process.env.CLI_OPEN_N16_ECONOMY === "1" && !process.env.CLI_OPEN_N09_PROFILE
++
++export const guidance = "For multi-step work use todowrite. Managed item: [P1 after=- p=H cost=S] task | done: evidence. after=P1,P2 lists earlier prerequisites; H/M/L priority, S/M/L rough effort. Max 12, one active; pending | blocked: reason. Update only on change, retain completed evidence, replan only on new facts, stop on repeated failure. No authority or scheduling."
++
++export function validatePlan(todos: ReadonlyArray<Todo>): string | undefined {
++  if (!todos.some(t=>/^\[P\d/.test(t.content))) return undefined
++  if (todos.length > 12) return "Plan has more than 12 tasks"
++  const items = new Map<string, Todo>()
++  const objectives = new Set<string>()
++  let active = 0
++  for (const todo of todos) {
++    const content = todo.content
++    if (content.length > 240 || /[\r\n]/.test(content)) return "Plan item exceeds its text bound"
++    const match = /^\[P([1-9]\d?) after=(-|P[1-9]\d?(?:,P[1-9]\d?){0,5}) p=([HML]) cost=([SML])\] ([^|]+) \| done: ([^|]+?)(?: \| blocked: ([^|]+))?$/.exec(content)
++    if (!match) return "Use the managed plan item format consistently"
++    const [,id,after,,,objective,criterion,blocked] = match
++    const key = "P"+id
++    const normalized = objective.trim().normalize("NFKC").toLowerCase().replace(/\s+/g," ")
++    if (!normalized || !criterion.trim() || (blocked !== undefined && !blocked.trim())) return "Plan requires a task, completion criterion and nonempty blocker"
++    if (items.has(key) || objectives.has(normalized)) return "Duplicate plan ID or task"
++    const deps = after === "-" ? [] : after.split(",")
++    if (new Set(deps).size !== deps.length) return "Duplicate dependency"
++    if (deps.some(d=>!items.has(d))) return "Dependencies must refer to earlier plan items"
++    if ((todo.status === "in_progress" || todo.status === "completed") && deps.some(d=>items.get(d)?.status !== "completed"))
++      return "Active or completed task has unfinished prerequisites"
++    if (blocked !== undefined && todo.status !== "pending") return "Blocked tasks must be pending"
++    if (todo.status === "in_progress" && ++active > 1) return "Only one managed task may be in progress"
++    items.set(key,todo)
++    objectives.add(normalized)
++  }
++  return undefined
++}
++
++export function planIntent(query: string): boolean {
++  if (typeof query !== "string" || query.length > 2048) return false
++  const q=query.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase()
++  if (/\b(?:planifica\w*|plan the|make a plan|task list|lista de tareas|subtareas|multi-step)\b/u.test(q)) return true
++  const groups=[
++    /\b(?:anali[zs]\w*|audit\w*|investig\w*|inspect\w*|review\w*|revisa\w*)\b/u,
++    /\b(?:implement\w*|crea\w*|build|develop\w*|desarroll\w*|integrat\w*|integra\w*|migrat\w*|migra\w*)\b/u,
++    /\b(?:fix|corrig\w*|repair\w*|repara\w*|debug\w*|depura\w*|refactor\w*)\b/u,
++    /\b(?:test\w*|prueb\w*|verif\w*|validat\w*|valida\w*)\b/u,
++    /\b(?:document\w*|deploy\w*|publica\w*|release)\b/u,
++  ]
++  return groups.filter(pattern=>pattern.test(q)).length >= 3
++}
+diff --git a/packages/core/src/tool/plugin/todo.ts b/packages/core/src/tool/plugin/todo.ts
+--- a/packages/core/src/tool/plugin/todo.ts
++++ b/packages/core/src/tool/plugin/todo.ts
+@@ -8,72 +8,77 @@
+ import { Flag } from "../../flag.js"
+ import { Permission } from "../../permission.js"
+ import DESCRIPTION from "../todowrite.txt"
+-
+-export const name = "todowrite"
+-
+-export const Info = Schema.Struct({
+-  content: Schema.String.annotate({ description: "Brief description of the task" }),
+-  status: Schema.Literals(["pending", "in_progress", "completed", "cancelled"]).annotate({
+-    description: "Current status of the task: pending, in_progress, completed, cancelled",
+-  }),
+-})
+-export type Info = typeof Info.Type
+-
+-export const Input = Schema.Struct({
+-  todos: Schema.Array(Info).annotate({ description: "The updated todo list" }),
+-})
+-
+-export const Output = Schema.Struct({
+-  todos: Schema.Array(Info),
+-})
+-export type Output = typeof Output.Type
+-
+-export const summarize = (todos: ReadonlyArray<Info>) => {
+-  if (todos.length === 0) return "Todos cleared"
+-  const count = (status: Info["status"]) => todos.filter((todo) => todo.status === status).length
+-  const counts = [
+-    `${count("completed")}/${todos.length} completed`,
+-    ...(["in_progress", "pending", "cancelled"] as const).flatMap((status) =>
+-      count(status) ? [`${count(status)} ${status.replace("_", " ")}`] : [],
+-    ),
+-  ].join(", ")
+-  const active = todos.filter((todo) => todo.status === "in_progress").map((todo) => JSON.stringify(todo.content))
+-  return `Todos updated: ${counts}${active.length ? `. In progress: ${active.join(", ")}` : ""}`
+-}
+-
+-export const Plugin = {
+-  id: "opencode.tool.todo",
+-  effect: Effect.fn("TodoTool.Plugin")(function* (ctx: Context) {
+-    const config = yield* Config.Service
+-    const permission = yield* Permission.Service
+-    // Internal plugins are not re-run on config changes, so reload the tool transform instead.
+-    const loaded = yield* ConfigEntryObserver.observe(config, ctx.event, ctx.tool.reload())
+-    const flags = yield* Flag.Service
+-    const enabled = () => flags.resolve(loaded.entries).todo.enabled
+-
+-    yield* ctx.tool
+-      .transform((editor) => {
+-        if (!enabled()) return
+-        editor.add({
+-          name,
+-          options: { codemode: false },
+-          description: DESCRIPTION,
+-          input: Input,
+-          output: Output,
+-          execute: (input, context) =>
+-            permission
+-              .assert({
+-                action: name,
+-                resources: ["*"],
+-                save: ["*"],
+-                ...Permission.invocation(context),
+-              })
+-              .pipe(
+-                Effect.mapError((error) => new ToolFailure({ message: "Unable to update todos", error })),
+-                Effect.as({
+-                  output: { todos: input.todos },
+-                  content: summarize(input.todos),
+-                  metadata: { todos: input.todos },
++import * as ManagedPlan from "./managed-plan.js"
++
++export const name = "todowrite"
++
++export const Info = Schema.Struct({
++  content: Schema.String.annotate({ description: "Brief description of the task" }),
++  status: Schema.Literals(["pending", "in_progress", "completed", "cancelled"]).annotate({
++    description: "Current status of the task: pending, in_progress, completed, cancelled",
++  }),
++})
++export type Info = typeof Info.Type
++
++export const Input = Schema.Struct({
++  todos: Schema.Array(Info).annotate({ description: "The updated todo list" }),
++})
++
++export const Output = Schema.Struct({
++  todos: Schema.Array(Info),
++})
++export type Output = typeof Output.Type
++
++export const summarize = (todos: ReadonlyArray<Info>) => {
++  if (todos.length === 0) return "Todos cleared"
++  const count = (status: Info["status"]) => todos.filter((todo) => todo.status === status).length
++  const counts = [
++    `${count("completed")}/${todos.length} completed`,
++    ...(["in_progress", "pending", "cancelled"] as const).flatMap((status) =>
++      count(status) ? [`${count(status)} ${status.replace("_", " ")}`] : [],
++    ),
++  ].join(", ")
++  const active = todos.filter((todo) => todo.status === "in_progress").map((todo) => JSON.stringify(todo.content))
++  return `Todos updated: ${counts}${active.length ? `. In progress: ${active.join(", ")}` : ""}`
++}
++
++export const Plugin = {
++  id: "opencode.tool.todo",
++  effect: Effect.fn("TodoTool.Plugin")(function* (ctx: Context) {
++    const config = yield* Config.Service
++    const permission = yield* Permission.Service
++    // Internal plugins are not re-run on config changes, so reload the tool transform instead.
++    const loaded = yield* ConfigEntryObserver.observe(config, ctx.event, ctx.tool.reload())
++    const flags = yield* Flag.Service
++    const enabled = () => flags.resolve(loaded.entries).todo.enabled
++
++    yield* ctx.tool
++      .transform((editor) => {
++        if (!enabled()) return
++        editor.add({
++          name,
++          options: { codemode: false },
++          description: ManagedPlan.enabled() ? DESCRIPTION + "\n" + ManagedPlan.guidance : DESCRIPTION,
++          input: Input,
++          output: Output,
++          execute: (input, context) =>
++            permission
++              .assert({
++                action: name,
++                resources: ["*"],
++                save: ["*"],
++                ...Permission.invocation(context),
++              })
++              .pipe(
++                Effect.mapError((error) => new ToolFailure({ message: "Unable to update todos", error })),
++                Effect.flatMap(() => {
++                  const invalid = ManagedPlan.enabled() ? ManagedPlan.validatePlan(input.todos) : undefined
++                  if (invalid) return Effect.fail(new ToolFailure({ message: invalid }))
++                  return Effect.succeed({
++                    output: { todos: input.todos },
++                    content: summarize(input.todos),
++                    metadata: { todos: input.todos },
++                  })
+                 }),
+               ),
+         })
+diff --git a/packages/core/test/tool-todo.test.ts b/packages/core/test/tool-todo.test.ts
+--- a/packages/core/test/tool-todo.test.ts
++++ b/packages/core/test/tool-todo.test.ts
+@@ -1,75 +1,138 @@
+-import { describe, expect } from "bun:test"
+-import { Effect, Stream } from "effect"
+-import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
+-import { Flag } from "@opencode/core/flag"
+-import { Session } from "@opencode/core/session"
+-import { Tool } from "@opencode/core/tool"
+-import { TodoTool } from "@opencode/core/tool/plugin/todo"
+-import { Document, Info, type Entry } from "@opencode/schema/config"
+-import { ConfigExperimental } from "@opencode/schema/config/experimental"
+-import { testEffect } from "./lib/effect"
+-import { permissionLayer } from "./lib/permission"
+-import { executeTool, registerToolPlugin, toolDefinitions, toolIdentity, toolNodeReplacements } from "./lib/tool"
+-
+-const sessionID = Session.ID.make("ses_todo_tool_test")
+-const enabled = new ConfigExperimental.Info({ todo: true })
+-const todos = [
+-  { content: "Write tests", status: "in_progress" },
+-  { content: "Ship it", status: "pending" },
+-  { content: "Read the code", status: "completed" },
+-  { content: "Rewrite everything", status: "cancelled" },
+-] as const
+-
+-const it = testEffect(AppNodeBuilder.build(Tool.node, toolNodeReplacements()))
+-
+-const setup = (experimental: ConfigExperimental.Info | undefined) =>
+-  Effect.gen(function* () {
+-    yield* registerToolPlugin(TodoTool.Plugin, { event: { subscribe: () => Stream.never } }).pipe(
+-      Effect.provide(Flag.testLayer([document(experimental)])),
+-      Effect.provide(permissionLayer({ assert: () => Effect.void })),
+-    )
+-    return yield* Tool.Service
+-  })
+-
+-const names = (registry: Tool.Interface) =>
+-  toolDefinitions(registry).pipe(Effect.map((definitions) => definitions.map((definition) => definition.name)))
+-
+-describe("TodoTool", () => {
+-  it.effect("is absent unless experimental.todo is enabled", () =>
+-    Effect.gen(function* () {
+-      expect(yield* names(yield* setup(undefined))).not.toContain(TodoTool.name)
+-      expect(yield* names(yield* setup(new ConfigExperimental.Info({ todo: false })))).not.toContain(TodoTool.name)
+-    }),
+-  )
+-
+-  it.effect("registers todowrite on the native tool list and summarizes the update", () =>
+-    Effect.gen(function* () {
+-      const registry = yield* setup(enabled)
+-      const definition = (yield* toolDefinitions(registry)).find((tool) => tool.name === TodoTool.name)
+-
+-      expect(definition?.inputSchema).toHaveProperty("properties.todos.type", "array")
+-      expect(definition?.inputSchema).toHaveProperty("properties.todos.items.required", ["content", "status"])
+-      expect(
+-        yield* executeTool(registry, {
+-          sessionID,
+-          ...toolIdentity,
+-          call: { type: "tool-call", id: "call-todo", name: TodoTool.name, input: { todos } },
+-        }),
+-      ).toEqual({
+-        status: "completed",
+-        output: { todos },
+-        content: [
+-          {
+-            type: "text",
+-            text: 'Todos updated: 1/4 completed, 1 in progress, 1 pending, 1 cancelled. In progress: "Write tests"',
+-          },
+-        ],
+-        metadata: { todos },
+-      })
+-    }),
+-  )
+-})
+-
+-function document(experimental: ConfigExperimental.Info | undefined): Entry {
+-  return new Document({ type: "document", info: new Info(experimental ? { experimental } : {}) })
+-}
++import { describe, expect, test } from "bun:test"
++import { Effect, Stream } from "effect"
++import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
++import { Flag } from "@opencode/core/flag"
++import { Session } from "@opencode/core/session"
++import { Tool } from "@opencode/core/tool"
++import { TodoTool } from "@opencode/core/tool/plugin/todo"
++import * as ManagedPlan from "@opencode/core/tool/plugin/managed-plan"
++import { Document, Info, type Entry } from "@opencode/schema/config"
++import { ConfigExperimental } from "@opencode/schema/config/experimental"
++import { testEffect } from "./lib/effect"
++import { permissionLayer } from "./lib/permission"
++import { executeTool, registerToolPlugin, toolDefinitions, toolIdentity, toolNodeReplacements } from "./lib/tool"
++
++const sessionID = Session.ID.make("ses_todo_tool_test")
++const enabled = new ConfigExperimental.Info({ todo: true })
++const todos = [
++  { content: "Write tests", status: "in_progress" },
++  { content: "Ship it", status: "pending" },
++  { content: "Read the code", status: "completed" },
++  { content: "Rewrite everything", status: "cancelled" },
++] as const
++
++const it = testEffect(AppNodeBuilder.build(Tool.node, toolNodeReplacements()))
++
++const setup = (experimental: ConfigExperimental.Info | undefined) =>
++  Effect.gen(function* () {
++    yield* registerToolPlugin(TodoTool.Plugin, { event: { subscribe: () => Stream.never } }).pipe(
++      Effect.provide(Flag.testLayer([document(experimental)])),
++      Effect.provide(permissionLayer({ assert: () => Effect.void })),
++    )
++    return yield* Tool.Service
++  })
++
++const names = (registry: Tool.Interface) =>
++  toolDefinitions(registry).pipe(Effect.map((definitions) => definitions.map((definition) => definition.name)))
++
++describe("TodoTool", () => {
++  it.effect("is absent unless experimental.todo is enabled", () =>
++    Effect.gen(function* () {
++      expect(yield* names(yield* setup(undefined))).not.toContain(TodoTool.name)
++      expect(yield* names(yield* setup(new ConfigExperimental.Info({ todo: false })))).not.toContain(TodoTool.name)
++    }),
++  )
++
++  it.effect("registers todowrite on the native tool list and summarizes the update", () =>
++    Effect.gen(function* () {
++      const registry = yield* setup(enabled)
++      const definition = (yield* toolDefinitions(registry)).find((tool) => tool.name === TodoTool.name)
++
++      expect(definition?.inputSchema).toHaveProperty("properties.todos.type", "array")
++      expect(definition?.inputSchema).toHaveProperty("properties.todos.items.required", ["content", "status"])
++      expect(
++        yield* executeTool(registry, {
++          sessionID,
++          ...toolIdentity,
++          call: { type: "tool-call", id: "call-todo", name: TodoTool.name, input: { todos } },
++        }),
++      ).toEqual({
++        status: "completed",
++        output: { todos },
++        content: [
++          {
++            type: "text",
++            text: 'Todos updated: 1/4 completed, 1 in progress, 1 pending, 1 cancelled. In progress: "Write tests"',
++          },
++        ],
++        metadata: { todos },
++      })
++    }),
++  )
++
++  it.effect("managed plan uses native tool execution and rejects invalid dependencies", () =>
++    Effect.gen(function* () {
++      const previous = process.env.CLI_OPEN_N16_ECONOMY
++      const oldProfile = process.env.CLI_OPEN_N09_PROFILE
++      try {
++        process.env.CLI_OPEN_N16_ECONOMY = "1"
++        delete process.env.CLI_OPEN_N09_PROFILE
++        const registry = yield* setup(enabled)
++        const definition = (yield* toolDefinitions(registry)).find((tool) => tool.name === TodoTool.name)
++        expect(definition?.description).toContain("Managed item")
++        const plan = [
++          {content:"[P1 after=- p=H cost=S] Read | done: source evidence",status:"completed"},
++          {content:"[P2 after=P1 p=M cost=M] Edit | done: test passes",status:"in_progress"},
++        ] as const
++        const result = yield* executeTool(registry, {
++          sessionID, ...toolIdentity,
++          call:{type:"tool-call",id:"managed-plan",name:TodoTool.name,input:{todos:plan}},
++        })
++        expect(result.status).toBe("completed")
++        const invalid = [{...plan[0],content:"[P1 after=P2 p=H cost=S] Read | done: source evidence"}]
++        const rejected = yield* executeTool(registry, {
++          sessionID, ...toolIdentity,
++          call:{type:"tool-call",id:"bad-plan",name:TodoTool.name,input:{todos:invalid}},
++        })
++        expect(rejected.status).toBe("error")
++        process.env.CLI_OPEN_N09_PROFILE = "/fixture"
++        expect(ManagedPlan.enabled()).toBe(false)
++      } finally {
++        if(previous === undefined) delete process.env.CLI_OPEN_N16_ECONOMY
++        else process.env.CLI_OPEN_N16_ECONOMY = previous
++        if(oldProfile === undefined) delete process.env.CLI_OPEN_N09_PROFILE
++        else process.env.CLI_OPEN_N09_PROFILE = oldProfile
++      }
++    }),
++  )
++})
++
++function document(experimental: ConfigExperimental.Info | undefined): Entry {
++  return new Document({ type: "document", info: new Info(experimental ? { experimental } : {}) })
++}
++
++describe("ManagedPlan", () => {
++  const item = (id: number, after: string, status: TodoTool.Info["status"], task: string, blocker = "") =>
++    ({content:`[P${id} after=${after} p=H cost=S] ${task} | done: evidence${blocker}`,status})
++  const check = ManagedPlan.validatePlan
++  test("rejects cycles, duplicate tasks, unfinished prerequisites and multiple active rows", () => {
++    expect(check([item(1,"-","completed","Read"),item(2,"P1","in_progress","Edit")])).toBeUndefined()
++    expect(check([item(1,"-","pending","Read"),item(2,"P1","pending","Edit"," | blocked: missing input")])).toBeUndefined()
++    expect(check([item(1,"P2","pending","Read"),item(2,"P1","pending","Edit")])).toContain("Dependencies")
++    expect(check([item(1,"-","pending","Read"),item(2,"P1","in_progress","Edit")])).toContain("unfinished")
++    expect(check([item(1,"-","completed","Read"),item(1,"-","pending","Other")])).toContain("Duplicate")
++    expect(check([item(1,"-","completed","Read"),item(2,"-","pending"," READ ")])).toContain("Duplicate")
++    expect(check([item(1,"-","in_progress","Read"),item(2,"-","in_progress","Edit")])).toContain("Only one")
++    expect(check([item(1,"-","completed","Read"," | blocked: missing")])).toContain("Blocked")
++    expect(check(Array.from({length:13},(_,i)=>item(i+1,"-","pending","Task "+i)))).toContain("12 tasks")
++    expect(check([item(1,"-","pending","x".repeat(240))])).toContain("text bound")
++    expect(check([{content:"Unstructured native todo",status:"pending"}])).toBeUndefined()
++  })
++  test("uses conservative local intent signals", () => {
++    expect(ManagedPlan.planIntent("Analiza, implementa y verifica los cambios")).toBe(true)
++    expect(ManagedPlan.planIntent("Planifica el proyecto")).toBe(true)
++    expect(ManagedPlan.planIntent("Traduce hello")).toBe(false)
++    expect(ManagedPlan.planIntent("Corrige una errata")).toBe(false)
++    expect(ManagedPlan.planIntent("Review and test")).toBe(false)
++  })
++})
+diff --git a/packages/tui/src/feature-plugins/sidebar/todo.tsx b/packages/tui/src/feature-plugins/sidebar/todo.tsx
+--- a/packages/tui/src/feature-plugins/sidebar/todo.tsx
++++ b/packages/tui/src/feature-plugins/sidebar/todo.tsx
+@@ -16,25 +16,31 @@
+     () => list().filter((item) => item.status === "pending" || item.status === "in_progress").length,
+   )
+ 
+-  return (
+-    <Show when={list().length > 0}>
+-      <box>
+-        <box
+-          flexDirection="row"
+-          gap={1}
+-          onMouseDown={() => {
+-            if (list().length <= 2) return
+-            void updateView((draft) => {
+-              draft.open = !draft.open
+-            }).catch((error) => console.error("Failed to persist todo sidebar state", error))
+-          }}
+-        >
+-          <Show when={list().length > 2}>
+-            <text fg={theme.text.base}>{view.open ? "▼" : "▶"}</text>
+-          </Show>
+-          <text fg={theme.text.base}>
+-            <b>Todo</b>
+-            <Show when={list().length > 2 && !view.open}>
++  const managed = createMemo(() => list().some(item => /^\[P[1-9]\d? after=/.test(item.content)))
++  const blocked = createMemo(() => list().filter(item => item.status === "pending" && item.content.includes(" | blocked: ")).length)
++
++  return (
++    <Show when={list().length > 0}>
++      <box>
++        <box
++          flexDirection="row"
++          gap={1}
++          onMouseDown={() => {
++            if (list().length <= 2) return
++            void updateView((draft) => {
++              draft.open = !draft.open
++            }).catch((error) => console.error("Failed to persist todo sidebar state", error))
++          }}
++        >
++          <Show when={list().length > 2}>
++            <text fg={theme.text.base}>{view.open ? "▼" : "▶"}</text>
++          </Show>
++          <text fg={theme.text.base}>
++            <b>{managed() ? "Plan" : "Todo"}</b>
++            <Show when={managed()}>
++              <span style={{ fg: theme.text.muted }}> ({list().filter(item => item.status === "completed").length}/{list().length} done{blocked() ? `, ${blocked()} blocked` : ""})</span>
++            </Show>
++            <Show when={!managed() && list().length > 2 && !view.open}>
+               <span style={{ fg: theme.text.muted }}> ({remaining()} remaining)</span>
+             </Show>
+           </text>

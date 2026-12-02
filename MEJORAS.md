@@ -14,6 +14,8 @@ Esta es la única matriz operativa por funcionalidad; [ESTADO](ESTADO.md) resume
 | --- | --- | --- |
 | Stage 2 Block 9 — N05/N06/N12/N16 | Candidate: ordinary N16 economy Settings activates bounded capability-aware primary request guidance, current typed tool failure signals, strict explicit JSON syntax check on completed tool-free single-block text. Native variants, tool validation, incomplete-stream handling and bounded output continuations retained. | Exact-pin CI and ordinary TUI/provider qualification; compare matched correctness and consumption. JSON syntax only, not arbitrary schema or semantic completeness. No new routing or automatic retry. |
 
+| Stage 2 Block 10 — native planning / B17 / N07/N16/N17 | Candidate: native todowrite schema/permissions/history and original sidebar reused; ordinary economy guidance on multi-step prompts, optional managed plan snapshot format with stable IDs, earlier dependencies, H/M/L priority, S/M/L rough effort, completion criteria and pending blocker; deterministic duplicate/dependency/active-state bounds; compact native sidebar counts. | Qualify CI, actual model plan selection, persistence, native permissions, progress and replan quality. Cross-update identity, quantitative resource/token estimates and hard replan caps are not enforced by this snapshot checker. F8 durable dependency scheduling, hibernation and autonomous job execution stay gated. |
+
 ## N01–N18 — alcance obligatorio
 
 Todas las filas globales siguen PARCIAL hasta satisfacer su contrato completo. La segunda columna indica qué avances no se deben repetir; la tercera es el trabajo residual.
