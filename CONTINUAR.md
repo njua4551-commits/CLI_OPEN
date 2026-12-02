@@ -1,8 +1,8 @@
 # Continue CLI_OPEN — current handoff
 
-## Stage 2 Block 17 handoff
+## Stage 2 Block 18 handoff
 
-Blocks 9–17 are implementation candidates. Local read analysis cache retains only bounded numeric summaries of fresh authorized data; native repository/shared caches, history, memory and permission boundaries remain separate. See MEJORAS.md and docs/PRUEBAS.md for residuals. Next requested increment: Stage 2 Block 18 (parallel development), only after operator request. Reuse native Jobs, session families, worktrees and existing N09/N07 resource and authorization gates. No automatic concurrent write, independent budget, or scheduler outside approved boundaries. F8 remains gated.
+Blocks 9–18 are implementation candidates. New guarded automatic read-only child admissions require a declared scope; durable family overlap checks and native Job evidence are reused. Legacy families with unscoped children cannot admit new scoped work. Ordinary prompts remain single-agent by default; no automatic launch outside verified family budget. See MEJORAS.md and docs/PRUEBAS.md. Next requested increment: Stage 2 Block 19 (Pair Device), only after operator request. Reuse N13/B14 and native pairing; keep remote activation gated. Autonomous concurrent writes, worktree merges and F8 remain gated.
 
 Read [AGENTS.md](AGENTS.md), [ESTADO.md](ESTADO.md), [MEJORAS.md](MEJORAS.md) and the [mandatory N01–N18 contract](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre). Confirm current HEAD, effective runtime and local changes; work on authorized residuals only. Do not restart Phase 0 or reimplement verified work.
 

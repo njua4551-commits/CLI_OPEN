@@ -2,7 +2,7 @@ diff --git a/packages/core/src/session/n04-memory.ts b/packages/core/src/session
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/session/n04-memory.ts
-@@ -0,0 +1,316 @@
+@@ -0,0 +1,320 @@
 +// N04/N05 optional request context. No separate transcript, transport, agent,
 +// compactor, provider, or permission authority. Consent is local and ephemeral.
 +import { execFile } from "node:child_process"
@@ -163,6 +163,10 @@ new file mode 100644
 +  if (format) parts.push("Return valid JSON only; check syntax before finishing.")
 +  if (planning) parts.push("Use native todowrite for a compact dependency-ordered plan; update only on change.")
 +  if (Buffer.byteLength(parts.join(" "), "utf8") > 512 && planning) parts.pop()
++  if (complex && tools && !format && names.has("subagent")) {
++    const coordination = "Use one agent by default; automatic parallel work requires an admitted shared family budget. Split independent research only; verify child evidence before changes."
++    if (Buffer.byteLength([...parts, coordination].join(" "), "utf8") <= 512) parts.push(coordination)
++  }
 +  if (workflow && Buffer.byteLength([...parts, workflow].join(" "), "utf8") <= 512) parts.push(workflow)
 +  if (complex && tools && !format && /\b(?:implement\w*|refactor\w*|migrat\w*|migra\w*|integrat\w*|integra\w*|fix|corrig\w*|validat\w*|valida\w*)\b/iu.test(query)) {
 +    const review = "Compare requirements and diff; check callers, config, dependencies and native test/lint/build evidence. Report gaps; do not claim unrun checks or repeat uncertain effects."
@@ -548,7 +552,7 @@ diff --git a/packages/core/test/n16-native-economy.test.ts b/packages/core/test/
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/test/n16-native-economy.test.ts
-@@ -0,0 +1,363 @@
+@@ -0,0 +1,372 @@
 +import { expect, test } from "bun:test"
 +import { Message, ToolDefinition, type SystemPart } from "@opencode/ai/effect"
 +import { OpenAIChat } from "@opencode/ai/protocols"
@@ -775,6 +779,15 @@ new file mode 100644
 +  expect(N04Memory.recentToolFailure(history)).toBe(true)
 +  expect(N04Memory.recentToolFailure([...history,Message.user("New task")])).toBe(false)
 +  expect(N04Memory.intelligenceGuidance({...base,messages:history},model)?.text).toContain("never repeat denied")
++})
++
++test("stage 2 block 18 ordinary guidance does not authorize automatic parallel work", () => {
++  const base = { tools: [{name:"subagent"},{name:"read"},{name:"grep"}], system: [],
++    messages: [Message.user("Implement the changes")] } as unknown as Parameters<typeof N04Memory.intelligenceGuidance>[0]
++  const model = { context: 100000, tools: true }
++  expect(N04Memory.intelligenceGuidance(base,model)?.text).toContain("admitted shared family budget")
++  expect(N04Memory.intelligenceGuidance({...base,tools:[]},model)?.text).not.toContain("shared family budget")
++  expect(N04Memory.intelligenceGuidance({...base,messages:[Message.user("Translate hello")]},model)).toBeUndefined()
 +})
 +
 +test("stage 2 block 9 checks explicitly requested JSON without another inference", () => {

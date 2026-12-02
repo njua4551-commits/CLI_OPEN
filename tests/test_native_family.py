@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import runpy
+import sqlite3
 import tempfile
 import unittest
 
@@ -96,14 +97,14 @@ class NativeFamilyTest(unittest.TestCase):
             with NativeFamily.open(state, **profile, create=True) as family:
                 with self.assertRaisesRegex(ValueError, "unregistered"):
                     family.authorize(["ses_root", "ses_unregistered"], scope)
-                family.admit_child(["ses_root"], scope, "c" * 64, "ses_first", "1" * 64)
+                family.admit_child(["ses_root"], scope, "c" * 64, "ses_first", "1" * 64, ["a" * 64, "1" * 64])
                 family.authorize(["ses_root", "ses_first"], scope)
                 with self.assertRaisesRegex(ValueError, "scope"):
-                    family.admit_child(["ses_root", "ses_first"], scope, "d" * 64, "ses_nested", "2" * 64)
+                    family.admit_child(["ses_root", "ses_first"], scope, "d" * 64, "ses_nested", "2" * 64, ["a" * 64, "2" * 64])
                 with self.assertRaisesRegex(ValueError, "duplicate"):
-                    family.admit_child(["ses_root"], scope, "c" * 64, "ses_second", "2" * 64)
+                    family.admit_child(["ses_root"], scope, "c" * 64, "ses_second", "2" * 64, ["a" * 64, "2" * 64])
                 with self.assertRaisesRegex(ValueError, "duplicate"):
-                    family.admit_child(["ses_root"], scope, "d" * 64, "ses_second", "1" * 64)
+                    family.admit_child(["ses_root"], scope, "d" * 64, "ses_second", "1" * 64, ["a" * 64, "2" * 64])
                 with self.assertRaisesRegex(ValueError, "depth"):
                     family.authorize(["ses_root", "ses_first", "ses_nested"], scope)
             with self.assertRaisesRegex(ValueError, "profile mismatch"):
@@ -111,10 +112,10 @@ class NativeFamilyTest(unittest.TestCase):
                     pass
             with NativeFamily.open(state, **profile) as family:
                 with self.assertRaisesRegex(ValueError, "duplicate"):
-                    family.admit_child(["ses_root"], scope, "e" * 64, "ses_duplicate", "1" * 64)
-                family.admit_child(["ses_root"], scope, "d" * 64, "ses_second", "2" * 64)
+                    family.admit_child(["ses_root"], scope, "e" * 64, "ses_duplicate", "1" * 64, ["a" * 64, "1" * 64])
+                family.admit_child(["ses_root"], scope, "d" * 64, "ses_second", "2" * 64, ["a" * 64, "2" * 64])
                 with self.assertRaisesRegex(ValueError, "child limit"):
-                    family.admit_child(["ses_root"], scope, "e" * 64, "ses_third", "3" * 64)
+                    family.admit_child(["ses_root"], scope, "e" * 64, "ses_third", "3" * 64, ["3" * 64])
                 def reserve(child, key):
                     return family.reserve(["ses_root", child], scope, target=target,
                                           kind="primary", attempt_key=key * 64, size=30, tokens=10)
@@ -128,6 +129,51 @@ class NativeFamilyTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "closed"):
                 with NativeFamily.open(state, **profile):
                     pass
+
+    def test_declared_scope_overlap_is_durable_and_siblings_are_independent(self):
+        scope = "a" * 64
+        target = ("fixture", "chat", "b" * 64)
+        profile = dict(root="ses_root", location_digest=scope, targets=[target],
+                       requests=4, input_bytes=100, output_tokens=40, effects=4,
+                       seconds=60, max_inflight=3, max_children=2)
+        ancestry = ["ses_root"]
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "task.db"
+            with NativeFamily.open(state, **profile, create=True) as family:
+                for bad in (None, [], ["X" * 64], ["1" * 64] * 2, ["1" * 64] * 17):
+                    with self.assertRaisesRegex(ValueError, "declared scope"):
+                        family.admit_child(ancestry, scope, "c" * 64, "ses_first", "1" * 64, bad)
+                family.admit_child(ancestry, scope, "c" * 64, "ses_first", "1" * 64, ["a" * 64, "1" * 64])
+            with NativeFamily.open(state, **profile) as family:
+                for overlap in (["a" * 64], ["a" * 64, "1" * 64], ["a" * 64, "1" * 64, "3" * 64]):
+                    with self.assertRaisesRegex(ValueError, "overlapping"):
+                        family.admit_child(ancestry, scope, "d" * 64, "ses_second", "2" * 64, overlap)
+                family.admit_child(ancestry, scope, "d" * 64, "ses_second", "2" * 64, ["a" * 64, "2" * 64])
+
+    def test_legacy_child_without_scope_cannot_admit_new_work(self):
+        scope = "a" * 64
+        target = ("fixture", "chat", "b" * 64)
+        profile = dict(root="ses_root", location_digest=scope, targets=[target],
+                       requests=4, input_bytes=100, output_tokens=40, effects=4,
+                       seconds=60, max_inflight=3, max_children=2)
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "task.db"
+            with NativeFamily.open(state, **profile, create=True) as family:
+                family.admit_child(["ses_root"], scope, "c" * 64, "ses_first", "1" * 64, ["1" * 64])
+            # Model the prior schema with the same durable child identity.
+            db = sqlite3.connect(state)
+            try:
+                with db:
+                    db.execute("ALTER TABLE native_family_child RENAME TO scoped_child")
+                    db.execute("CREATE TABLE native_family_child (child_id TEXT PRIMARY KEY, admission_key TEXT NOT NULL UNIQUE, task_digest TEXT NOT NULL UNIQUE)")
+                    db.execute("INSERT INTO native_family_child SELECT child_id, admission_key, task_digest FROM scoped_child")
+                    db.execute("DROP TABLE scoped_child")
+            finally:
+                db.close()
+            with NativeFamily.open(state, **profile) as family:
+                family.authorize(["ses_root", "ses_first"], scope)
+                with self.assertRaisesRegex(ValueError, "legacy or invalid"):
+                    family.admit_child(["ses_root"], scope, "d" * 64, "ses_second", "2" * 64, ["2" * 64])
 
     def test_invalid_usage_holds_reservation(self):
         scope = "a" * 64

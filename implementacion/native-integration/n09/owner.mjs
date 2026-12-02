@@ -111,9 +111,9 @@ export async function openNativeOwner({ python, script, state, profile, timeout 
   return Object.freeze({
     // The owner has validated the exact private profile before exposing this capability.
     ...(profile.max_children > 0 ? { automaticDelegationRoot: profile.root } : {}),
-    admitChild: (scope, admissionKey, childID, taskDigest) => call("admit_child", {
+    admitChild: (scope, admissionKey, childID, taskDigest, scopeChain) => call("admit_child", {
       ancestry: [...scope.ancestry], location_digest: scope.locationDigest,
-      admission_key: admissionKey, child_id: childID, task_digest: taskDigest,
+      admission_key: admissionKey, child_id: childID, task_digest: taskDigest, scope_chain: [...scopeChain],
     }),
     cancelFamily: (scope) => call("cancel_family", {
       ancestry: [...scope.ancestry], location_digest: scope.locationDigest,

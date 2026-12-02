@@ -2,7 +2,7 @@ diff --git a/packages/core/src/native-budget.ts b/packages/core/src/native-budge
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/native-budget.ts
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,144 @@
 +// CLI_OPEN N09 candidate. No default activation; trusted host supplies the owner and native store.
 +import { Tool } from "@opencode/schema/tool"
 +import { Hash } from "@opencode/util/hash"
@@ -17,7 +17,7 @@ new file mode 100644
 +}
 +export interface Owner {
 +  readonly automaticDelegationRoot?: string
-+  readonly admitChild?: (scope: Scope, key: string, childID: string, taskDigest: string) => Promise<void>
++  readonly admitChild?: (scope: Scope, key: string, childID: string, taskDigest: string, scopeChain: ReadonlyArray<string>) => Promise<void>
 +  readonly cancelFamily?: (scope: Scope) => Promise<void>
 +  readonly abort?: () => void
 +  readonly checkScope?: (scope: Scope) => Promise<void>
@@ -90,6 +90,24 @@ new file mode 100644
 +  return Hash.sha256(JSON.stringify(["Explore", prompt.replace(/\r\n/g, "\n").trim()]))
 +}
 +
++// B18: one declared relative file/directory per automatic read-only child.
++// Hash each prefix to detect exact and ancestor/descendant overlap in the ledger.
++// This is a coordination declaration, not filesystem authorization.
++export function researchScopeChain(prompt: string): ReadonlyArray<string> | undefined {
++  if (!researchTaskDigest(prompt)) return undefined
++  const [header, ...body] = prompt.replace(/\r\n/g, "\n").trim().split("\n")
++  const match = /^Scope: ([A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+){0,15})$/.exec(header ?? "")
++  if (!match || !body.join("\n").trim() || body.some(line => /^\s*scope:/i.test(line))) return undefined
++  const path = match[1]!
++  if (path.length > 240) return undefined
++  const segments = path.split("/")
++  if (segments.some(segment => segment === "." || segment === "..")) return undefined
++  // Case-fold conservatively for case-insensitive filesystems.
++  return segments.map((_, index) => Hash.sha256(JSON.stringify([
++    "cli-open-b18-declared-scope-v1", segments.slice(0, index + 1).join("/").toLowerCase(),
++  ])))
++}
++
 +export const admitChild = (binding: Binding, context: Pick<Tool.Context, "sessionID" | "messageID" | "id">,
 +  childID: SessionSchema.ID, prompt: string) => Effect.gen(function* () {
 +    if (!binding.owner.admitChild || binding.owner.automaticDelegationRoot !== context.sessionID)
@@ -98,8 +116,9 @@ new file mode 100644
 +    if (scope.ancestry.length !== 1) return yield* denied()
 +    const key = Hash.sha256(JSON.stringify([context.sessionID, context.messageID, context.id, "subagent-child"]))
 +    const taskDigest = researchTaskDigest(prompt)
-+    if (!taskDigest) return yield* denied()
-+    yield* Effect.tryPromise({ try: () => binding.owner.admitChild!(scope, key, childID, taskDigest), catch: denied })
++    const scopeChain = researchScopeChain(prompt)
++    if (!taskDigest || !scopeChain) return yield* denied()
++    yield* Effect.tryPromise({ try: () => binding.owner.admitChild!(scope, key, childID, taskDigest, scopeChain), catch: denied })
 +  })
 +
 +export const effect = <A, E, R>(context: Pick<Tool.Context, "sessionID" | "messageID" | "id">, name: string, run: Effect.Effect<A, E, R>, host?: Binding) =>
@@ -1031,7 +1050,7 @@ diff --git a/packages/core/test/tool-registry.test.ts b/packages/core/test/tool-
  import type { Info } from "@opencode/schema/tool"
  import { LayerNode } from "@opencode/util/effect/layer-node"
  import { codeModeListings, executeTool, toolDefinitions, toolNodeReplacements } from "./lib/tool"
-@@ -1379,3 +1382,189 @@
+@@ -1379,3 +1382,201 @@
      }),
    )
  })
@@ -1192,11 +1211,12 @@ diff --git a/packages/core/test/tool-registry.test.ts b/packages/core/test/tool-
 +      lookup: (id: SessionSchema.ID) => Effect.succeed(rows.get(id)),
 +      owner: {
 +        automaticDelegationRoot: root,
-+        admitChild: async (scope: NativeBudget.Scope, key: string, id: string, taskDigest: string) => {
++        admitChild: async (scope: NativeBudget.Scope, key: string, id: string, taskDigest: string, scopeChain: ReadonlyArray<string>) => {
 +          expect(scope.ancestry).toEqual([root])
 +          expect(key).toMatch(/^[a-f0-9]{64}$/)
 +          expect(id).toBe(child)
-+          expect(taskDigest).toBe(NativeBudget.researchTaskDigest("Investigate fixture"))
++          expect(taskDigest).toBe(NativeBudget.researchTaskDigest("Scope: src/example\nInvestigate fixture"))
++          expect(scopeChain).toEqual(NativeBudget.researchScopeChain("Scope: src/example\nInvestigate fixture"))
 +          events.push("child")
 +        },
 +        reserveEffect: async () => { events.push("reserve"); return 1 },
@@ -1205,7 +1225,18 @@ diff --git a/packages/core/test/tool-registry.test.ts b/packages/core/test/tool-
 +    }
 +    const context = { sessionID: root, messageID: "msg_fixture", id: "call_fixture" } as
 +      Parameters<typeof NativeBudget.admitChild>[1]
-+    yield* NativeBudget.admitChild(binding, context, child, "Investigate fixture")
++    expect(Exit.isFailure(yield* NativeBudget.admitChild(binding, context, child, "Investigate fixture").pipe(Effect.exit))).toBe(true)
++    yield* NativeBudget.admitChild(binding, context, child, "Scope: src/example\nInvestigate fixture")
++    const scopeA = NativeBudget.researchScopeChain("Scope: src/example\nInspect A")!
++    const scopeB = NativeBudget.researchScopeChain("Scope: src/other\nInspect B")!
++    expect(scopeA).toHaveLength(2)
++    expect(scopeA[0]).toBe(scopeB[0])
++    expect(scopeA[1]).not.toBe(scopeB[1])
++    expect(NativeBudget.researchScopeChain("Scope: SRC/EXAMPLE\nAnother question")).toEqual(scopeA)
++    expect(NativeBudget.researchScopeChain("Scope: src\nInspect directory")?.[0]).toBe(scopeA[0])
++    for (const invalid of ["Scope: ../src\nInspect", "Scope: /src\nInspect", "Scope: src/*\nInspect",
++      "Scope: src\\other\nInspect", "Scope: src", "Scope: src\nScope: other\nInspect", "Scope: .\nInspect"])
++      expect(NativeBudget.researchScopeChain(invalid)).toBeUndefined()
 +    expect(NativeBudget.researchTaskDigest(" Investigate fixture\n")).toBe(NativeBudget.researchTaskDigest("Investigate fixture"))
 +    expect(NativeBudget.researchTaskDigest("Investigate\r\nfixture")).toBe(NativeBudget.researchTaskDigest("Investigate\nfixture"))
 +    expect(NativeBudget.researchTaskDigest("Investigate Fixture")).not.toBe(NativeBudget.researchTaskDigest("Investigate fixture"))
@@ -1224,7 +1255,7 @@ diff --git a/packages/core/test/tool-registry.test.ts b/packages/core/test/tool-
 diff --git a/packages/core/src/tool/plugin/subagent.ts b/packages/core/src/tool/plugin/subagent.ts
 --- a/packages/core/src/tool/plugin/subagent.ts
 +++ b/packages/core/src/tool/plugin/subagent.ts
-@@ -8,181 +8,208 @@
+@@ -8,181 +8,210 @@
  import { Config } from "../../config.js"
  import { Job } from "../../job.js"
  import { Model } from "../../model.js"
@@ -1237,14 +1268,16 @@ diff --git a/packages/core/src/tool/plugin/subagent.ts b/packages/core/src/tool/
 
  export const name = "subagent"
 
- const backgroundResult = (sessionID: SessionSchema.ID) => ({
+-const backgroundResult = (sessionID: SessionSchema.ID) => ({
++const backgroundResult = (sessionID: SessionSchema.ID, automatic = false) => ({
    sessionID,
    status: "running" as const,
    output: [
      `The subagent is working in the background (sessionID: ${sessionID}). You will receive a <subagent> message when it goes idle, and again after each later round of work.`,
      "DO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.",
      "Work on non-overlapping tasks, or briefly tell the user what you launched and end your response.",
-     "To send it follow-ups or change its instructions while it runs, call subagent again with this sessionID.",
+-    "To send it follow-ups or change its instructions while it runs, call subagent again with this sessionID.",
++    automatic ? "Shared family: do not continue or replay this child; reconcile file:line evidence and uncertainty with current source before any authorized changes." : "To send it follow-ups or change its instructions while it runs, call subagent again with this sessionID.",
    ].join("\n"),
  })
 
@@ -1406,6 +1439,8 @@ diff --git a/packages/core/src/tool/plugin/subagent.ts b/packages/core/src/tool/
 +                    !input.prompt.trim() || Buffer.byteLength(input.prompt, "utf8") > 2048 ||
 +                    !input.description.trim() || Buffer.byteLength(input.description, "utf8") > 256)
 +                  return yield* new ToolFailure({ message: "CLI_OPEN N07: automatic delegation only permits bounded new Explore work on the root model." })
++                if (!NativeBudget.researchScopeChain(input.prompt))
++                  return yield* new ToolFailure({ message: "CLI_OPEN B18: automatic Explore requires Scope: relative/path on the first line and a concrete read-only question below." })
 +                childID = SessionSchema.ID.create()
 +                yield* NativeBudget.admitChild(budget, context, childID, input.prompt).pipe(
 +                  Effect.mapError((error) => new ToolFailure({ message: "CLI_OPEN N07: shared child admission denied", error })),
@@ -1433,3 +1468,12 @@ diff --git a/packages/core/src/tool/plugin/subagent.ts b/packages/core/src/tool/
 +
                // A child that is not draining yet must be admitted without waking: the job's resume
                // owns the start, so the period cannot run before its boundary is registered.
+@@ -214,7 +243,7 @@
+                 description: input.description,
+               }
+               yield* subagents.start(recovery)
+-              return backgroundResult(child.id)
++              return backgroundResult(child.id, automatic)
+             }).pipe(
+               Effect.map((output) => ({
+                 output,

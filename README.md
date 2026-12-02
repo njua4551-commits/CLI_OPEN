@@ -4,6 +4,8 @@ CLI_OPEN extends OpenCode's native TUI, sessions, models and tools with explicit
 
 ## Native runtime
 
+Stage 2 Block 18 candidate: ordinary Token economy favors one agent; authorized native N09 automatic Explore uses bounded declared non-overlapping relative scopes, existing shared family budget and native Jobs. The private ledger rejects declared path overlap across restart. **Coordinated parallel research** in Settings exposes policy and the existing guarded handoff. No automatic parallel writing, new scheduler or ordinary unbudgeted auto-delegation. Scope declarations are not a filesystem sandbox; existing permissions remain authoritative.
+
 Stage 2 Block 17 candidate: applied ordinary Token economy enables a bounded native local text paging analysis cache (numeric chunk summaries only, exact fresh bytes, 64 entries per location, 60-second TTL). Native file reads and permissions are still required every time. **Local analysis cache** in Settings describes the policy; native metrics/debug logging exposes aggregate counters. No disk/raw-content/result cache or proven speedup.
 
 Stage 2 Block 16 candidate: applied ordinary Token economy extends the native local environment instruction with OS/WSL, allowlisted Linux distro, architecture, default-compatible shell hint, fixed root stack markers and executable names found by native lookup. These are advisory hints; actual shell selection, authorization, dependency/service verification and N15 platform qualification remain native or existing supervised responsibilities. Settings > Execution environment describes the active policy; existing doctor handles resource diagnostics.

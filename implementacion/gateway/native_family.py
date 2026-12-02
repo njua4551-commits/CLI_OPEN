@@ -62,7 +62,8 @@ class NativeFamily:
                     if create:
                         db.execute("""CREATE TABLE native_family_child (
                             child_id TEXT PRIMARY KEY, admission_key TEXT NOT NULL UNIQUE,
-                            task_digest TEXT NOT NULL UNIQUE
+                            task_digest TEXT NOT NULL UNIQUE,
+                            scope_chain TEXT NOT NULL
                         )""")
                     elif db.execute("SELECT name FROM sqlite_schema WHERE type='table' AND name='native_family_child'").fetchone() is None:
                         raise ValueError("native delegation ledger schema missing")
@@ -73,6 +74,9 @@ class NativeFamily:
                         if "task_digest" not in columns:
                             db.execute("ALTER TABLE native_family_child ADD COLUMN task_digest TEXT")
                         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS native_family_task_digest ON native_family_child(task_digest)")
+                        if "scope_chain" not in columns:
+                            # Legacy rows are retained; no new admission on an unknown scope.
+                            db.execute("ALTER TABLE native_family_child ADD COLUMN scope_chain TEXT")
             yield cls(ledger, root, location_digest, allowed, effects, max_children)
 
     def __init__(self, ledger, root, location_digest, targets, effects, max_children=0):
@@ -99,7 +103,7 @@ class NativeFamily:
                     raise ValueError("unregistered native child")
         return ancestry[-1]
 
-    def admit_child(self, ancestry, location_digest, key, child_id, task_digest):
+    def admit_child(self, ancestry, location_digest, key, child_id, task_digest, scope_chain):
         """Durable lifetime admission, before native creation or prompt.
 
         Failed/abandoned launches consume their slot; no restart refund.
@@ -111,6 +115,11 @@ class NativeFamily:
                 or not isinstance(child_id, str) or not SESSION.fullmatch(child_id)
                 or child_id == self.root):
             raise ValueError("automatic delegation scope denied")
+        if (not isinstance(scope_chain, (list, tuple)) or not 1 <= len(scope_chain) <= 16
+                or any(not isinstance(value, str) or not DIGEST.fullmatch(value) for value in scope_chain)
+                or len(set(scope_chain)) != len(scope_chain)):
+            raise ValueError("invalid native child declared scope")
+        chain = tuple(scope_chain)
         with self.ledger.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             self.ledger.native_check(db)
@@ -121,8 +130,19 @@ class NativeFamily:
                 raise ValueError("native child limit exhausted")
             if db.execute("SELECT 1 FROM native_family_child WHERE task_digest IS NULL").fetchone():
                 raise ValueError("legacy child task identity unavailable")
-            if db.execute("INSERT OR IGNORE INTO native_family_child(child_id, admission_key, task_digest) VALUES(?,?,?)",
-                          (child_id, key, task_digest)).rowcount != 1:
+            for (stored,) in db.execute("SELECT scope_chain FROM native_family_child"):
+                try:
+                    previous = json.loads(stored)
+                    if (not isinstance(previous, list) or not 1 <= len(previous) <= 16
+                            or any(not isinstance(value, str) or not DIGEST.fullmatch(value) for value in previous)
+                            or len(set(previous)) != len(previous)):
+                        raise ValueError("invalid scope")
+                except (ValueError, TypeError):
+                    raise ValueError("legacy or invalid native child scope; new admission denied") from None
+                if previous[-1] in chain or chain[-1] in previous:
+                    raise ValueError("duplicate or overlapping native child scope")
+            if db.execute("INSERT OR IGNORE INTO native_family_child(child_id, admission_key, task_digest, scope_chain) VALUES(?,?,?,?)",
+                          (child_id, key, task_digest, json.dumps(chain, separators=(",", ":")))).rowcount != 1:
                 raise ValueError("duplicate native child admission or task")
 
     def cancel_family(self, ancestry, location_digest):

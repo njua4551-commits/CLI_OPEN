@@ -161,9 +161,11 @@ class NativeOwnerTest(unittest.TestCase):
         self.assertFalse(self.reserve(child, 1, ancestry=["ses_root", "ses_unregistered"])["ok"])
         for seq, key, name in ((2, "a", "ses_a"), (3, "b", "ses_b")):
             self.assertTrue(self.call(child, seq, "admit_child", **scope,
-                                      admission_key=key * 64, child_id=name, task_digest=key * 64)["ok"])
+                                      admission_key=key * 64, child_id=name, task_digest=key * 64,
+                                      scope_chain=[key * 64])["ok"])
         self.assertFalse(self.call(child, 4, "admit_child", **scope,
-                                   admission_key="c" * 64, child_id="ses_c", task_digest="c" * 64)["ok"])
+                                   admission_key="c" * 64, child_id="ses_c", task_digest="c" * 64,
+                                   scope_chain=["c" * 64])["ok"])
         self.assertEqual(self.reserve(child, 5, key="d", ancestry=["ses_root", "ses_a"])["receipt"], 5)
         self.assertEqual(self.reserve(child, 6, key="e", ancestry=["ses_root", "ses_b"])["receipt"], 6)
         self.assertTrue(self.call(child, 7, "cancel_family", **scope)["ok"])

@@ -1387,6 +1387,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
           {title:"Smart workflows / native Skills",value:"smart-skills",description:"Inspect relevant native skill metadata; ordinary workflow guidance uses applied Token economy"},
           {title:"Execution environment: "+(launchedPolicy.economy?"native hints selected":"native hints off"),value:"environment",description:"Existing platform diagnostics and ordinary native environment observations"},
           {title:"Local analysis cache: "+(launchedPolicy.economy?"selected":"off"),value:"analysis-cache",description:"Bounded native read analysis; never caches file contents or skips permission checks"},
+          {title:"Coordinated parallel research: "+(launchedPolicy.economy?"ordinary guidance selected":"ordinary guidance off"),value:"parallel-research",description:"Automatic Explore requires an existing approved N09 family; read-only scope collision checks"},
           {title:"Review native adaptive reasoning configuration",value:"reasoning-config",description:"Generate a model-specific native config fragment; not applied"},
           {title:"Review native delegation configuration",value:"delegation-config",description:"Generate an off/manual policy fragment; no automatic delegation"},
           {title:"Review native context plugin configuration",value:"context-config",description:"Generate the original-engine context policy fragment; not applied"},
@@ -1478,6 +1479,19 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
           await updatePreferences(draft=>{draft.reasoning=next})
           notify("Adaptive reasoning saved. Apply native runtime preferences to activate.")
         }
+      }else if(choice==="parallel-research"){
+        const action=await select("Native coordinated parallel research",[
+          {title:"Review coordination policy",value:"status"},
+          {title:"Open existing guarded budget / Explore session",value:"guarded"},
+          {title:"Back",value:"back"},
+        ])
+        if(action==="status")await dialog.alert({title:"Native coordinated parallel research",message:
+          "Ordinary guidance: "+(launchedPolicy.economy?"selected at launch":"off; apply Token economy")+
+          "\nDefault: one agent. CLI_OPEN managed automatic parallel Explore is blocked outside an approved N09 family. Original native subagent permissions remain separate. "+
+          "The guarded family admits at most two read-only children under the existing shared limits; declared scopes must not overlap. "+
+          "Native Jobs deliver progress/results; no polling, child replay, automatic writes or merge. "+
+          "A declared scope is not a filesystem permission or proof of independence. Candidate; workstation qualification pending."})
+        else if(action==="guarded" && await guardedNativeMenu())return
       }else if(choice==="analysis-cache"){
         await dialog.alert({title:"Local analysis cache",message:"Policy: "+(launchedPolicy.economy?"selected at launch":"off; apply Token economy")+
           "\nOrdinary local text paging only. Fresh native read every time; reuses numeric chunk analysis for exact matching bytes. 64 entries per native location, 60-second TTL, RAM only. No raw content, command result, model output, history or permission cached. "+

@@ -1280,7 +1280,7 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +          const auto = nativeBudget?.owner.automaticDelegationRoot
 +          if (auto && session.parentID && !NativeBudget.automaticChildTool(t.name)) return []
 +          const description = auto === session.id && kind === "primary" && t.name === "subagent"
-+            ? d.description + "\nThe operator has authorized bounded automatic Explore delegation under the shared family budget. Use only for distinct independent read-only investigations when materially useful; otherwise work directly. Assign nonoverlapping scope and a concrete question. Request file:line evidence and uncertainties; reconcile results against current source. No model override or child continuation." : d.description
++            ? d.description + "\nThe operator has authorized bounded automatic Explore under the shared family budget. Use one agent by default; delegate at most two materially useful independent read-only questions. Start each prompt with Scope: relative/path on its own first line, then a concrete question and requested file:line evidence. Use distinct non-overlapping scopes; do not duplicate the parent's work or edit delegated files while a child runs. Native Jobs deliver results; do not poll, replay or continue a child. Reconcile missing or contradictory evidence against current source before authorized edits. No model override, nested delegation, merge or publication." : d.description
 +          return [[name, { ...t, description, inputSchema: d.input }] as const]
 +        }),
 +      )

@@ -1,5 +1,9 @@
 # Cambios
 
+## Stage 2 Block 18 candidate (base ecf80f5)
+
+Extended native automatic Explore admission, private owner protocol and family ledger with bounded scope prefix digests, durable collision checks, conservative legacy migration and native guidance/notification text. Added Settings policy and existing guarded handoff; native/ledger/owner/TUI fixtures in existing suites. No new dependency, provider call, parallel write or scheduler.
+
 ## Stage 2 Block 17 candidate (base 93d39be)
 
 Added bounded local native text chunk analysis cache, content-sensitive keys, expiry, LRU, safe path eligibility, metrics counters, Settings description and native read parity/invalidation tests. Corrected earlier new-file test patch blank-line prefixes. Registered new native cache and original read-filesystem regression suite in existing CI. No new dependencies or result replay.

@@ -753,6 +753,21 @@ test("N06 native settings save a model-scoped selection and apply through the ex
 })
 
 
+test("block 18 coordination status is read-only and cannot authorize an ordinary family",async()=>{
+  const opts={nativeExtension:true,localProfile:null,nativePolicy:{economy:true,tokenMetrics:false,sourceDiscovery:true},
+    routeFixture:{type:"home"}}
+  const x=fixture(["parallel-research","status","back"],[],[],[],"ok",undefined,opts)
+  await x.open()
+  assert.equal(x.calls.length,0)
+  assert.equal(x.handoffs.length,0)
+  assert.match(x.alerts[0].message,/selected at launch/)
+  assert.match(x.alerts[0].message,/blocked outside an approved N09 family/)
+  const y=fixture(["parallel-research","guarded"],[],[],[],"ok",undefined,opts)
+  await y.open()
+  assert.equal(y.handoffs.length,0)
+  assert.equal(y.calls.length,0)
+})
+
 test("N17 remembers only explicitly applied launch settings and disables restore without a restart",async()=>{
   let saved
   const storageFixture={store:(_key,options)=>{
