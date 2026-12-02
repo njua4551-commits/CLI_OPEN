@@ -95,5 +95,9 @@ export function createPairScope({scope,seconds,issue,consume,active,clock=()=>pe
   }
   return response({error:"scoped pairing denied"},403)
  }
- return {route,authorize,revoke,status}
+ function lease(token,channel){
+  if(!authorize(token,channel))return null
+  return remaining(viewer.until)
+ }
+ return {route,authorize,revoke,status,lease}
 }

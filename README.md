@@ -4,6 +4,8 @@ CLI_OPEN extends OpenCode's native TUI, sessions, models and tools with explicit
 
 ## Native runtime
 
+Stage 2 Block 19 candidate: the existing explicitly enabled private-LAN TLS mobile text companion adds automatic session activity, lease countdown, local reserved/reported or account reported-threshold budget counters and an in-page idle notice. Reconnect refreshes read-only state using the same live memory-only capability; never resubmits prompts or interrupts. **Pair Device supervision** in Settings explains policy or reuses owner status/revoke controls. Native Pair Device unchanged; no public exposure, new grants or remote approval/diff scope.
+
 Stage 2 Block 18 candidate: ordinary Token economy favors one agent; authorized native N09 automatic Explore uses bounded declared non-overlapping relative scopes, existing shared family budget and native Jobs. The private ledger rejects declared path overlap across restart. **Coordinated parallel research** in Settings exposes policy and the existing guarded handoff. No automatic parallel writing, new scheduler or ordinary unbudgeted auto-delegation. Scope declarations are not a filesystem sandbox; existing permissions remain authoritative.
 
 Stage 2 Block 17 candidate: applied ordinary Token economy enables a bounded native local text paging analysis cache (numeric chunk summaries only, exact fresh bytes, 64 entries per location, 60-second TTL). Native file reads and permissions are still required every time. **Local analysis cache** in Settings describes the policy; native metrics/debug logging exposes aggregate counters. No disk/raw-content/result cache or proven speedup.

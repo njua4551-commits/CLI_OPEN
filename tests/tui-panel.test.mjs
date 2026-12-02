@@ -753,6 +753,17 @@ test("N06 native settings save a model-scoped selection and apply through the ex
 })
 
 
+test("block 19 ordinary Pair Device policy is read-only and never launches a listener",async()=>{
+  const opts={nativeExtension:true,localProfile:null,nativePolicy:{economy:true,tokenMetrics:false,sourceDiscovery:true},
+    routeFixture:{type:"home"}}
+  const x=fixture(["pair-supervision","back"],[],[],[],"ok",undefined,opts)
+  await x.open()
+  assert.equal(x.calls.length,0)
+  assert.equal(x.handoffs.length,0)
+  assert.match(x.alerts[0].message,/not enabled in this session/)
+  assert.match(x.alerts[0].message,/trusted TLS/)
+})
+
 test("block 18 coordination status is read-only and cannot authorize an ordinary family",async()=>{
   const opts={nativeExtension:true,localProfile:null,nativePolicy:{economy:true,tokenMetrics:false,sourceDiscovery:true},
     routeFixture:{type:"home"}}

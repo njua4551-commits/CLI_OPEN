@@ -1,8 +1,8 @@
 # Continue CLI_OPEN — current handoff
 
-## Stage 2 Block 18 handoff
+## Stage 2 Block 19 handoff
 
-Blocks 9–18 are implementation candidates. New guarded automatic read-only child admissions require a declared scope; durable family overlap checks and native Job evidence are reused. Legacy families with unscoped children cannot admit new scoped work. Ordinary prompts remain single-agent by default; no automatic launch outside verified family budget. See MEJORAS.md and docs/PRUEBAS.md. Next requested increment: Stage 2 Block 19 (Pair Device), only after operator request. Reuse N13/B14 and native pairing; keep remote activation gated. Autonomous concurrent writes, worktree merges and F8 remain gated.
+Blocks 9–19 are implementation candidates. Existing explicitly enabled supervised mobile text-session receives activity, lease and numeric budget dashboard; read-only reconnect does not replay mutations. Ordinary Pair Device remains unchanged; remote activation and broader scopes remain gated. See MEJORAS.md and docs/PRUEBAS.md. Next requested increment: Stage 2 Block 20 (CLI_OPEN updater), only after operator request. Preserve pinned source and native UI; require explicitly approved compatible reviewed version, integrity, CI and rollback before installation. Automatic installation remains disabled.
 
 Read [AGENTS.md](AGENTS.md), [ESTADO.md](ESTADO.md), [MEJORAS.md](MEJORAS.md) and the [mandatory N01–N18 contract](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre). Confirm current HEAD, effective runtime and local changes; work on authorized residuals only. Do not restart Phase 0 or reimplement verified work.
 

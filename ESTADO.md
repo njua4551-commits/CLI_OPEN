@@ -1,5 +1,9 @@
 # CLI_OPEN — current checkpoint
 
+## Stage 2 Block 19 — scoped mobile supervision candidate (base 03f7873)
+
+Extend existing N13/B14 native-code-backed supervised mobile companion. Automatic snapshot includes bounded text, native active state, remaining device lease and allowlisted numeric budget observations (fresh identity-bound local status projection or account in-process counters); account stop threshold is not a hard upstream cap. Reconnection retries read-only snapshots using the same unexpired memory-only lease and ignores stale responses. No automatic prompt or interrupt replay. In-page idle notice is not proof of success. Owner Settings reuses existing status/revoke actions; ordinary Pair Device untouched. No public exposure, remote approvals, diffs, active agent roster, aggregate resources, durable pause/resume or new service. Exact-head CI and actual private-LAN trusted-TLS qualification pending.
+
 ## Stage 2 Block 18 — coordinated native read-only family candidate (base ecf80f5)
 
 Reuse N07/N09 native Jobs, root/child sessions, permissions, shared ledger and cancellation. Automatic Explore requires one declared relative path and concrete question; the private ledger rejects duplicate/ancestor/descendant scope digest chains atomically across restart. Legacy rows without scope deny new admissions; no reset or refund. Ordinary economy prompts favor one agent and do not authorize unbudgeted automatic delegation. Guarded tool guidance requests independent questions, evidence and no replay. Existing Settings exposes status and approved guarded handoff, never a grant. No new scheduler, automatic parallel writes or worktree merging. Scope declarations are not enforced filesystem boundaries. Exact-head CI, live TUI/family and performance remain pending.

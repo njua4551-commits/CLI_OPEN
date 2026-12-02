@@ -1366,6 +1366,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       const desired=readSettings(preferences)
       const choice=await select("CLI_OPEN Settings — "+(persistent?"saved preferences":"session preferences"),[
         {title:"Native session and history",value:"native-session",description:"Read the active native session cache without copying messages"},
+        {title:"Pair Device supervision",value:"pair-supervision",description:"Read pairing policy; native Pair Device and explicitly approved supervised scope remain separate"},
         {title:"Native project memory",value:"native-memory",description:"Retrieve, save or forget locally; authorize/revoke automatic memory in a patched source session"},
         {title:"Context diagnostics: "+(desired.metrics?"on":"off"),value:"metrics",description:"Display measurements in supervised reports"},
         {title:"Selective project memory: "+(desired.memory?"on":"off"),value:"memory",description:"Preference for supervised ChatGPT; disclosure confirmed at launch"},
@@ -1405,7 +1406,23 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         {title:"Back",value:"back"},
       ])
       if(choice==="back")return
-      if(choice==="native-memory"){await nativeMemoryMenu()}
+      if(choice==="pair-supervision"){
+        const pair=pairActions(context)
+        if(!pair.length){
+          await dialog.alert({title:"Pair Device supervision",message:
+            "Ordinary native Pair Device remains unchanged. CLI_OPEN supervised mobile access is not enabled in this session. "+
+            "The advanced dashboard is available only in an explicitly approved supervised text-session with private LAN and trusted TLS. "+
+            "No public service, tunnel, credential, or persistent remote grant is created by Settings."})
+        }else{
+          const selected=await select("Pair Device supervision",[
+            {title:"Read current pairing status",value:"cli-open.pair-status"},
+            {title:"Revoke device access",value:"cli-open.pair-revoke"},
+            {title:"Back",value:"back"},
+          ])
+          const action=pair.find(item=>item.id===selected)
+          if(action)await action.run()
+        }
+      }else if(choice==="native-memory"){await nativeMemoryMenu()}
       else if(choice==="native-session"){
         const observation=nativeSessionObservation(context)
         await dialog.alert({title:"Native session and history",message:

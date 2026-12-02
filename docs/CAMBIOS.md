@@ -1,5 +1,9 @@
 # Cambios
 
+## Stage 2 Block 19 candidate (base 03f7873)
+
+Extended existing mobile text snapshot, pair lease observation, local/account numeric budget projections, browser reconnect and in-page activity notice, and Settings policy/status/revoke access. Added portable snapshot projection, revocation race, lease expiry, browser read-only reconnect and ordinary Settings fixtures. No new dependencies, public endpoints, remote permissions or default activation.
+
 ## Stage 2 Block 18 candidate (base ecf80f5)
 
 Extended native automatic Explore admission, private owner protocol and family ledger with bounded scope prefix digests, durable collision checks, conservative legacy migration and native guidance/notification text. Added Settings policy and existing guarded handoff; native/ledger/owner/TUI fixtures in existing suites. No new dependency, provider call, parallel write or scheduler.

@@ -1,5 +1,9 @@
 # Security model
 
+## Stage 2 Block 19 mobile observation boundary
+
+The existing explicit text-session lease is required for mobile snapshots. Only bounded native user/assistant text and allowlisted numeric budget/lease observations are projected; no raw status record, model ID, session ID, tool names, provider credentials or owner password is added to the snapshot metadata. Authorized conversation text is not a secret-redaction guarantee. Local status is identity-bound, private and freshness-checked; invalid or missing observations are unavailable, not zero. Account output is a reported stop threshold, not a hard cap. Authorization is rechecked after async snapshot collection; revocation and expiry stop future reads. Browser reconnect retries reads only, never mutations, and retains no persistent credential. An already admitted effect cannot be recalled by revocation. No remote approvals, filesystem/diff access, automatic listener, tunnel or new permission is granted.
+
 ## N18 compatibility boundary
 
 A catalog model explicitly declaring tools=false cannot inherit tool definitions, tool choice or a callable tool snapshot in the patched native preparation path. A guarded request must use an eligible native transport and pass existing exact owner scope/target, wire-size, output-cap and usage gates. Conflicting URL model/deployment identifiers are rejected even when the body model matches; an unsupported adapter never falls back to ordinary execution. Transport eligibility and synthetic fixtures do not certify real provider compatibility, billing, or equivalent platform isolation. The original upstream native route remains distinct from the supervised route.

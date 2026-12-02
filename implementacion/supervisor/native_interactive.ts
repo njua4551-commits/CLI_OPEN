@@ -1,7 +1,7 @@
 // Pinned native SDK host for the experimental text-only composer.
 // No second agent loop. Only the native session engine may submit model work.
 import { join, resolve } from "node:path"
-import { readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs"
+import { readFileSync, writeFileSync, renameSync, unlinkSync, lstatSync } from "node:fs"
 import { spawnSync } from "node:child_process"
 import { pathToFileURL } from "node:url"
 import { timingSafeEqual, randomBytes } from "node:crypto"
@@ -392,7 +392,21 @@ try {
   })
   try {
     if(mobileEnabled){
-      const {createMobileHandler}=await import("./mobile_pair.mjs")
+      const {createMobileHandler,mobileBudget}=await import("./mobile_pair.mjs")
+      const budgetObservation=()=>{
+        if(accountChat&&conversation)
+          return mobileBudget(conversation.status(),"account")
+        // Existing owner-only projection, not a new ledger or model-controlled path.
+        try {
+          const path=required("CLI_OPEN_INTERACTIVE_STATUS")
+          const info=lstatSync(path)
+          if(!info.isFile()||info.isSymbolicLink()||info.size>4096||(info.mode&0o077)!==0||
+             Date.now()-info.mtimeMs>5000||info.mtimeMs>Date.now()+1000)return null
+          const value=JSON.parse(readFileSync(path,"utf8"))
+          if(value.session!==sessionID||value.model!==modelID)return null
+          return mobileBudget(value,"local")
+        }catch{return null}
+      }
       const authorize=(token:string)=>Boolean(pairPolicy?.authorize(token,"mobile"))
       const handler=createMobileHandler({
         origin:()=>mobileOrigin!,
@@ -402,6 +416,7 @@ try {
         },
         authorize,
         status:async(token:string)=>pairPolicy!.status(false,token,"mobile"),
+        lease:(token:string)=>pairPolicy!.lease(token,"mobile"),
         disconnect:()=>pairPolicy!.revoke(),
         snapshot:async()=>{
           const active=(await host.runtime.runPromise(host.sessions.active)).has(sessionID)
@@ -415,7 +430,7 @@ try {
               item.content.filter((part:any)=>part?.type==="text"&&typeof part.text==="string").map((part:any)=>part.text).join("\n"):""
             return text?[{role:item.type,text:text.slice(0,4096)}]:[]
           })
-          return {active,messages}
+          return {active,messages,budget:budgetObservation()}
         },
         submit:async(text:string)=>{
           const result=await host.fetch(new Request("http://opencode.local"+prefix+"/prompt",

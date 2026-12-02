@@ -71,3 +71,13 @@ test("UI owner actions only use fixed loopback routes, no redirect or secret in 
  await assert.rejects(()=>pairRequest({...cfg,port:0},"status",fetcher,password))
  await assert.rejects(()=>pairRequest(cfg,"arbitrary",fetcher,password))
 })
+
+test("mobile lease observation is channel-bound and expires without extension",async()=>{
+ const f=fixture("text-session")
+ await f.call("/api/pair","POST",true)
+ const v=await (await f.call("/auth/connect/"+code,"GET",false,"mobile")).json()
+ assert.equal(f.pair.lease(v.token,"observer"),null)
+ assert.equal(f.pair.lease(v.token,"mobile"),180)
+ f.advance(1000);assert.equal(f.pair.lease(v.token,"mobile"),179)
+ f.pair.revoke();assert.equal(f.pair.lease(v.token,"mobile"),null)
+})

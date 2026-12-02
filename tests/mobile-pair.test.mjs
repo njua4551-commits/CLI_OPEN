@@ -1,14 +1,14 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
-import {createMobileHandler} from "../implementacion/supervisor/mobile_pair.mjs"
+import {createMobileHandler,mobileBudget} from "../implementacion/supervisor/mobile_pair.mjs"
 const origin="https://192.168.1.2:4321",token="a".repeat(43),code="b".repeat(22)
-function fixture(){
+function fixture(overrides={}){
  let paired=false,used=false,stops=0;const prompts=[]
  const handler=createMobileHandler({origin:()=>origin,authorize:t=>paired&&t===token,
   redeem:async c=>{if(used||c!==code)return new Response(null,{status:401});used=true;paired=true
    return Response.json({token,scope:"text-session",expires_in:60})},
   snapshot:async()=>({active:false,messages:[{role:"assistant",text:"<script>literal</script>"}]}),
-  submit:async text=>{prompts.push(text);return true},interrupt:async()=>{stops++;return true}})
+  submit:async text=>{prompts.push(text);return true},interrupt:async()=>{stops++;return true},...overrides})
  const call=(path,{method="GET",data,auth=false,from=origin}={})=>handler(new Request(origin+path,{
   method,headers:{origin:from,...(auth?{authorization:"Bearer "+token}:{}),...(data!==undefined?{"content-type":"application/json"}:{})},
   body:data===undefined?undefined:JSON.stringify(data)}))
@@ -35,4 +35,40 @@ test("browser page is private, cross-origin and unknown operations are rejected"
  assert((await page.text()).includes("textContent"))
  assert.equal((await f.call("/connect",{method:"POST",data:{code},from:"https://wrong.example"})).status,403)
  assert.equal((await f.call("/api/pair",{method:"POST",data:{}})).status,401)
+})
+
+test("mobile snapshot projects only bounded text and explicit numeric observations",async()=>{
+ const budget=mobileBudget({version:1,scope:"text",state:"active",expires:100,
+  requests:[2,4],output_charged:[12,20],output_measured:7,output_held:5,
+  secret:"owner-password"},"local",0)
+ const f=fixture({lease:()=>47,snapshot:async()=>({active:false,
+  messages:[{role:"assistant",text:"ok",secret:"hidden"},{role:"tool",text:"hidden"}],
+  budget:{...budget,secret:"hidden"},credentials:"hidden"})})
+ await f.call("/connect",{method:"POST",data:{code}})
+ const r=await f.call("/snapshot",{auth:true});assert.equal(r.status,200)
+ const v=await r.json()
+ assert.deepEqual(v,{active:false,messages:[{role:"assistant",text:"ok"}],budget,expires_in:47})
+ assert(!JSON.stringify(v).includes("hidden"))
+ assert.equal(mobileBudget({version:1,scope:"text",state:"active",expires:100,
+  requests:[2,1],output_charged:[12,20],output_measured:7,output_held:5},"local"),null)
+ const a=mobileBudget({requests:4,requestLimit:4,settledRequests:4,outputReported:21,outputLimit:20,
+  inputReported:80,workers:1,blocked:false,closed:false,pending:false,verifiedPending:false,
+  tools:["private-tool"],model:"private-model"},"account")
+ assert.equal(a.state,"exhausted");assert.deepEqual(a.output,[21,20]);assert.equal(a.outputPolicy,"reported-stop-threshold")
+ assert(!JSON.stringify(a).includes("private"))
+})
+test("revocation while snapshot is in flight cannot publish data",async()=>{
+ let finish
+ const f=fixture({snapshot:()=>new Promise(resolve=>{finish=resolve})})
+ await f.call("/connect",{method:"POST",data:{code}})
+ const pending=f.call("/snapshot",{auth:true})
+ f.revoke();finish({active:false,messages:[{role:"assistant",text:"not disclosed"}]})
+ assert.equal((await pending).status,401)
+})
+test("browser reconnect remains read-only and never persists a capability",async()=>{
+ const html=await (await fixture().call("/")).text()
+ assert(html.includes("setInterval(refresh,2500)"))
+ assert(html.includes("no se reenviará automáticamente"))
+ assert(!html.includes("localStorage"));assert(!html.includes("sessionStorage"))
+ assert(html.includes('api("/snapshot",undefined,credential)'))
 })
