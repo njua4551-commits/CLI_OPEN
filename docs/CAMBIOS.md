@@ -1,5 +1,9 @@
 # Cambios
 
+## N06 — native adaptive reasoning increment
+
+- Add optional native model.resolve policy, local intent classification, exact model authorization and effort ceiling; read-only configuration generator and portable tests. No native provider/model selection replacement. Activation and validation pending.
+
 ## N05 — native context and compaction increment
 
 - Add opt-in native server context plugin and read-only native config fragment generator; optional background compaction economy setting. Preserve native history and metadata. Add portable regression fixtures. Activation and verification pending.

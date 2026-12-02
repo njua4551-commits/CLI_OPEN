@@ -200,6 +200,11 @@ def main(argv=None, *, local_stage=False):
     diagnosis.add_argument("--check", action="store_true", help="Verify pinned artifacts and run a fixed namespace probe")
     diagnosis.add_argument("--require-ready", action="store_true", help="Perform checks and exit nonzero if integration prerequisites are missing")
     commands.add_parser("plan", help="Mostrar capacidades del perfil activo")
+    reasoning_config = commands.add_parser("native-reasoning-config", help="Print opt-in native adaptive reasoning config; never edit config")
+    reasoning_config.add_argument("--provider", required=True)
+    reasoning_config.add_argument("--model", required=True)
+    reasoning_config.add_argument("--max-effort", choices=("low", "medium", "high"), default="medium")
+    reasoning_config.add_argument("--metrics", action="store_true")
     context_config = commands.add_parser("native-context-config", help="Print an opt-in native context config fragment; never edit config")
     context_config.add_argument("--metrics", action="store_true", help="Enable numeric-only native hook debug metrics")
     context_config.add_argument("--economy-compaction", action="store_true",
@@ -546,6 +551,16 @@ def main(argv=None, *, local_stage=False):
         print(json.dumps(report, ensure_ascii=True, indent=2))
         if options.require_ready and not report["checks"]["ready_for_integration_tests"]:
             return 1
+    elif options.command == "native-reasoning-config":
+        for value in (options.provider, options.model):
+            if not value.strip() or len(value) > 256 or any(ord(char) < 32 for char in value):
+                parser.error("invalid native provider or model ID")
+        package = Path(__file__).resolve().parents[1] / "native-integration/adaptive-reasoning"
+        fragment = {"plugins": [{"package": str(package), "options": {
+            "enabled": True, "metrics": options.metrics, "models": [{
+                "providerID": options.provider, "modelID": options.model,
+                "maxEffort": options.max_effort}]}}]}
+        print(json.dumps(fragment, ensure_ascii=True, indent=2))
     elif options.command == "native-context-config":
         package = Path(__file__).resolve().parents[1] / "native-integration/context-policy"
         fragment = {"plugins": [{"package": str(package), "options": {

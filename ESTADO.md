@@ -1,6 +1,6 @@
 # Native integration — current handoff
 
-Latest implementation checkpoint: N05 native context plugin increment, following `4f5cbdb`. Plugin source integrated but activation and tests pending. Read [CONTINUAR.md](CONTINUAR.md) for the next component, N06, and [INTEGRACION_NATIVA.md](docs/INTEGRACION_NATIVA.md) for mandatory requirements and remaining gates. Original user-provided technical research: [report at 06915aa](docs/history/INFORME_INTEGRACION_NATIVA_06915aa.txt). Verify the actual current main head and its CI before editing. No complete N03/N04 qualification is asserted.
+Latest implementation checkpoint: N06 native adaptive reasoning plugin increment, following `7ab9a06`. Plugin source implemented but activation and tests pending. Read [CONTINUAR.md](CONTINUAR.md) for N07 delegation and [INTEGRACION_NATIVA.md](docs/INTEGRACION_NATIVA.md) for mandatory requirements and remaining gates. Verify actual main head and exact-head CI. No complete N03–N06 qualification is asserted.
 
 ---
 
@@ -36,3 +36,7 @@ The native settings menu now supports explicit local retrieval/preview, save and
 ## N05 — native context and compaction increment
 
 Native server plugin source uses pinned context/compaction/generate hooks; opt-in exact adjacent plain system text deduplication and numeric-only metrics. Read-only config generator; optional native background compaction setting. No config modified or runtime activated by editor. Tests added, not executed; N05 partial, N04 automatic memory and N09 still pending.
+
+## N06 — native adaptive reasoning increment
+
+Opt-in server model.resolve plugin reads the native active context, classifies user intent locally and selects only declared variants within an operator-configured cap for exact model/provider pairs. Explicit variants and auxiliary/child sessions remain native. Read-only config generator; no activation, external requests or tests executed by editor. N06 partial; N09 admission and provider verification pending.

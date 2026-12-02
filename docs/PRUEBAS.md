@@ -1,5 +1,9 @@
 # Pruebas y evidencia
 
+## N06 — native adaptive reasoning increment
+
+Added `tests/native-adaptive-reasoning.test.mjs` and `tests/test_native_reasoning_config.py` to portable regressions. Cover heuristic, ceiling, missing/ambiguous variants, unsupported overlays, exact model identity, explicit variant preservation, native active window and read-only config. Not executed by editor. Native host loading, request variant/wire mapping, multi-step continuity, budget and provider qualification remain pending.
+
 ## N05 — native context and compaction increment
 
 Added `tests/native-context-policy.test.mjs` (opt-in, UTF-8, idempotence, metadata/cache preservation) and `tests/test_native_context_config.py` (fragment, optional economy setting), included in portable suite. No execution by editor. Native plugin loading, payload and compaction regressions still required; no external model requests or billing measurements.

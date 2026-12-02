@@ -210,7 +210,7 @@ def main():
         run("node", "tests/lectura-web-unit.mjs")
         run("node", "--test", "tests/chatgpt-text-transport.test.mjs", "tests/responses-tool-guard.test.mjs",
             "tests/tui-panel.test.mjs", "tests/task-request-policy.test.mjs",
-            "tests/task-request-policy-r3.test.mjs", "tests/native-context-policy.test.mjs",
+            "tests/task-request-policy-r3.test.mjs", "tests/native-context-policy.test.mjs", "tests/native-adaptive-reasoning.test.mjs",
             "tests/chat-finish.test.mjs", "tests/oauth-read-probe.test.mjs", "tests/account-conversation.test.mjs","tests/mobile-pair.test.mjs","tests/account-tool-turn.test.mjs")
     else:
         if platform.system() != "Linux" or platform.machine() != "x86_64":

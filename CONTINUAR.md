@@ -11,15 +11,16 @@ Read in this order:
 4. [AGENTS.md](AGENTS.md) and relevant F7/decision/test registers — safeguards and implementation conventions.
 5. [Final audit prompt](docs/PROMPT_AUDITORIA_FINAL.md) — use only after implementation, from the normal TUI, read-only.
 
-## Current handoff — after N05 increment
+## Current handoff — after N06 increment
 
 - Native launcher restored; runtime reference established at 9885e15. Keep pinned OpenCode v2.3.2 (c0ad18b402eb2827fc1ee71c171b1177b3fc02d1) unless separately reviewed and approved. The global v2.4.3 and the historical dev checkout are not evidence about the pinned launcher.
 - N03 increment (a27cb29): explicit native session selection/resume and native cache observation integrated in code, not fully qualified. Supervised persistence/cancellation/recovery and N09 still pending.
 - N04 increment (a6233e4): explicit local memory retrieval/save/forget via native Settings integrated in code; manual draft disclosure only. Automatic, provider/destination-bound context injection remains pending.
 - N12 candidate (5adb9a5): progressive MCP Code Mode patch and synthetic 2,500-tool test exist; not compiled or activated. MCP is a required optimization inspired by Cloudflare, not just native registration. Earlier CI failed a whitespace check; inspect exact current runs.
 - N05 increment: native server plugin context-policy registers context/compaction/generate hooks, conservative adjacent plain system-part deduplication, numeric metrics, and read-only native-context-config fragment generator. Plugin activation and actual host tests remain pending; optional economy-compaction disables background summary precomputation only. No automatic memory injection or N09 enforcement.
-- Next authorized development when the user requests continuation: N06 adaptive reasoning. Read report sections 3.3 and 7–9, inspect exact pin variant/model hooks and supported capabilities. Preserve selected provider and model, no extra classifier inference, no silent fallback. Record implementation and verification separately. Revisit N03–N05 outstanding gates and N09 before claiming complete integration.
-- Later: N06–N18 and unresolved N01–N04 gates as listed in the contract; dependencies may require N09 before other features can be fully activated. Preserve all existing providers (including 9Router), sessions, TUI, plugins, Skills, MCP and Pair Device. Keep the specialized supervised route isolated until equivalent protections are qualified.
+- N06 increment: optional native server adaptive-reasoning plugin and config generator, exact model opt-in and effort cap, native declared variants, local heuristic, no extra inference. Not activated or tested; N09 and N17 remain pending.
+- Next authorized development when the user requests continuation: N07 delegation. Read report section 3.4 and phases 3/6; inspect pinned SubagentJob, Job.Service, parent-child cancellation and existing task_delegation.ts. Reuse native jobs/permissions, do not create an independent agent loop or enable unbounded automatic workers. N09 aggregate budget is a blocking dependency for safe automatic delegation. Revisit unresolved N03–N06 before closure.
+- Later: N07–N18 and unresolved N01–N04 gates as listed in the contract; dependencies may require N09 before other features can be fully activated. Preserve all existing providers (including 9Router), sessions, TUI, plugins, Skills, MCP and Pair Device. Keep the specialized supervised route isolated until equivalent protections are qualified.
 
 Status language: `integrated in code — unverified` is not `functional` or `complete`. The final audit must explicitly distinguish native/supervised paths, synthetic/real-provider tests, and estimates/billing.
 
