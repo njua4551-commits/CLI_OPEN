@@ -1,0 +1,80 @@
+diff --git a/packages/core/src/codemode/instructions.ts b/packages/core/src/codemode/instructions.ts
+--- a/packages/core/src/codemode/instructions.ts
++++ b/packages/core/src/codemode/instructions.ts
+@@ -24,3 +24,18 @@
+ 
+-const UPDATE_BUDGET = 1_000
++const UPDATE_BUDGET = 1_000
++
++// CLI_OPEN: keep large inventories outside the model context.
++// These limits measure instruction UTF-8 bytes, not provider tokens.
++const INLINE_BYTES = 3_800
++const INLINE_TOOL_LIMIT = 128
++const byteLength = (text: string) => Buffer.byteLength(text, "utf8")
++const discoveryOnly = () =>
++  "# Code Mode\n\nUse the native `execute` tool for JavaScript composition. " +
++  "Discover the current available catalog using the global `search(...)` function inside `execute`. " +
++  "Do not guess paths or reuse stale search results after a catalog change. " +
++  "Call exact returned paths and signatures through `tools`. Other direct tools remain direct calls.\n\n- " +
++  searchSignature
++
++const largeInventory = (catalog: CodeModeCatalog.Summary) =>
++  catalog.total > INLINE_TOOL_LIMIT || catalog.namespaces.length > INLINE_TOOL_LIMIT
+ 
+@@ -30,3 +45,4 @@
+ 
+-  const tools = catalog.namespaces.flatMap((namespace) => {
++  if (largeInventory(catalog)) return discoveryOnly()
++  const tools = catalog.namespaces.flatMap((namespace) => {
+     return [CodeModeCatalog.namespaceLine(namespace), ...namespace.entries.map((entry) => entry.line)]
+@@ -34,5 +50,6 @@
+ 
+-  return `${prompt(!complete(catalog))}
++  const text = `${prompt(!complete(catalog))}
+ 
+ ${tools.join("\n")}`
++  return byteLength(text) > INLINE_BYTES ? discoveryOnly() : text
+ }
+@@ -50,3 +67,5 @@
+ ${render(current)}`
+-  if (current.total === 0 || previous.total === 0) return replacement
++  if (current.total === 0 || previous.total === 0) return replacement
++  // A replacement invalidates old listings; the live runtime enforces permissions.
++  if (render(previous) === discoveryOnly() || render(current) === discoveryOnly()) return replacement
+ 
+@@ -130,3 +149,3 @@
+   const delta = parts.join("\n\n")
+-  if (delta.length < replacement.length) return delta
++  if (byteLength(delta) <= 4000 && delta.length < replacement.length) return delta
+   return replacement
+diff --git a/packages/core/test/codemode/instructions.test.ts b/packages/core/test/codemode/instructions.test.ts
+--- a/packages/core/test/codemode/instructions.test.ts
++++ b/packages/core/test/codemode/instructions.test.ts
+@@ -25,3 +25,26 @@
+ 
+-describe("CodeModeInstructions", () => {
++describe("CodeModeInstructions", () => {
++  it.effect("bounds large discovery catalogs without listing every operation", () =>
++    Effect.gen(function* () {
++      const inventory = (count: number) => ({
++        tools: Array.from({ length: count }, (_, index): CodeModeCatalog.Tool => ({
++          type: "tool",
++          name: "server" + index + ".lookup",
++          description: "Fixture " + index,
++          signature: "tools.server" + index + ".lookup({ id: string }): Promise<string>",
++        })),
++      })
++      const initial = yield* readInitial(CodeModeInstructions.make(inventory(2500)))
++      expect(Buffer.byteLength(initial.text, "utf8")).toBeLessThan(4000)
++      expect(initial.text).toContain("search")
++      expect(initial.text).toContain("execute")
++      expect(initial.text).not.toContain("server2499")
++      const changed = yield* readUpdate(CodeModeInstructions.make(inventory(2499)), initial)
++      expect(changed.text).toContain("supersedes")
++      expect(Buffer.byteLength(changed.text, "utf8")).toBeLessThan(4000)
++      const small = yield* readUpdate(CodeModeInstructions.make({ tools: [echo] }), { values: changed.values })
++      expect(small.text).toContain(echo.signature)
++    }),
++  )
++
+   it.effect("instructs the model not to call execute while the catalog is empty", () =>
