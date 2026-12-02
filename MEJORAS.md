@@ -28,6 +28,8 @@ Esta es la única matriz operativa por funcionalidad; [ESTADO](ESTADO.md) resume
 
 | Stage 2 Block 16 — native environment awareness / N15/N16/N17/N18 | Candidate: opt-in ordinary local native environment instructions include OS family/WSL, allowlisted Linux distro, architecture, compatible default shell hint, fixed root manifest markers and executable names discoverable through native which. Existing platform/resource diagnostics and native shell/path selection retained; no command execution or project content read for hints. | Qualify actual instruction rendering, tool availability, configured shell, runtime versions, project dependency/service discovery and cross-platform behavior. No remote workspace probing, installer, privilege escalation or sandbox qualification. |
 
+| Stage 2 Block 17 — bounded local read analysis cache / N04/N05/N16/N17 | Candidate: opt-in ordinary native paged text read reuses numeric line/NUL summaries of freshly read chunks, keyed by ephemeral per-location HMAC of resource and exact bytes; TTL 60 s, LRU 64 entries, fixed file type/path eligibility, no raw bytes/output/permissions, debug aggregate counters. | Qualify native CI, live permissions/changed/deleted files and memory/CPU measurements. No cached grep/glob results, file-content reuse, disk cache or measured speedup; existing native caches and scope gates retained. |
+
 ## N01–N18 — alcance obligatorio
 
 Todas las filas globales siguen PARCIAL hasta satisfacer su contrato completo. La segunda columna indica qué avances no se deben repetir; la tercera es el trabajo residual.

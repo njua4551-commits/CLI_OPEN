@@ -1386,6 +1386,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
           {title:"Quality evidence: "+(qualityEnabled()?"on":"off"),value:"quality-evidence",description:"Review observed changes, native validator results, unfinished work and evidence gaps"},
           {title:"Smart workflows / native Skills",value:"smart-skills",description:"Inspect relevant native skill metadata; ordinary workflow guidance uses applied Token economy"},
           {title:"Execution environment: "+(launchedPolicy.economy?"native hints selected":"native hints off"),value:"environment",description:"Existing platform diagnostics and ordinary native environment observations"},
+          {title:"Local analysis cache: "+(launchedPolicy.economy?"selected":"off"),value:"analysis-cache",description:"Bounded native read analysis; never caches file contents or skips permission checks"},
           {title:"Review native adaptive reasoning configuration",value:"reasoning-config",description:"Generate a model-specific native config fragment; not applied"},
           {title:"Review native delegation configuration",value:"delegation-config",description:"Generate an off/manual policy fragment; no automatic delegation"},
           {title:"Review native context plugin configuration",value:"context-config",description:"Generate the original-engine context policy fragment; not applied"},
@@ -1477,6 +1478,10 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
           await updatePreferences(draft=>{draft.reasoning=next})
           notify("Adaptive reasoning saved. Apply native runtime preferences to activate.")
         }
+      }else if(choice==="analysis-cache"){
+        await dialog.alert({title:"Local analysis cache",message:"Policy: "+(launchedPolicy.economy?"selected at launch":"off; apply Token economy")+
+          "\nOrdinary local text paging only. Fresh native read every time; reuses numeric chunk analysis for exact matching bytes. 64 entries per native location, 60-second TTL, RAM only. No raw content, command result, model output, history or permission cached. "+
+          "Enable native token metrics and debug logging for aggregate hit/miss/bypass counters. Actual savings are not yet benchmarked."})
       }else if(choice==="environment"){
         await dialog.alert({title:"Execution environment",message:"Native environment hints: "+(launchedPolicy.economy?"selected at launch":"off; apply Token economy")+
           "\nAutomatic local root markers, executable names, platform and default shell hints are advisory; no versions, dependencies or service state are guaranteed. "+

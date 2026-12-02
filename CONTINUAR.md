@@ -1,8 +1,8 @@
 # Continue CLI_OPEN — current handoff
 
-## Stage 2 Block 16 handoff
+## Stage 2 Block 17 handoff
 
-Blocks 9–16 are implementation candidates. Native environment hints reuse existing location, shell and executable discovery; N15 diagnostics and platform qualification remain authoritative. See MEJORAS.md and docs/PRUEBAS.md for residuals. Next requested increment: Stage 2 Block 17 (intelligent cache), only after operator request. Reuse native caches and permission checks; avoid replay, stale evidence, secrets, cross-project access or invalidating required history. F8 remains gated.
+Blocks 9–17 are implementation candidates. Local read analysis cache retains only bounded numeric summaries of fresh authorized data; native repository/shared caches, history, memory and permission boundaries remain separate. See MEJORAS.md and docs/PRUEBAS.md for residuals. Next requested increment: Stage 2 Block 18 (parallel development), only after operator request. Reuse native Jobs, session families, worktrees and existing N09/N07 resource and authorization gates. No automatic concurrent write, independent budget, or scheduler outside approved boundaries. F8 remains gated.
 
 Read [AGENTS.md](AGENTS.md), [ESTADO.md](ESTADO.md), [MEJORAS.md](MEJORAS.md) and the [mandatory N01–N18 contract](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre). Confirm current HEAD, effective runtime and local changes; work on authorized residuals only. Do not restart Phase 0 or reimplement verified work.
 

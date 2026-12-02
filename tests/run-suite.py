@@ -253,6 +253,9 @@ def native_budget_candidate(bun):
                             "test/session-runner.test.ts"], cwd=sdk / "packages/core",
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
                            check=True, timeout=180)
+            subprocess.run([str(bun), "test", "test/n16-chunk-cache.test.ts", "test/tool-read-filesystem.test.ts"], cwd=sdk / "packages/core",
+                           env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=180)
             subprocess.run([str(bun), "test", "test/n16-native-economy.test.ts"], cwd=sdk / "packages/core",
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
                            check=True, timeout=120)

@@ -4,6 +4,8 @@ CLI_OPEN extends OpenCode's native TUI, sessions, models and tools with explicit
 
 ## Native runtime
 
+Stage 2 Block 17 candidate: applied ordinary Token economy enables a bounded native local text paging analysis cache (numeric chunk summaries only, exact fresh bytes, 64 entries per location, 60-second TTL). Native file reads and permissions are still required every time. **Local analysis cache** in Settings describes the policy; native metrics/debug logging exposes aggregate counters. No disk/raw-content/result cache or proven speedup.
+
 Stage 2 Block 16 candidate: applied ordinary Token economy extends the native local environment instruction with OS/WSL, allowlisted Linux distro, architecture, default-compatible shell hint, fixed root stack markers and executable names found by native lookup. These are advisory hints; actual shell selection, authorization, dependency/service verification and N15 platform qualification remain native or existing supervised responsibilities. Settings > Execution environment describes the active policy; existing doctor handles resource diagnostics.
 
 Stage 2 Block 15 candidate: ordinary Token economy adds compact development, debugging, refactoring, documentation, audit and validation guidance and suggests an applicable native Skill only when the skill tool is advertised. Native permissions and existing skill discovery/activation remain authoritative. **Smart workflows / native Skills** in Settings searches cached native metadata locally; no installation or extra inference.

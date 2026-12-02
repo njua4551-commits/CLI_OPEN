@@ -1,5 +1,9 @@
 # Cambios
 
+## Stage 2 Block 17 candidate (base 93d39be)
+
+Added bounded local native text chunk analysis cache, content-sensitive keys, expiry, LRU, safe path eligibility, metrics counters, Settings description and native read parity/invalidation tests. Corrected earlier new-file test patch blank-line prefixes. Registered new native cache and original read-filesystem regression suite in existing CI. No new dependencies or result replay.
+
 ## Stage 2 Block 16 candidate (base d457ec8)
 
 Added ordinary native local environment instruction hints using fixed root markers, native executable lookup, OS/WSL, allowlisted Linux distro and default shell hint; existing Settings description and deterministic native fixtures. No new dependencies, processes, provider calls or execution driver.

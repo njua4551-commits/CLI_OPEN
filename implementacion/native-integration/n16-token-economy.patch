@@ -548,7 +548,7 @@ diff --git a/packages/core/test/n16-native-economy.test.ts b/packages/core/test/
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/test/n16-native-economy.test.ts
-@@ -0,0 +1,361 @@
+@@ -0,0 +1,363 @@
 +import { expect, test } from "bun:test"
 +import { Message, ToolDefinition, type SystemPart } from "@opencode/ai/effect"
 +import { OpenAIChat } from "@opencode/ai/protocols"
@@ -866,7 +866,7 @@ new file mode 100644
 +  expect(N04Memory.intelligenceGuidance({...base,system:[guide!]},{context:8192,tools:false})).toBeUndefined()
 +  expect(N04Memory.intelligenceGuidance({...base,messages:[user,interrupted]},{context:8192,tools:true})?.text).toContain("interrupted or unknown effects")
 +})
-
++
 +test("stage 2 block 15 uses bounded workflows and only available native skill tools", () => {
 +  expect(N04Memory.workflowKind("Audita el repositorio")).toBe("audit")
 +  expect(N04Memory.workflowKind("Corrige y valida el problema")).toBe("debug")
@@ -891,7 +891,7 @@ new file mode 100644
 +  expect(Buffer.byteLength(guidance!.text,"utf8")).toBeLessThanOrEqual(512)
 +  expect(N04Memory.intelligenceGuidance({...base,toolChoice:{type:"none"}},{context:200000,tools:true})?.text).not.toContain("matching native skill")
 +})
-
++
 +test("stage 2 block 16 local environment observations are bounded and do not disclose paths or unknown labels", async () => {
 +  const { platformHint, distroHint, describeEnvironment, localEnvironment } = await import("../src/instructions/n16-environment.js")
 +  expect(platformHint("linux","6.12",false,"cachyos")).toBe("linux/cachyos")
@@ -912,7 +912,6 @@ new file mode 100644
 +  expect(result).toContain("absence is not proof")
 +  expect(localEnvironment("/not-read",undefined,"remote-workspace")).toBeUndefined()
 +})
-
 diff --git a/packages/ai/test/n16-usage-observation.test.ts b/packages/ai/test/n16-usage-observation.test.ts
 new file mode 100644
 --- /dev/null
@@ -1810,3 +1809,873 @@ diff --git a/packages/core/src/instructions/builtins.ts b/packages/core/src/inst
                    "</env>",
                  ].join("\n"),
                ),
+diff --git a/packages/core/src/tool/n16-chunk-cache.ts b/packages/core/src/tool/n16-chunk-cache.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/core/src/tool/n16-chunk-cache.ts
+@@ -0,0 +1,64 @@
++// Stage 2 Block 17: memoize only numeric analysis of freshly read bytes.
++import { createHmac, randomBytes } from "node:crypto"
++
++export type ChunkSummary = Readonly<{ lines: number; lastLf: number; firstNul: number }>
++const TTL = 60_000
++const MAX_ENTRIES = 64
++
++export function summarize(bytes: Uint8Array): ChunkSummary {
++  let lines = 0
++  let lastLf = -1
++  for (let i = 0; i < bytes.length; i++) {
++    if (bytes[i] === 10) { lines++; lastLf = i }
++  }
++  return Object.freeze({ lines, lastLf, firstNul: bytes.indexOf(0) })
++}
++
++export function eligible(resource: string, length: number) {
++  if (length < 16 * 1024 || length > 256 * 1024 || resource.length > 512 ||
++      /[\\:\x00-\x1f]/.test(resource) || resource.startsWith("/")) return false
++  const parts = resource.toLowerCase().split("/")
++  if (parts.some(p => !p || p.startsWith(".") || /secret|credential|password|private.?key|token|auth/.test(p) ||
++      ["node_modules","vendor","dist","build","target","coverage"].includes(p))) return false
++  return /\.(?:ts|tsx|js|jsx|mjs|cjs|py|java|kt|go|rs|c|h|cpp|hpp|cs|md|css|html|sql)$/i.test(resource)
++}
++
++export function makeChunkCache(now: () => number = Date.now) {
++  // Per native location service, process-local random key. No persistent fingerprints.
++  const secret = randomBytes(32)
++  const entries = new Map<string, { at: number; summary: ChunkSummary }>()
++  let hits = 0, misses = 0, bypasses = 0
++  const increment = (n: number) => Math.min(Number.MAX_SAFE_INTEGER, n + 1)
++  const purge = (time: number) => {
++    for (const [key, item] of entries)
++      if (time < item.at || time - item.at >= TTL) entries.delete(key)
++  }
++  return {
++    scan(resource: string, bytes: Uint8Array): ChunkSummary {
++      const time = now()
++      purge(time)
++      if (!eligible(resource, bytes.length)) {
++        bypasses = increment(bypasses)
++        return summarize(bytes)
++      }
++      const key = createHmac("sha256", secret).update(resource).update("\0").update(bytes).digest("hex")
++      const item = entries.get(key)
++      if (item) {
++        hits = increment(hits)
++        entries.delete(key)
++        entries.set(key, item)
++        return item.summary
++      }
++      misses = increment(misses)
++      const summary = summarize(bytes)
++      if (summary.firstNul === -1) {
++        if (entries.size >= MAX_ENTRIES) entries.delete(entries.keys().next().value!)
++        entries.set(key, { at: time, summary })
++      }
++      return summary
++    },
++    stats() { purge(now()); return { entries: entries.size, hits, misses, bypasses } },
++    clear() { entries.clear(); hits = misses = bypasses = 0 },
++  }
++}
++export type ChunkCache = ReturnType<typeof makeChunkCache>
+diff --git a/packages/core/src/tool/read-filesystem.ts b/packages/core/src/tool/read-filesystem.ts
+--- a/packages/core/src/tool/read-filesystem.ts
++++ b/packages/core/src/tool/read-filesystem.ts
+@@ -9,360 +9,376 @@
+ import type { Files } from "../environment/index.js"
+ import { Mime } from "../mime.js"
+ import { AbsolutePath, NonNegativeInt, PositiveInt } from "../schema.js"
+-
+-export const MAX_READ_LINES = 2_000
+-export const MAX_READ_BYTES = 50 * 1024
+-export const MAX_MEDIA_INGEST_BYTES = 20 * 1024 * 1024
+-const FIRST_CHUNK = 256 * 1024
+-const TAIL_LINES = 100
+-const MAX_LINE_LENGTH = 2_000
+-// Enough UTF-8 bytes for the clamped prefix, including a BOM and a partial code point at the end.
+-const LINE_BYTES = 4 * (MAX_LINE_LENGTH + 1)
+-const MAX_LINE_SUFFIX = `... (line truncated to ${MAX_LINE_LENGTH} chars)`
+-export const MEDIA_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"])
+-
+-export class BinaryFileError extends Schema.TaggedError<BinaryFileError>()("ReadTool.BinaryFileError", {
+-  resource: Schema.String,
+-}) {
+-  override get message() {
+-    return `Cannot read binary file: ${this.resource}`
+-  }
+-}
+-
+-export class MediaIngestLimitError extends Schema.TaggedError<MediaIngestLimitError>()(
+-  "ReadTool.MediaIngestLimitError",
+-  {
+-    resource: Schema.String,
+-    maximumBytes: Schema.Number,
+-  },
+-) {
+-  override get message() {
+-    return `Media exceeds ${this.maximumBytes} byte ingestion limit: ${this.resource}`
+-  }
+-}
+-
+-export class PathKindError extends Schema.TaggedError<PathKindError>()("ReadTool.PathKindError", {
+-  resource: Schema.String,
+-  expected: Schema.Literals(["a file", "a file or directory"]),
+-}) {
+-  override get message() {
+-    return `Path is not ${this.expected}: ${this.resource}`
+-  }
+-}
+-
+-export class DirectoryOffsetError extends Schema.TaggedError<DirectoryOffsetError>()("ReadTool.DirectoryOffsetError", {
+-  resource: Schema.String,
+-}) {
+-  override get message() {
+-    return `A negative offset only works for files, and ${this.resource} is a directory`
+-  }
+-}
+-
+-export type ReadError =
+-  | Environment.NotFound
+-  | Environment.Failed
+-  | BinaryFileError
+-  | MediaIngestLimitError
+-  | PathKindError
+-  | DirectoryOffsetError
+-
+-export const PageInput = Schema.Struct({
+-  offset: Schema.optionalKey(Schema.Int),
+-  limit: Schema.optionalKey(NonNegativeInt),
+-})
+-export type PageInput = typeof PageInput.Type
+-
+-export const TextContent = Schema.Struct({
+-  type: Schema.Literal("text"),
+-  content: Schema.String,
+-  offset: PositiveInt,
+-  lineCount: NonNegativeInt,
+-  next: Schema.optionalKey(PositiveInt).annotate({
+-    description: "The line to continue reading from. Absent when the content reaches the end of the file.",
+-  }),
+-}).annotate({ identifier: "ReadTool.TextContent" })
+-export type TextContent = typeof TextContent.Type
+-
+-export const DirectoryContent = Schema.Struct({
+-  type: Schema.Literal("directory"),
+-  entries: Schema.Array(Schema.String),
+-  next: Schema.optionalKey(PositiveInt).annotate({
+-    description: "The entry to continue reading from. Absent when the listing reaches the last entry.",
+-  }),
+-}).annotate({ identifier: "ReadTool.DirectoryContent" })
+-export type DirectoryContent = typeof DirectoryContent.Type
+-
+-export const MediaContent = Schema.Struct({
+-  type: Schema.Literal("media"),
+-  uri: Schema.String,
+-  mime: Schema.String,
+-  name: Schema.optionalKey(Schema.String),
+-}).annotate({ identifier: "ReadTool.MediaContent" })
+-export type MediaContent = typeof MediaContent.Type
+-
+-export const Output = Schema.Union([TextContent, DirectoryContent, MediaContent])
+-export type Output = typeof Output.Type
+-
+-// Media bytes travel beside the reference so the tool can attach them without storing them in its output.
+-export type Media = MediaContent & { readonly name: string; readonly bytes: Uint8Array }
+-
+-export interface Interface {
+-  readonly list: (path: AbsolutePath) => ReturnType<Files["list"]>
+-  readonly read: (
+-    path: AbsolutePath,
+-    resource: string,
+-    page?: PageInput,
+-  ) => Effect.Effect<TextContent | DirectoryContent | Media, ReadError>
+-}
+-
+-export class Service extends Context.Service<Service, Interface>()("@opencode/ReadToolFileSystem") {}
+-
+-export const read = Effect.fn("ReadTool.read")(function* (
+-  files: Files,
+-  input: AbsolutePath,
+-  resource: string,
+-  page: PageInput = {},
+-) {
+-  const virtual = resource.startsWith("skill://")
+-  const first = yield* files.read(input, { offset: 0, length: FIRST_CHUNK }).pipe(
+-    Effect.catchTag("Environment.WrongKind", (error) =>
+-      Effect.gen(function* () {
+-        if (error.actual !== "directory") return yield* new PathKindError({ resource, expected: "a file or directory" })
+-        if (page.offset !== undefined && page.offset < 0) return yield* new DirectoryOffsetError({ resource })
+-        return yield* files.list(input).pipe(
+-          Effect.map((entries) => list(entries, page, virtual ? "/" : path.sep)),
+-          Effect.catchTag("Environment.WrongKind", () =>
+-            Effect.fail(new PathKindError({ resource, expected: "a file or directory" })),
+-          ),
+-        )
+-      }),
+-    ),
+-  )
+-  if ("type" in first) return first
+-
+-  const media = Mime.detectMedia(first.bytes)
+-  if (media && MEDIA_MIMES.has(media)) {
+-    if (first.info.size > MAX_MEDIA_INGEST_BYTES)
+-      return yield* new MediaIngestLimitError({ resource, maximumBytes: MAX_MEDIA_INGEST_BYTES })
+-    const whole = yield* readFile(files, input, resource)
+-    return {
+-      type: "media" as const,
+-      uri: virtual ? resource : pathToFileURL(input).href,
+-      mime: media,
+-      name: virtual ? path.posix.basename(input) : path.basename(input),
+-      bytes: whole.bytes,
+-    }
+-  }
+-
+-  const paged = first.info.size > MAX_READ_BYTES || page.offset !== undefined || page.limit !== undefined
+-  if (!paged) {
+-    if (first.bytes.includes(0)) return yield* new BinaryFileError({ resource })
+-    const lines = new TextDecoder().decode(first.bytes).split("\n")
+-    // A final separator ends the last physical line; keep it in whole-file content.
+-    const count = lines.at(-1) === "" ? lines.length - 1 : lines.length
+-    if (count <= MAX_READ_LINES) {
+-      const content = lines.map(clampLine).join("\n")
+-      if (Buffer.byteLength(content) <= MAX_READ_BYTES)
+-        return { type: "text" as const, content, offset: 1, lineCount: count }
+-    }
+-  }
+-
+-  return yield* textPage(files, input, resource, first, page)
+-})
+-
+-const readFile = (
+-  files: Files,
+-  input: AbsolutePath,
+-  resource: string,
+-  range?: { readonly offset: number; readonly length: number },
+-) =>
+-  files
+-    .read(input, range)
+-    .pipe(
+-      Effect.catchTag("Environment.WrongKind", () => Effect.fail(new PathKindError({ resource, expected: "a file" }))),
+-    )
+-
+-// The first line ending in a chunk may have started many chunks earlier.
+-type Checkpoint = { byte: number; length: number; firstLine: number; start: number; lastLine: number }
+-
+-const textPage = Effect.fnUntraced(function* (
+-  files: Files,
+-  input: AbsolutePath,
+-  resource: string,
+-  first: { bytes: Uint8Array; info: { size: number } },
+-  page: PageInput,
+-) {
+-  const requested = page.offset || 1
+-  const limit = Math.min(page.limit || MAX_READ_LINES, MAX_READ_LINES)
+-  const checkpoints: Checkpoint[] = []
+-  const entries: string[] = []
+-  let size = 0
+-  let from = requested
+-  let tail = false
+-  let consumed = 0
+-  let next: number | undefined
+-  let firstNul = Infinity
+-  const decoder = new TextDecoder("utf-8", { ignoreBOM: true })
+-
+-  const range = (offset: number, length: number) => readFile(files, input, resource, { offset, length })
+-  const reread = Effect.fnUntraced(function* (offset: number, length: number) {
+-    const { bytes } = yield* range(offset, length)
+-    if (bytes.length === length) return bytes
+-    const result = new Uint8Array(length)
+-    result.set(bytes)
+-    let filled = bytes.length
+-    while (filled < length) {
+-      const more = yield* range(offset + filled, length - filled)
+-      if (more.bytes.length === 0) break
+-      result.set(more.bytes, filled)
+-      filled += more.bytes.length
+-    }
+-    return result.subarray(0, filled)
+-  })
+-
+-  // Select complete lines in this chunk. Only a split line's displayable prefix ever needs a separate read.
+-  const collect = Effect.fnUntraced(function* (point: Checkpoint, chunk: Uint8Array) {
+-    let start = point.start
+-    let local = Math.max(0, start - point.byte)
+-    for (let line = point.firstLine; line < from && local < chunk.length; local++) {
+-      if (chunk[local] !== 10) continue
+-      line++
+-      start = point.byte + local + 1
+-    }
+-    for (let line = Math.max(point.firstLine, from); line <= point.lastLine; line++) {
+-      if (!tail && (entries.length >= limit || size >= MAX_READ_BYTES)) {
+-        next = line
+-        return
+-      }
+-      const lf = chunk.indexOf(10, local)
+-      const end = point.byte + (lf < 0 ? chunk.length : lf)
+-      const length = Math.min(LINE_BYTES, end - start)
+-      const bytes =
+-        start >= point.byte
+-          ? chunk.subarray(start - point.byte, start - point.byte + length)
+-          : start + length <= first.bytes.length
+-            ? first.bytes.subarray(start, start + length)
+-            : yield* reread(start, length)
+-      let text = decoder.decode(bytes)
+-      // Single-chunk pages decode from byte zero. Streamed pages decode from the selected line,
+-      // except a past-end tail, whose embedded BOM remains content.
+-      if (
+-        text.startsWith("\uFEFF") &&
+-        (start === 0 || (!tail && line === from && first.bytes.length < first.info.size))
+-      )
+-        text = text.slice(1)
+-      text = clampLine(text.endsWith("\r") ? text.slice(0, -1) : text)
+-      const cost = Buffer.byteLength(text) + (entries.length > 0 ? 1 : 0)
+-      if (!tail && size + cost > MAX_READ_BYTES) {
+-        next = line
+-        return
+-      }
+-      entries.push(text)
+-      size += cost
+-      consumed = end + Number(lf >= 0)
+-      local = lf + 1
+-      start = end + 1
+-    }
+-  })
+-
+-  let byte = 0
+-  let total = 0
+-  let start = 0
+-  let chunk = first.bytes
+-  let lastByte = 0
+-  while (chunk.length > 0) {
+-    lastByte = byte
+-    if (firstNul === Infinity) {
+-      const nul = chunk.indexOf(0)
+-      if (nul >= 0) firstNul = byte + nul
+-    }
+-    let count = 0
+-    for (let i = 0; i < chunk.length; i++) count += Number(chunk[i] === 10)
+-    if (count > 0) {
+-      const point = { byte, length: chunk.length, firstLine: total + 1, start, lastLine: total + count }
+-      checkpoints.push(point)
+-      total += count
+-      if (requested > 0 && total >= requested) yield* collect(point, chunk)
+-      start = byte + chunk.lastIndexOf(10) + 1
+-    }
+-    byte += chunk.length
+-    // Any byte after a full page starts another line, even if that line has no newline for megabytes.
+-    if (next === undefined && (entries.length >= limit || size >= MAX_READ_BYTES) && consumed < byte)
+-      next = requested + entries.length
+-    if (next !== undefined || byte >= first.info.size) break
+-    const more = yield* range(byte, FIRST_CHUNK)
+-    if (more.bytes.length === 0) break
+-    chunk = more.bytes
+-  }
+-
+-  // EOF ends an unterminated line. A trailing newline already ended the last one.
+-  if (next === undefined && start < byte) {
+-    total++
+-    const point = { byte: lastByte, length: chunk.length, firstLine: total, start, lastLine: total }
+-    checkpoints.push(point)
+-    if (requested > 0 && total >= requested) yield* collect(point, chunk)
+-  }
+-  if (requested < 0 || requested > total) {
+-    tail = requested > total
+-    from = Math.max(1, total + 1 + (tail ? -Math.min(page.limit || TAIL_LINES, TAIL_LINES) : requested))
+-    // Each checkpoint covers disjoint line numbers. Seek to the chunk ending the first selected line;
+-    // chunks in the middle of a long line have no checkpoint and are never reread.
+-    for (const point of checkpoints) {
+-      if (point.lastLine < from) continue
+-      const bytes =
+-        point.byte === 0 ? first.bytes : point.byte === lastByte ? chunk : yield* reread(point.byte, point.length)
+-      yield* collect(point, bytes)
+-      if (next !== undefined) break
+-    }
+-    if (tail) {
+-      while (size > MAX_READ_BYTES) {
+-        size -= Buffer.byteLength(entries.shift() ?? "") + 1
+-        from++
+-      }
+-      consumed = byte
+-    }
+-  }
+-
+-  if (firstNul < consumed) return yield* new BinaryFileError({ resource })
+-  return {
+-    type: "text" as const,
+-    content: entries.join("\n"),
+-    offset: from,
+-    lineCount: entries.length,
+-    ...(next === undefined ? {} : { next }),
+-  }
+-})
+-
+-const list = (items: ReadonlyArray<Environment.DirEntry>, page: PageInput, sep = path.sep): DirectoryContent => {
+-  const offset = page.offset || 1
+-  const limit = Math.min(page.limit || MAX_READ_LINES, MAX_READ_LINES)
+-  const visible = items
+-    .flatMap((item) =>
+-      item.type === "other"
+-        ? []
+-        : [{ name: item.name + (item.type === "directory" ? sep : ""), directory: item.type === "directory" }],
+-    )
+-    .sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name))
+-  const selected = visible.slice(offset - 1, offset - 1 + limit)
+-  return {
+-    type: "directory",
+-    entries: selected.map((entry) => entry.name),
+-    ...(offset - 1 + selected.length < visible.length ? { next: offset + selected.length } : {}),
+-  }
+-}
+-
+-const clampLine = (line: string) =>
+-  line.length <= MAX_LINE_LENGTH ? line : TextBoundary.head(line, MAX_LINE_LENGTH) + MAX_LINE_SUFFIX
+-
+-const layer = Layer.effect(
+-  Service,
+-  Effect.gen(function* () {
+-    const environment = yield* Environment.Service
+-    return Service.of({
+-      list: environment.files.list,
+-      read: (path, resource, page) => read(environment.files, path, resource, page),
+-    })
+-  }),
+-)
+-
+-export const node = makeLocationNode({ service: Service, layer, deps: [Environment.node] })
++import { Location } from "../location.js"
++import { makeChunkCache, type ChunkCache } from "./n16-chunk-cache.js"
++
++export const MAX_READ_LINES = 2_000
++export const MAX_READ_BYTES = 50 * 1024
++export const MAX_MEDIA_INGEST_BYTES = 20 * 1024 * 1024
++const FIRST_CHUNK = 256 * 1024
++const TAIL_LINES = 100
++const MAX_LINE_LENGTH = 2_000
++// Enough UTF-8 bytes for the clamped prefix, including a BOM and a partial code point at the end.
++const LINE_BYTES = 4 * (MAX_LINE_LENGTH + 1)
++const MAX_LINE_SUFFIX = `... (line truncated to ${MAX_LINE_LENGTH} chars)`
++export const MEDIA_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"])
++
++export class BinaryFileError extends Schema.TaggedError<BinaryFileError>()("ReadTool.BinaryFileError", {
++  resource: Schema.String,
++}) {
++  override get message() {
++    return `Cannot read binary file: ${this.resource}`
++  }
++}
++
++export class MediaIngestLimitError extends Schema.TaggedError<MediaIngestLimitError>()(
++  "ReadTool.MediaIngestLimitError",
++  {
++    resource: Schema.String,
++    maximumBytes: Schema.Number,
++  },
++) {
++  override get message() {
++    return `Media exceeds ${this.maximumBytes} byte ingestion limit: ${this.resource}`
++  }
++}
++
++export class PathKindError extends Schema.TaggedError<PathKindError>()("ReadTool.PathKindError", {
++  resource: Schema.String,
++  expected: Schema.Literals(["a file", "a file or directory"]),
++}) {
++  override get message() {
++    return `Path is not ${this.expected}: ${this.resource}`
++  }
++}
++
++export class DirectoryOffsetError extends Schema.TaggedError<DirectoryOffsetError>()("ReadTool.DirectoryOffsetError", {
++  resource: Schema.String,
++}) {
++  override get message() {
++    return `A negative offset only works for files, and ${this.resource} is a directory`
++  }
++}
++
++export type ReadError =
++  | Environment.NotFound
++  | Environment.Failed
++  | BinaryFileError
++  | MediaIngestLimitError
++  | PathKindError
++  | DirectoryOffsetError
++
++export const PageInput = Schema.Struct({
++  offset: Schema.optionalKey(Schema.Int),
++  limit: Schema.optionalKey(NonNegativeInt),
++})
++export type PageInput = typeof PageInput.Type
++
++export const TextContent = Schema.Struct({
++  type: Schema.Literal("text"),
++  content: Schema.String,
++  offset: PositiveInt,
++  lineCount: NonNegativeInt,
++  next: Schema.optionalKey(PositiveInt).annotate({
++    description: "The line to continue reading from. Absent when the content reaches the end of the file.",
++  }),
++}).annotate({ identifier: "ReadTool.TextContent" })
++export type TextContent = typeof TextContent.Type
++
++export const DirectoryContent = Schema.Struct({
++  type: Schema.Literal("directory"),
++  entries: Schema.Array(Schema.String),
++  next: Schema.optionalKey(PositiveInt).annotate({
++    description: "The entry to continue reading from. Absent when the listing reaches the last entry.",
++  }),
++}).annotate({ identifier: "ReadTool.DirectoryContent" })
++export type DirectoryContent = typeof DirectoryContent.Type
++
++export const MediaContent = Schema.Struct({
++  type: Schema.Literal("media"),
++  uri: Schema.String,
++  mime: Schema.String,
++  name: Schema.optionalKey(Schema.String),
++}).annotate({ identifier: "ReadTool.MediaContent" })
++export type MediaContent = typeof MediaContent.Type
++
++export const Output = Schema.Union([TextContent, DirectoryContent, MediaContent])
++export type Output = typeof Output.Type
++
++// Media bytes travel beside the reference so the tool can attach them without storing them in its output.
++export type Media = MediaContent & { readonly name: string; readonly bytes: Uint8Array }
++
++export interface Interface {
++  readonly list: (path: AbsolutePath) => ReturnType<Files["list"]>
++  readonly read: (
++    path: AbsolutePath,
++    resource: string,
++    page?: PageInput,
++  ) => Effect.Effect<TextContent | DirectoryContent | Media, ReadError>
++}
++
++export class Service extends Context.Service<Service, Interface>()("@opencode/ReadToolFileSystem") {}
++
++export const read = Effect.fn("ReadTool.read")(function* (
++  files: Files,
++  input: AbsolutePath,
++  resource: string,
++  page: PageInput = {},
++  cache?: ChunkCache,
++) {
++  const virtual = resource.startsWith("skill://")
++  const first = yield* files.read(input, { offset: 0, length: FIRST_CHUNK }).pipe(
++    Effect.catchTag("Environment.WrongKind", (error) =>
++      Effect.gen(function* () {
++        if (error.actual !== "directory") return yield* new PathKindError({ resource, expected: "a file or directory" })
++        if (page.offset !== undefined && page.offset < 0) return yield* new DirectoryOffsetError({ resource })
++        return yield* files.list(input).pipe(
++          Effect.map((entries) => list(entries, page, virtual ? "/" : path.sep)),
++          Effect.catchTag("Environment.WrongKind", () =>
++            Effect.fail(new PathKindError({ resource, expected: "a file or directory" })),
++          ),
++        )
++      }),
++    ),
++  )
++  if ("type" in first) return first
++
++  const media = Mime.detectMedia(first.bytes)
++  if (media && MEDIA_MIMES.has(media)) {
++    if (first.info.size > MAX_MEDIA_INGEST_BYTES)
++      return yield* new MediaIngestLimitError({ resource, maximumBytes: MAX_MEDIA_INGEST_BYTES })
++    const whole = yield* readFile(files, input, resource)
++    return {
++      type: "media" as const,
++      uri: virtual ? resource : pathToFileURL(input).href,
++      mime: media,
++      name: virtual ? path.posix.basename(input) : path.basename(input),
++      bytes: whole.bytes,
++    }
++  }
++
++  const paged = first.info.size > MAX_READ_BYTES || page.offset !== undefined || page.limit !== undefined
++  if (!paged) {
++    if (first.bytes.includes(0)) return yield* new BinaryFileError({ resource })
++    const lines = new TextDecoder().decode(first.bytes).split("\n")
++    // A final separator ends the last physical line; keep it in whole-file content.
++    const count = lines.at(-1) === "" ? lines.length - 1 : lines.length
++    if (count <= MAX_READ_LINES) {
++      const content = lines.map(clampLine).join("\n")
++      if (Buffer.byteLength(content) <= MAX_READ_BYTES)
++        return { type: "text" as const, content, offset: 1, lineCount: count }
++    }
++  }
++
++  return yield* textPage(files, input, resource, first, page, cache)
++})
++
++const readFile = (
++  files: Files,
++  input: AbsolutePath,
++  resource: string,
++  range?: { readonly offset: number; readonly length: number },
++) =>
++  files
++    .read(input, range)
++    .pipe(
++      Effect.catchTag("Environment.WrongKind", () => Effect.fail(new PathKindError({ resource, expected: "a file" }))),
++    )
++
++// The first line ending in a chunk may have started many chunks earlier.
++type Checkpoint = { byte: number; length: number; firstLine: number; start: number; lastLine: number }
++
++const textPage = Effect.fnUntraced(function* (
++  files: Files,
++  input: AbsolutePath,
++  resource: string,
++  first: { bytes: Uint8Array; info: { size: number } },
++  page: PageInput,
++  cache?: ChunkCache,
++) {
++  const requested = page.offset || 1
++  const limit = Math.min(page.limit || MAX_READ_LINES, MAX_READ_LINES)
++  const checkpoints: Checkpoint[] = []
++  const entries: string[] = []
++  let size = 0
++  let from = requested
++  let tail = false
++  let consumed = 0
++  let next: number | undefined
++  let firstNul = Infinity
++  const decoder = new TextDecoder("utf-8", { ignoreBOM: true })
++
++  const range = (offset: number, length: number) => readFile(files, input, resource, { offset, length })
++  const reread = Effect.fnUntraced(function* (offset: number, length: number) {
++    const { bytes } = yield* range(offset, length)
++    if (bytes.length === length) return bytes
++    const result = new Uint8Array(length)
++    result.set(bytes)
++    let filled = bytes.length
++    while (filled < length) {
++      const more = yield* range(offset + filled, length - filled)
++      if (more.bytes.length === 0) break
++      result.set(more.bytes, filled)
++      filled += more.bytes.length
++    }
++    return result.subarray(0, filled)
++  })
++
++  // Select complete lines in this chunk. Only a split line's displayable prefix ever needs a separate read.
++  const collect = Effect.fnUntraced(function* (point: Checkpoint, chunk: Uint8Array) {
++    let start = point.start
++    let local = Math.max(0, start - point.byte)
++    for (let line = point.firstLine; line < from && local < chunk.length; local++) {
++      if (chunk[local] !== 10) continue
++      line++
++      start = point.byte + local + 1
++    }
++    for (let line = Math.max(point.firstLine, from); line <= point.lastLine; line++) {
++      if (!tail && (entries.length >= limit || size >= MAX_READ_BYTES)) {
++        next = line
++        return
++      }
++      const lf = chunk.indexOf(10, local)
++      const end = point.byte + (lf < 0 ? chunk.length : lf)
++      const length = Math.min(LINE_BYTES, end - start)
++      const bytes =
++        start >= point.byte
++          ? chunk.subarray(start - point.byte, start - point.byte + length)
++          : start + length <= first.bytes.length
++            ? first.bytes.subarray(start, start + length)
++            : yield* reread(start, length)
++      let text = decoder.decode(bytes)
++      // Single-chunk pages decode from byte zero. Streamed pages decode from the selected line,
++      // except a past-end tail, whose embedded BOM remains content.
++      if (
++        text.startsWith("\uFEFF") &&
++        (start === 0 || (!tail && line === from && first.bytes.length < first.info.size))
++      )
++        text = text.slice(1)
++      text = clampLine(text.endsWith("\r") ? text.slice(0, -1) : text)
++      const cost = Buffer.byteLength(text) + (entries.length > 0 ? 1 : 0)
++      if (!tail && size + cost > MAX_READ_BYTES) {
++        next = line
++        return
++      }
++      entries.push(text)
++      size += cost
++      consumed = end + Number(lf >= 0)
++      local = lf + 1
++      start = end + 1
++    }
++  })
++
++  let byte = 0
++  let total = 0
++  let start = 0
++  let chunk = first.bytes
++  let lastByte = 0
++  while (chunk.length > 0) {
++    lastByte = byte
++    // Every read still obtains current bytes through the native filesystem.
++    const scanned = cache?.scan(resource, chunk)
++    if (firstNul === Infinity) {
++      const nul = scanned?.firstNul ?? chunk.indexOf(0)
++      if (nul >= 0) firstNul = byte + nul
++    }
++    let count = scanned?.lines ?? 0
++    if (!scanned) for (let i = 0; i < chunk.length; i++) count += Number(chunk[i] === 10)
++    if (count > 0) {
++      const point = { byte, length: chunk.length, firstLine: total + 1, start, lastLine: total + count }
++      checkpoints.push(point)
++      total += count
++      if (requested > 0 && total >= requested) yield* collect(point, chunk)
++      start = byte + (scanned?.lastLf ?? chunk.lastIndexOf(10)) + 1
++    }
++    byte += chunk.length
++    // Any byte after a full page starts another line, even if that line has no newline for megabytes.
++    if (next === undefined && (entries.length >= limit || size >= MAX_READ_BYTES) && consumed < byte)
++      next = requested + entries.length
++    if (next !== undefined || byte >= first.info.size) break
++    const more = yield* range(byte, FIRST_CHUNK)
++    if (more.bytes.length === 0) break
++    chunk = more.bytes
++  }
++
++  // EOF ends an unterminated line. A trailing newline already ended the last one.
++  if (next === undefined && start < byte) {
++    total++
++    const point = { byte: lastByte, length: chunk.length, firstLine: total, start, lastLine: total }
++    checkpoints.push(point)
++    if (requested > 0 && total >= requested) yield* collect(point, chunk)
++  }
++  if (requested < 0 || requested > total) {
++    tail = requested > total
++    from = Math.max(1, total + 1 + (tail ? -Math.min(page.limit || TAIL_LINES, TAIL_LINES) : requested))
++    // Each checkpoint covers disjoint line numbers. Seek to the chunk ending the first selected line;
++    // chunks in the middle of a long line have no checkpoint and are never reread.
++    for (const point of checkpoints) {
++      if (point.lastLine < from) continue
++      const bytes =
++        point.byte === 0 ? first.bytes : point.byte === lastByte ? chunk : yield* reread(point.byte, point.length)
++      yield* collect(point, bytes)
++      if (next !== undefined) break
++    }
++    if (tail) {
++      while (size > MAX_READ_BYTES) {
++        size -= Buffer.byteLength(entries.shift() ?? "") + 1
++        from++
++      }
++      consumed = byte
++    }
++  }
++
++  if (firstNul < consumed) return yield* new BinaryFileError({ resource })
++  return {
++    type: "text" as const,
++    content: entries.join("\n"),
++    offset: from,
++    lineCount: entries.length,
++    ...(next === undefined ? {} : { next }),
++  }
++})
++
++const list = (items: ReadonlyArray<Environment.DirEntry>, page: PageInput, sep = path.sep): DirectoryContent => {
++  const offset = page.offset || 1
++  const limit = Math.min(page.limit || MAX_READ_LINES, MAX_READ_LINES)
++  const visible = items
++    .flatMap((item) =>
++      item.type === "other"
++        ? []
++        : [{ name: item.name + (item.type === "directory" ? sep : ""), directory: item.type === "directory" }],
++    )
++    .sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name))
++  const selected = visible.slice(offset - 1, offset - 1 + limit)
++  return {
++    type: "directory",
++    entries: selected.map((entry) => entry.name),
++    ...(offset - 1 + selected.length < visible.length ? { next: offset + selected.length } : {}),
++  }
++}
++
++const clampLine = (line: string) =>
++  line.length <= MAX_LINE_LENGTH ? line : TextBoundary.head(line, MAX_LINE_LENGTH) + MAX_LINE_SUFFIX
++
++const layer = Layer.effect(
++  Service,
++  Effect.gen(function* () {
++    const environment = yield* Environment.Service
++    const location = yield* Location.Service
++    const cache = makeChunkCache()
++    return Service.of({
++      list: environment.files.list,
++      read: (path, resource, page) => Effect.gen(function* () {
++        const enabled = location.workspaceID === undefined && process.env.CLI_OPEN_N16_ECONOMY === "1" &&
++          !process.env.CLI_OPEN_N09_PROFILE
++        if (!enabled) cache.clear()
++        const output = yield* read(environment.files, path, resource, page, enabled ? cache : undefined)
++        if (enabled && process.env.CLI_OPEN_N16_METRICS === "1")
++          yield* Effect.logDebug("CLI_OPEN local chunk analysis cache", cache.stats())
++        return output
++      }),
++    })
++  }),
++)
++
++export const node = makeLocationNode({ service: Service, layer, deps: [Environment.node, Location.node] })
+diff --git a/packages/core/test/n16-chunk-cache.test.ts b/packages/core/test/n16-chunk-cache.test.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/core/test/n16-chunk-cache.test.ts
+@@ -0,0 +1,59 @@
++import { expect, test } from "bun:test"
++import { Effect } from "effect"
++import { Environment } from "@opencode/core/environment/index"
++import { AbsolutePath } from "@opencode/core/schema"
++import { ReadToolFileSystem } from "@opencode/core/tool/read-filesystem"
++import { eligible, makeChunkCache, summarize } from "../src/tool/n16-chunk-cache.js"
++
++test("stage 2 block 17 numeric cache matches exact fresh bytes, scope, TTL and bounds", () => {
++  let time = 1000
++  const cache = makeChunkCache(() => time)
++  const a = new TextEncoder().encode("abc\n".repeat(8192))
++  expect(cache.scan("src/a.ts", a)).toEqual(summarize(a))
++  expect(cache.scan("src/a.ts", a)).toEqual(summarize(a))
++  expect(cache.stats()).toMatchObject({ hits: 1, misses: 1, entries: 1 })
++  const changed = a.slice()
++  changed[0] = 10
++  expect(cache.scan("src/a.ts", changed)).toEqual(summarize(changed))
++  expect(cache.scan("src/b.ts", a)).toEqual(summarize(a))
++  expect(cache.stats()).toMatchObject({ hits: 1, misses: 3, entries: 3 })
++  time += 60_000
++  expect(cache.stats().entries).toBe(0)
++  expect(cache.scan("src/a.ts", a)).toEqual(summarize(a))
++  for (let i = 0; i < 80; i++) cache.scan("src/file" + i + ".ts", a)
++  expect(cache.stats().entries).toBe(64)
++  expect(makeChunkCache().stats().hits).toBe(0)
++  expect(eligible("../a.ts", a.length)).toBe(false)
++  expect(eligible("/other/a.ts", a.length)).toBe(false)
++  expect(eligible("secret.ts", a.length)).toBe(false)
++  expect(eligible("node_modules/a.ts", a.length)).toBe(false)
++  expect(eligible(".env", a.length)).toBe(false)
++  expect(cache.scan("secret.ts", a)).toEqual(summarize(a))
++  const binary = a.slice(); binary[1] = 0
++  const before = cache.stats().entries
++  expect(cache.scan("src/bin.ts", binary).firstNul).toBe(1)
++  expect(cache.stats().entries).toBe(before)
++  cache.clear()
++  expect(cache.stats()).toEqual({ entries: 0, hits: 0, misses: 0, bypasses: 0 })
++})
++
++test("stage 2 block 17 native read parity and fresh IO after modification or deletion", async () => {
++  await Effect.runPromise(Effect.gen(function* () {
++    const files = Environment.makeFiles(Environment.makeMemoryDriver())
++    const path = AbsolutePath.make("/project/a.ts")
++    const bytes = new TextEncoder().encode("alpha\n".repeat(10000))
++    yield* files.write(path, bytes)
++    const cache = makeChunkCache()
++    const page = { offset: 3500, limit: 25 }
++    const plain = yield* ReadToolFileSystem.read(files, path, "a.ts", page)
++    expect(yield* ReadToolFileSystem.read(files, path, "a.ts", page, cache)).toEqual(plain)
++    expect(yield* ReadToolFileSystem.read(files, path, "a.ts", page, cache)).toEqual(plain)
++    expect(cache.stats().hits).toBeGreaterThan(0)
++    yield* files.write(path, new TextEncoder().encode("omega\n".repeat(10000)))
++    const after = yield* ReadToolFileSystem.read(files, path, "a.ts", page, cache)
++    expect(after).toEqual(yield* ReadToolFileSystem.read(files, path, "a.ts", page))
++    expect(after).not.toEqual(plain)
++    yield* files.remove(path)
++    expect((yield* ReadToolFileSystem.read(files, path, "a.ts", page, cache).pipe(Effect.exit))._tag).toBe("Failure")
++  }))
++})
