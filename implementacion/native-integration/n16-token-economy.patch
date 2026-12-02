@@ -1,0 +1,341 @@
+diff --git a/packages/core/src/session/n16-economy.ts b/packages/core/src/session/n16-economy.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/core/src/session/n16-economy.ts
+@@ -0,0 +1,61 @@
++// N16: request-only, opt-in policy over the native shaped system parts.
++// Same adjacent/plain rule as the existing N05 external plugin. Preserve
++// instruction metadata, cache boundaries, message/tool history, and ordering.
++import type { SystemPart } from "@opencode/ai/effect"
++
++export const enabled = () => process.env.CLI_OPEN_N16_ECONOMY === "1"
++export const metricsEnabled = () => process.env.CLI_OPEN_N16_METRICS === "1"
++export const counter = (n: unknown): number | null =>
++  typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null
++
++const plain = (part: SystemPart | undefined) =>
++  part != null && part.type === "text" && typeof part.text === "string" &&
++  part.text.length > 0 && Object.keys(part).length === 2 &&
++  Object.hasOwn(part, "type") && Object.hasOwn(part, "text")
++
++// Measure the JSON array projection, including metadata, not provider wire
++// bytes. Bound measurement overhead and never retain serialized contents.
++function serializedBytes(system: ReadonlyArray<SystemPart>): number | null {
++  let bytes = 2
++  try {
++    for (const part of system) {
++      if (typeof part.text === "string" && part.text.length > 1_048_576) return null
++      const json = JSON.stringify(part)
++      bytes += Buffer.byteLength(json, "utf8")
++      if (bytes > 4_194_304) return null
++    }
++    return bytes + Math.max(0, system.length - 1)
++  } catch {
++    return null
++  }
++}
++
++export function optimize(system: Array<SystemPart>, economy: boolean, measure: boolean) {
++  const retained: Array<SystemPart> = []
++  if (economy) {
++    for (const part of system) {
++      const previous = retained.at(-1)
++      if (plain(previous) && plain(part) && previous?.text === part.text) continue
++      retained.push(part)
++    }
++  }
++  const result = economy && retained.length !== system.length ? retained : system
++  const before = measure ? serializedBytes(system) : null
++  const after = result === system ? before : measure ? serializedBytes(result) : null
++  return {
++    system: result,
++    measurement: {
++      measurement_scope: "native-system-json-projection-including-metadata",
++      before_bytes: before,
++      after_bytes: after,
++      saved_bytes: before === null || after === null ? null : before - after,
++      estimated_before_tokens: before === null ? null : Math.ceil(before / 4),
++      estimated_after_tokens: after === null ? null : Math.ceil(after / 4),
++      estimate_method: "heuristic-4-bytes-per-token-not-provider-usage",
++      removed_parts: system.length - result.length,
++      optimization_enabled: economy,
++      provider_tokens_verified: false,
++      billing_verified: false,
++    },
++  }
++}
+diff --git a/packages/ai/src/route/n16-observation.ts b/packages/ai/src/route/n16-observation.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/ai/src/route/n16-observation.ts
+@@ -0,0 +1,35 @@
++// N16: numeric-only observation at the existing native response boundary.
++// Do not read response bodies, make requests, infer missing usage, or alter
++// native SessionUsage accounting / N09 durable reservation semantics.
++import { Effect } from "effect"
++import type { Usage } from "../schema/index.js"
++
++export type ObservationKind = "primary" | "compaction" | "title" | "generate"
++const count = (n: unknown): number | null =>
++  typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null
++const money = (n: unknown): number | null =>
++  typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : null
++
++export function usageObservation(kind: ObservationKind, usage: Usage | undefined, settled: boolean) {
++  const cost = money(usage?.cost)
++  return {
++    kind,
++    measurement_scope: "native-decoder-terminal-usage",
++    terminal_events_observed: 1,
++    usage_present: usage !== undefined,
++    provider_reported_input_tokens: count(usage?.inputTokens),
++    provider_reported_output_tokens: count(usage?.outputTokens),
++    noncached_input_tokens: count(usage?.nonCachedInputTokens),
++    visible_output_tokens: count(usage?.visibleOutputTokens),
++    reasoning_tokens: count(usage?.reasoningTokens),
++    cache_read_input_tokens: count(usage?.cacheReadInputTokens),
++    cache_write_input_tokens: count(usage?.cacheWriteInputTokens),
++    endpoint_reported_cost_usd: cost,
++    cost_source: cost === null ? "not-reported-use-native-catalog-separately" : "endpoint-reported",
++    budget_settlement_verified: settled,
++    billing_verified: false,
++  }
++}
++
++export const observeUsage = (kind: ObservationKind, usage: Usage | undefined, settled: boolean) =>
++  Effect.logInfo("CLI_OPEN N16 usage", usageObservation(kind, usage, settled))
+diff --git a/packages/core/test/n16-native-economy.test.ts b/packages/core/test/n16-native-economy.test.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/core/test/n16-native-economy.test.ts
+@@ -0,0 +1,107 @@
++import { expect, test } from "bun:test"
++import { Message, ToolDefinition, type SystemPart } from "@opencode/ai/effect"
++import { OpenAIChat } from "@opencode/ai/protocols"
++import { Agent } from "@opencode/schema/agent"
++import { Money } from "@opencode/schema/money"
++import { Session } from "@opencode/schema/session"
++import { Location } from "@opencode/core/location"
++import { Project } from "@opencode/core/project"
++import { AbsolutePath } from "@opencode/core/schema"
++import { SessionModelRequest } from "@opencode/core/session/model-request"
++import { SessionModelTransport } from "@opencode/core/session/model-transport"
++import { SessionRunnerModel } from "@opencode/core/session/runner/model"
++import * as N16Economy from "@opencode/core/session/n16-economy"
++import { DateTime, Effect } from "effect"
++import { testEffect } from "./lib/effect"
++import { PluginTestLayer } from "./plugin/fixture"
++
++const it = testEffect(PluginTestLayer)
++const session = Session.Info.make({
++  id: Session.ID.make("ses_n16_fixture"),
++  projectID: Project.ID.global,
++  cost: Money.USD.zero,
++  tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
++  time: { created: DateTime.makeUnsafe(0), updated: DateTime.makeUnsafe(0) },
++  location: Location.Ref.make({ directory: AbsolutePath.make("/project") }),
++})
++const model = SessionRunnerModel.resolved(OpenAIChat.route.model({ id: "fixture", provider: "test" }), {
++  capabilities: { tools: true, input: ["text"], output: ["text"] },
++  cost: [],
++  limit: { context: 200_000, output: 32_000 },
++})
++const transport = SessionModelTransport.Service.of({
++  bind: () => ({ execute: () => Effect.die("unexpected network") }),
++  close: () => Effect.void,
++  closeAll: () => Effect.void,
++})
++const plain = (text: string): SystemPart => ({ type: "text", text })
++
++test("N16 preserves cache, metadata, nonadjacent repeats and original system", () => {
++  const instruction = plain("é")
++  const cached = { ...instruction, cache: { type: "ephemeral" as const } }
++  const metadata = { ...instruction, metadata: { experimental: { instructions: [] } } }
++  const system = [instruction, instruction, cached, cached, metadata, metadata, plain("other"), instruction]
++  const off = N16Economy.optimize(system, false, true)
++  expect(off.system).toBe(system)
++  const on = N16Economy.optimize(system, true, true)
++  expect(on.system).toEqual([instruction, cached, cached, metadata, metadata, plain("other"), instruction])
++  expect(system).toHaveLength(8)
++  expect(on.measurement.saved_bytes).toBeGreaterThan(0)
++  expect(on.measurement.provider_tokens_verified).toBe(false)
++  expect(N16Economy.optimize(on.system, true, true).system).toBe(on.system)
++  const large = N16Economy.optimize([plain("x".repeat(1_048_577))], false, true)
++  expect(large.measurement.before_bytes).toBeNull()
++  expect(N16Economy.optimize(system, true, false).measurement.before_bytes).toBeNull()
++})
++
++it.effect("N16 same task and model compare actual native preparation for every request kind", () =>
++  Effect.gen(function* () {
++    const oldEconomy = process.env.CLI_OPEN_N16_ECONOMY
++    const oldMetrics = process.env.CLI_OPEN_N16_METRICS
++    const restore = (name: string, value: string | undefined) => {
++      if (value === undefined) delete process.env[name]
++      else process.env[name] = value
++    }
++    try {
++      const requests = yield* SessionModelRequest.Service.pipe(Effect.provide(SessionModelRequest.layer))
++      const instruction = plain("Fixture instruction: answer the same question.")
++      const input = {
++        session, model, agent: Agent.ID.make("build"),
++        system: [instruction, instruction, plain("Keep the result accurate.")],
++        messages: [Message.user("What is 2+2?")],
++        tools: {
++          definitions: [new ToolDefinition({ name: "lookup", description: "Fixture",
++            inputSchema: { type: "object", properties: {} } })],
++          execute: () => Effect.die("unexpected tool execution"),
++        },
++      }
++      for (const kind of ["primary", "compaction", "title", "generate"] as const) {
++        delete process.env.CLI_OPEN_N16_ECONOMY
++        delete process.env.CLI_OPEN_N16_METRICS
++        const before = yield* requests[kind](input)
++        process.env.CLI_OPEN_N16_ECONOMY = "1"
++        process.env.CLI_OPEN_N16_METRICS = "1"
++        const after = yield* requests[kind](input)
++        expect(before.request.system).toHaveLength(3)
++        expect(after.request.system).toHaveLength(2)
++        expect(after.request.model.id).toBe(before.request.model.id)
++        expect(after.request.messages).toEqual(before.request.messages)
++        expect(after.request.tools).toEqual(before.request.tools)
++        expect(after.request.maxTokens).toBe(before.request.maxTokens)
++        expect(after.options.observationKind).toBe(kind)
++        expect(before.options.observationKind).toBeUndefined()
++        expect(input.system).toHaveLength(3)
++        const beforeBytes = Buffer.byteLength(JSON.stringify(before.request.system), "utf8")
++        const afterBytes = Buffer.byteLength(JSON.stringify(after.request.system), "utf8")
++        expect(afterBytes).toBeLessThan(beforeBytes)
++        console.log("N16 matched native system projection", JSON.stringify({
++          kind, beforeBytes, afterBytes, savedBytes: beforeBytes - afterBytes,
++          extraProviderRequests: 0, billingVerified: false,
++        }))
++      }
++    } finally {
++      restore("CLI_OPEN_N16_ECONOMY", oldEconomy)
++      restore("CLI_OPEN_N16_METRICS", oldMetrics)
++    }
++  }).pipe(Effect.provideService(SessionModelTransport.Service, transport)),
++)
+diff --git a/packages/ai/test/n16-usage-observation.test.ts b/packages/ai/test/n16-usage-observation.test.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/ai/test/n16-usage-observation.test.ts
+@@ -0,0 +1,85 @@
++import { expect, test } from "bun:test"
++import { Effect } from "effect"
++import { ai } from "../src/effect.js"
++import { LLMClient, type StreamOptions } from "../src/route.js"
++import { Usage } from "../src/schema/index.js"
++import { route } from "../src/protocols/openai-chat.js"
++import { usageObservation } from "../src/route/n16-observation.js"
++import { denied } from "../src/route/wire-admission.js"
++import { dynamicResponse } from "./lib/http.js"
++import { deltaChunk, finishChunk, usageChunk } from "./lib/openai-chunks.js"
++import { sseEvents } from "./lib/sse.js"
++import { it } from "./lib/effect.js"
++
++const model = route.with({ endpoint: { baseURL: "https://provider.test/v1" } }).model({ id: "fixture" })
++const request = ai.request({ model, prompt: "Same question", maxTokens: 10 })
++const complete = sseEvents(deltaChunk({ role: "assistant", content: "Same answer" }),
++  finishChunk("stop"), usageChunk({ prompt_tokens: 2, completion_tokens: 1, total_tokens: 3 }))
++
++test("N16 separates missing usage, reported zero and verified billing", () => {
++  const unknown = usageObservation("primary", undefined, false)
++  expect(unknown.usage_present).toBe(false)
++  expect(unknown.provider_reported_input_tokens).toBeNull()
++  expect(unknown.endpoint_reported_cost_usd).toBeNull()
++  expect(unknown.billing_verified).toBe(false)
++  const zero = usageObservation("generate", new Usage({ nonCachedInputTokens: 2,
++    visibleOutputTokens: 1, cost: 0 }), true)
++  expect(zero.provider_reported_input_tokens).toBe(2)
++  expect(zero.provider_reported_output_tokens).toBe(1)
++  expect(zero.endpoint_reported_cost_usd).toBe(0)
++  expect(zero.cost_source).toBe("endpoint-reported")
++  expect(zero.budget_settlement_verified).toBe(true)
++  expect(zero.billing_verified).toBe(false)
++})
++
++it.effect("N16 matched synthetic native requests preserve response and request count", () =>
++  Effect.gen(function* () {
++    const events: string[] = []
++    const options: StreamOptions = {
++      admission: () => Effect.succeed({
++        reserve: () => Effect.sync(() => { events.push("reserve") }),
++        settle: (usage) => Effect.sync(() => {
++          expect(usage?.inputTokens).toBe(2)
++          expect(usage?.outputTokens).toBe(1)
++          events.push("settle")
++        }),
++        abort: Effect.sync(() => { events.push("abort") }),
++      }),
++    }
++    const provider = dynamicResponse((input) => Effect.sync(() => {
++      events.push("dispatch")
++      return input.respond(complete, { headers: { "content-type": "text/event-stream" } })
++    }))
++    const before = yield* LLMClient.generate(request, options).pipe(Effect.provide(provider))
++    const after = yield* LLMClient.generate(request, { ...options, observationKind: "primary" }).pipe(Effect.provide(provider))
++    expect(before.text).toBe("Same answer")
++    expect(after.text).toBe(before.text)
++    expect(after.usage).toEqual(before.usage)
++    expect(events).toEqual(["reserve", "dispatch", "settle", "reserve", "dispatch", "settle"])
++    console.log("N16 matched synthetic terminal usage", JSON.stringify({
++      baselineRequests: 1, observedRequests: 1, additionalRequests: 0,
++      inputTokens: after.usage?.inputTokens, outputTokens: after.usage?.outputTokens,
++      billingVerified: false,
++    }))
++  }),
++)
++
++it.effect("N16 metrics never bypass a denied reservation", () =>
++  Effect.gen(function* () {
++    let dispatched = 0
++    let settled = 0
++    yield* LLMClient.generate(request, {
++      observationKind: "compaction",
++      admission: () => Effect.succeed({
++        reserve: () => Effect.fail(denied()),
++        settle: () => Effect.sync(() => { settled++ }),
++        abort: Effect.void,
++      }),
++    }).pipe(Effect.provide(dynamicResponse((input) => Effect.sync(() => {
++      dispatched++
++      return input.respond(complete)
++    }))), Effect.flip)
++    expect(dispatched).toBe(0)
++    expect(settled).toBe(0)
++  }),
++)
+diff --git a/packages/core/test/session-compaction.test.ts b/packages/core/test/session-compaction.test.ts
+--- a/packages/core/test/session-compaction.test.ts
++++ b/packages/core/test/session-compaction.test.ts
+@@ -1222,6 +1222,29 @@
+   }),
+ )
+ 
++it.effect("N16 economy skips speculative precompute but retains foreground automatic compaction", () =>
++  Effect.gen(function* () {
++    requests = []
++    const previous = process.env.CLI_OPEN_N16_ECONOMY
++    process.env.CLI_OPEN_N16_ECONOMY = "1"
++    try {
++      const compaction = yield* SessionCompaction.Service
++      const session = yield* insertSession(Session.ID.make("ses_n16_precompute"))
++      const history = precomputeHistory()
++      yield* compaction.precompute(Effect.succeed(loaded(session, history.near)))
++      expect(requests).toHaveLength(0)
++      expect(yield* compaction.compact({ reason: "auto", context: loaded(session, history.due) })).toEqual({
++        status: "completed",
++      })
++      expect(requests).toHaveLength(1)
++      expect(JSON.stringify(requests[0].messages)).toContain("Third answer")
++    } finally {
++      if (previous === undefined) delete process.env.CLI_OPEN_N16_ECONOMY
++      else process.env.CLI_OPEN_N16_ECONOMY = previous
++    }
++  }),
++)
++
+ it.effect("automatic compaction swaps in the background summary without another model call", () =>
+   Effect.gen(function* () {
+     requests = []

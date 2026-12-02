@@ -43,7 +43,7 @@ diff --git a/packages/core/test/mcp-attach.test.ts b/packages/core/test/mcp-atta
 +import { CodeModeCatalog } from "@opencode/core/codemode/catalog"
 +import { CodeModeInstructions } from "@opencode/core/codemode/instructions"
  import { McpTool } from "@opencode/core/tool/mcp"
-@@ -133,4 +135,56 @@
+@@ -133,4 +135,74 @@
    })
 -
 -it.live("attaches a client MCP server and routes its tools with the session", () =>
@@ -83,10 +83,28 @@ diff --git a/packages/core/test/mcp-attach.test.ts b/packages/core/test/mcp-atta
 +    const direct = yield* registry.snapshot([...rules, { action: "execute", resource: "*", effect: "deny" }])
 +    expect(direct.definitions.some((tool) => tool.name === "fixture_lookup_2499")).toBe(true)
 +    expect(direct.definitions.some((tool) => tool.name === "fixture_lookup_2498" || tool.name === "execute")).toBe(false)
++    // N16 matched operation: same native MCP server, same authorized tool and
++    // result. Count discovery overhead rather than presenting catalog savings
++    // as a net provider-token or billing guarantee.
++    const directAllowed = yield* direct.execute({
++      sessionID: Session.ID.make("ses_n12_fixture"), ...toolIdentity,
++      call: { type: "tool-call", id: "call_n16_direct", name: "fixture_lookup_2499", input: {} },
++    })
++    expect(directAllowed.output?.output).toBe(allowed.output?.output)
++    const definitionBytes = (set: Tool.Snapshot) => Buffer.byteLength(JSON.stringify(set.definitions))
++    const directExposureBytes = definitionBytes(direct)
++    const progressiveExposureBytes = definitionBytes(snapshot) + Buffer.byteLength(initial) +
++      Buffer.byteLength(exact.output!.output)
++    expect(progressiveExposureBytes).toBeLessThan(directExposureBytes)
++    console.log("N16 matched MCP operation projection", JSON.stringify({
++      directExposureBytes, progressiveExposureBytes, directToolInvocations: 1,
++      progressiveToolInvocations: 2, additionalDiscoveryCalls: 1, providerRequests: 0,
++      billingVerified: false,
++    }))
 +    yield* Scope.close(scope, Exit.void)
 +    const stale = yield* invoke(snapshot, 'return await tools.fixture.lookup_2499({})')
 +    expect(stale.output?.error).toBe(true)
-+    expect(client.sessions).toHaveLength(1)
++    expect(client.sessions).toHaveLength(2)
 +    // Refresh is explicit: a revoked operation cannot be found in the next snapshot.
 +    yield* registered("fixture_lookup_2499", false)
 +    const fresh = yield* registry.snapshot(rules)

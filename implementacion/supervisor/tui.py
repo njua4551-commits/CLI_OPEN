@@ -218,10 +218,14 @@ def launch(options, check_runtime):
         raise ValueError("N11 requires selected skill documents and explicit disclosure approval")
     if os.environ.get("CLI_OPEN_N11_SNAPSHOT") is not None:
         raise ValueError("N11 snapshot must be created by the trusted launcher")
-    source_candidate = bool(selected_skills or getattr(options, "native_code_mode", False))
+    token_policy = bool(getattr(options, "native_token_economy", False) or
+                        getattr(options, "native_token_metrics", False))
+    if any(name in os.environ for name in ("CLI_OPEN_N16_ECONOMY", "CLI_OPEN_N16_METRICS")) and not token_policy:
+        raise ValueError("Select N16 token policy explicitly using the native source TUI flags.")
+    source_candidate = bool(selected_skills or getattr(options, "native_code_mode", False) or token_policy)
     if source_candidate and (profile or local_profile or account_launcher or account_chat or account_test
                             or native_composer or preview_chat_page or getattr(options, "native_only", False)):
-        raise ValueError("N11/N12 require the native source TUI")
+        raise ValueError("N11/N12/N16 require the native source TUI")
     if source_candidate and getattr(options, "native_budget_profile", None) is None:
         if (getattr(options, "native_review_plan", None) is not None or os.environ.get("CLI_OPEN_N09_PROFILE") is not None
                 or os.environ.get("CLI_OPEN_N10_HOST") is not None):

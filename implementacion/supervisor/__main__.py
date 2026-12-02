@@ -242,6 +242,10 @@ def main(argv=None, *, local_stage=False):
     tui.add_argument("--native-selected-skill", type=Path, action="append", default=[], metavar="SKILL.md",
                      help="Snapshot an explicitly selected skill into the native registry")
     tui.add_argument("--native-code-mode", action="store_true", help="Use the prepared native source runtime with progressive MCP discovery")
+    tui.add_argument("--native-token-economy", action="store_true",
+                     help="Use native source context deduplication and suppress speculative background compaction")
+    tui.add_argument("--native-token-metrics", action="store_true",
+                     help="Observe numeric native context, body/frame bytes and terminal usage; no inference added")
     tui.add_argument("--approve-native-skills", action="store_true",
                      help="Approve disclosure of selected skill content when explicitly activated")
     tui_mode.add_argument("--native-only", action="store_true",
@@ -582,7 +586,8 @@ def main(argv=None, *, local_stage=False):
                                       options.native_release_archive is not None):
         if (not PLATFORM_POLICY["ordinary_options"](options, parser.parse_args(["tui"])) or
                 any(name in os.environ for name in
-                    ("CLI_OPEN_N09_PROFILE", "CLI_OPEN_N10_HOST", "CLI_OPEN_N11_SNAPSHOT"))):
+                    ("CLI_OPEN_N09_PROFILE", "CLI_OPEN_N10_HOST", "CLI_OPEN_N11_SNAPSHOT",
+                     "CLI_OPEN_N16_ECONOMY", "CLI_OPEN_N16_METRICS"))):
             print("BLOCKED: supervised or extension options cannot fall back to ordinary native mode.",
                   file=sys.stderr)
             return 1

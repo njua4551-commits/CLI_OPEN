@@ -162,7 +162,7 @@ def native_budget_candidate(bun):
     """Check the exact pin; execute the candidate only in disposable hosted CI."""
     sdk = ROOT / ".fase1/opencode"
     patches = [str(ROOT / "implementacion/native-integration" / name) for name in
-               ("n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch", "n10-native-review.patch", "n11-selected-skills.patch", "codemode-catalog.patch", "codemode-execution.patch", "n12-mcp-discovery.patch")]
+               ("n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch", "n10-native-review.patch", "n11-selected-skills.patch", "codemode-catalog.patch", "codemode-execution.patch", "n12-mcp-discovery.patch", "n16-token-economy.patch")]
     if not (sdk / ".git").exists():
         print("SKIP N09 candidate patch: Git SDK checkout unavailable", flush=True)
         return
@@ -218,6 +218,15 @@ def native_budget_candidate(bun):
             subprocess.run([str(bun), "test", "--test-name-pattern", "N12", "test/mcp-attach.test.ts"],
                            cwd=sdk / "packages/core", env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
                            check=True, timeout=180)
+            subprocess.run([str(bun), "test", "--test-name-pattern", "N16", "test/session-compaction.test.ts"],
+                           cwd=sdk / "packages/core", env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=120)
+            subprocess.run([str(bun), "test", "test/n16-native-economy.test.ts"], cwd=sdk / "packages/core",
+                           env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=120)
+            subprocess.run([str(bun), "test", "test/n16-usage-observation.test.ts"], cwd=sdk / "packages/ai",
+                           env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=120)
             subprocess.run([str(bun), "test", "test/n11-selected-skills.test.ts"], cwd=sdk / "packages/core",
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
                            check=True, timeout=120)

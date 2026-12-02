@@ -1,5 +1,10 @@
 # Security model
 
+## N16 token-economy boundary
+
+The opt-in native source optimizer only removes adjacent identical plain nonempty system text parts; metadata, cache boundaries, permissions, user messages, tool calls and native foreground compaction are retained. Speculative background precompute may be disabled by the owner; no new inference or budget bypass is authorized. Numeric observations of prepared/encoded payloads and terminal usage are not verified billing. Missing usage is unknown, not zero. The N09 reservation and settlement authority is unchanged. The ordinary upstream release launcher rejects supervised or N16 flags rather than dropping them. Do not infer real token savings from synthetic fixture or JSON byte counts.
+
+
 ## N15 platform boundary
 
 Native release selection is not a sandbox or a qualification. Only the existing native Linux x86_64 supervisor is a supported candidate for governed execution; WSL, Windows, macOS and other architectures are denied supervised operations. Ordinary upstream native release execution is explicitly ungoverned by CLI_OPEN, preserves native permissions and requires the verified exact release archive and non-elevated interactive operator. Supervised options and inherited native admission descriptors cannot fall back to this mode. CPU and memory observations are advisory. Do not assume a Windows Job Object, macOS process limit or WSL environment supplies equivalent filesystem/network isolation, process cancellation or aggregate resource enforcement.

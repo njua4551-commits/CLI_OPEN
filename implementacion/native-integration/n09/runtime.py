@@ -21,7 +21,7 @@ import time
 ROOT = Path(__file__).resolve().parents[3]
 PINS = json.loads((ROOT / "implementacion/pins.json").read_text(encoding="utf-8"))
 PATCHES = tuple(ROOT / "implementacion/native-integration" / name for name in (
-    "n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch", "n10-native-review.patch", "n11-selected-skills.patch", "codemode-catalog.patch", "codemode-execution.patch", "n12-mcp-discovery.patch"))
+    "n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch", "n10-native-review.patch", "n11-selected-skills.patch", "codemode-catalog.patch", "codemode-execution.patch", "n12-mcp-discovery.patch", "n16-token-economy.patch"))
 SDK = ROOT / ".fase1/opencode"
 # Keep previous worktrees intact; every source patch revision has its own verified tree.
 PATCH_ID = hashlib.sha256(b"".join(hashlib.sha256(p.read_bytes()).digest() for p in PATCHES)).hexdigest()
@@ -198,6 +198,19 @@ def governed_run(command, *, cwd, env, seconds, governor_module=None, owner_modu
             }, ensure_ascii=True), file=sys.stderr)
 
 
+def configure_token_policy(options, env):
+    """Owner-selected, process-scoped N16 mode; never edit user config."""
+    for flag, name in (("native_token_economy", "CLI_OPEN_N16_ECONOMY"),
+                       ("native_token_metrics", "CLI_OPEN_N16_METRICS")):
+        env.pop(name, None)
+        if getattr(options, flag, False) is True:
+            env[name] = "1"
+    if env.get("CLI_OPEN_N16_ECONOMY") == "1":
+        print("N16: conservative native context economy; foreground compaction stays native.", file=sys.stderr)
+    if env.get("CLI_OPEN_N16_METRICS") == "1":
+        print("N16: numeric native diagnostics; byte estimates, terminal usage and billing are distinct.", file=sys.stderr)
+
+
 def launch(options, project):
     check_platform()
     verify_tree(CANDIDATE)
@@ -228,6 +241,7 @@ def launch(options, project):
         env = dict(os.environ, CLI_OPEN_N09_PROFILE=str(host))
         env.pop("CLI_OPEN_N10_HOST", None)
         env.pop("CLI_OPEN_N11_SNAPSHOT", None)
+        configure_token_policy(options, env)
         add_selected_skills(options, project, Path(directory), env)
         if getattr(options, "native_review_plan", None) is not None:
             database = env.get("OPENCODE_DB")
@@ -280,6 +294,7 @@ def launch_selected(options, project):
         env = dict(os.environ)
         for name in ("CLI_OPEN_N09_PROFILE", "CLI_OPEN_N10_HOST", "CLI_OPEN_N11_SNAPSHOT"):
             env.pop(name, None)
+        configure_token_policy(options, env)
         add_selected_skills(options, project, Path(directory), env)
         entry = CANDIDATE / "packages/cli/src/index.ts"
         return subprocess.run([str(BUN), "--preload", "@opentui/solid/preload", str(entry),
