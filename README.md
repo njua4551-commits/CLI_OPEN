@@ -1,5 +1,31 @@
 # CLI_OPEN
 
+## N18 — native compatibility and fail-closed provider boundaries
+
+Base `f1b24e2`; upstream OpenCode v2.3.2 and SDK revision `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1` unchanged. The ordinary OpenCode engine, native TUI, existing provider catalog (including custom providers/9Router), OAuth, sessions, plugins, MCP and native permissions remain authoritative; no second inference engine, provider registry, automatic model switch, credential change or real inference.
+
+Native SessionModelRequest.prepare uses the selected resolved model's explicit catalog tool capability. A model declaring tools=false receives an empty tool snapshot before the native context hook, no inherited tool choice, and a direct denial if the provider attempts to execute a tool. Existing history and instructions are preserved; selecting a tool-capable model again restores its ordinary native snapshot. No permission grant or new tool execution path. The change applies to the patched source runtime, not the unmodified upstream binary.
+
+Native wire admission reuses the existing route classification and N09 owner: native HTTP JSON/SSE and previously admitted AI SDK routes retain their existing eligibility; unsupported transports fail closed with an explicit incompatibility diagnostic instead of a generic error or ordinary fallback. Transport eligibility is not provider qualification. The final encoded request projection now rejects conflicting model/deployment URL segments even if a body model matches the requested ID. Deployments whose alias cannot be verified are denied on the supervised route, not silently remapped. The actual model, destination digest, output cap, aggregate candidate count, exact owner scope and terminal usage checks remain in force. Ordinary native provider behavior is not changed by the supervised wire gate. N15 platform restrictions remain.
+
+Compatibility matrix (implementation/fixture scope, not real service qualification):
+
+| Capability | Ordinary patched native path | N09 guarded path | Evidence |
+| --- | --- | --- | --- |
+| OpenAI Chat / Anthropic Messages | Native lowering and decoder | Existing native HTTP gate | Two synthetic response/usage and denial fixtures registered |
+| Explicit model tools=false | Empty advertised tools, no tool choice; execution denied | Same plus native owner | Native prepare/switch fixture |
+| Tools supported | Existing native registry/permissions | Same plus scoped effect admission | Preserve denied callback and snapshot after model switch |
+| Reasoning | Native adapter-specific settings | Existing bounds still required | Distinct native reasoning wire shapes and no injected reasoning on plain fixture |
+| Provider/model change | Native selected model respected | New target requires existing owner approval | Exact target fixture; unapproved switch denied |
+| Conflicting deployment/model, multiplied candidates | Native upstream semantics | Rejected before reservation/dispatch | Negative projection fixture |
+| Other native adapters and custom provider configurations | Existing OpenCode support retained | Only prior eligible transport families; individual wire/owner qualification required | External provider tests pending |
+| Windows/macOS/WSL supervised execution | Ordinary upstream launcher where supported | Unsupported pending equivalent isolation | N15 platform policy, not release qualification |
+
+`n18-compatibility.patch` adds two test modules at the native core preparation/owner boundary and AI route boundary. The OpenAI Chat and Anthropic Messages synthetic fixtures exercise ordinary and guarded response/usage parity, denied reservation with no dispatch, explicit tool capability and provider change, permission error propagation, reasoning-specific lowering, final route/model mismatch, output cap and fan-out rejection. The fixtures are registered in the existing disposable exact-pin suite before prior feature-specific regressions; earlier tests remain enabled. Patch identity changes, so prepare a new detached candidate using the existing explicit operator workflow. Old candidates and original binary remain untouched. No test uses a real account, network endpoint or external inference.
+
+Static validation in the editor: 19 patch hunks checked, prior upstream old sides unchanged, hunk counts consistent, no new trailing whitespace in the four changed implementation/test files. No local Bun execution or real TUI validation. Parent N17 exact-head CI [46845040893](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46845040893): Portable, Linux, Windows and macOS platform-policy passed at last observation; OpenCode in progress. New exact-head CI and actual compatible external-provider/OS qualifications remain pending. N18 is PARTIAL, implementation checkpoint only. N01–N18 have implementation increments; this does not mean every gate is satisfied. Next action is the canonical read-only functional audit in [docs/PROMPT_AUDITORIA_FINAL.md](https://github.com/njua4551-commits/CLI_OPEN/blob/main/docs/PROMPT_AUDITORIA_FINAL.md) after reviewing the CI, not N19 or a release. Record unresolved earlier gates, including real native TUI and account usage, all required backend parity and actual token effectiveness. Rollback by reverting this checkpoint and selecting the previous candidate, without relaxing admission or changing the pin.
+
+
 ## N17 — native Settings connected to launch policy and account limits
 
 Base `c305889`; OpenCode v2.3.2 pin unchanged at `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`. Native-first: existing `implementacion/tui/panel.mjs` and `tui.ts` are the only UI owners. The pinned `packages/tui/src/plugin/api.tsx` exposes namespaced `storage.store`, and `packages/tui/src/context/storage.tsx` owns persistence, locking, atomic writes and reload. Reuse its existing `preferences-v1` store (older records may omit new fields). No second settings database, replacement TUI, server config rewrite, new provider or new inference. CLI_OPEN Settings remains accessible through Ctrl+P or /cli-open-settings, with the original /models, /connect, providers, session picker, native permissions and unrelated plugins preserved.

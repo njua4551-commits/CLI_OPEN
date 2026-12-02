@@ -2,7 +2,7 @@ diff --git a/packages/ai/src/route/wire-admission.ts b/packages/ai/src/route/wir
 new file mode 100644
 --- /dev/null
 +++ b/packages/ai/src/route/wire-admission.ts
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,146 @@
 +// CLI_OPEN N09: per-invocation admission, using the native route and decoder.
 +import { Effect, Stream } from "effect"
 +import { FetchHttpClient, HttpClientRequest } from "effect/http"
@@ -23,15 +23,21 @@ new file mode 100644
 +  reason: new InvalidRequestError({ message: "CLI_OPEN N09: budget admission or terminal evidence denied" }),
 +})
 +const MAX_BODY = 32 * 1024 * 1024
-+const supported = (request: LLMRequest) =>
-+  request.model.route.transport.id === "http-json" ||
-+  request.model.route.transport.id === "http-json/sse" ||
-+  (request.model.route.transport.id === "ai-sdk" &&
-+    /^ai-sdk:@ai-sdk\/(openai|openai-compatible|anthropic|google)$/.test(request.model.route.id))
++// Transport eligibility is not provider qualification. Unknown transports stay ordinary-only.
++export const admissionSupport = (request: LLMRequest): "native-http" | "bounded-ai-sdk" | "unsupported" => {
++  const transport = request.model.route.transport.id
++  if (transport === "http-json" || transport === "http-json/sse") return "native-http"
++  if (transport === "ai-sdk" && /^ai-sdk:@ai-sdk\/(openai|openai-compatible|anthropic|google)$/.test(request.model.route.id))
++    return "bounded-ai-sdk"
++  return "unsupported"
++}
 +
 +export const guard = (request: LLMRequest, options: StreamOptions) =>
 +  Effect.gen(function* () {
-+    if (!supported(request) || !options.admission) return yield* denied()
++    if (!options.admission) return yield* denied()
++    if (admissionSupport(request) === "unsupported") return yield* new AIError({
++      reason: new InvalidRequestError({ message: "CLI_OPEN N18: this native adapter lacks a qualified admission transport; no supervised fallback" }),
++    })
 +    const owner = yield* options.admission(request)
 +    let started = false
 +    let reserved = false
@@ -147,7 +153,7 @@ diff --git a/packages/core/src/session/native-wire-budget.ts b/packages/core/src
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/session/native-wire-budget.ts
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,124 @@
 +// Host binding only; no prompt or credential data crosses the owner protocol.
 +import { AIError, InvalidRequestError, type LLMRequest } from "@opencode/ai/effect"
 +import type { StreamOptions } from "@opencode/ai/route"
@@ -180,9 +186,12 @@ new file mode 100644
 +  if (!body) throw new Error("body")
 +  const model = String(request.model.id)
 +  const segments = url.pathname.split("/").map(decodeURIComponent)
-+  const pathModel = segments.some((part, i) =>
-+    (segments[i - 1] === "models" || segments[i - 1] === "model" || segments[i - 1] === "deployments") &&
-+    (part === model || part === model + ":streamGenerateContent" || part === model + ":generateContent"))
++  const modelSegments = segments.filter((part, i) => part.length > 0 &&
++    (segments[i - 1] === "models" || segments[i - 1] === "model" || segments[i - 1] === "deployments"))
++  const matchesModel = (part: string) => part === model || part === model + ":streamGenerateContent" || part === model + ":generateContent"
++  const pathModel = modelSegments.length > 0 && modelSegments.every(matchesModel)
++  // A body model must not override a different deployment/model in the route.
++  if (modelSegments.length > 0 && !pathModel) throw new Error("conflicting path model")
 +  // Bedrock's modelId is validated in its route body and copied into the signed URL.
 +  // Require both identities to agree when the body has modelId; never accept a conflicting alias.
 +  if ((body.model !== undefined && body.model !== model) ||
@@ -518,7 +527,7 @@ diff --git a/packages/core/src/session/model-transport.ts b/packages/core/src/se
 diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/session/model-request.ts
 --- a/packages/core/src/session/model-request.ts
 +++ b/packages/core/src/session/model-request.ts
-@@ -39,442 +39,478 @@
+@@ -39,442 +39,482 @@
  import { PluginHooks } from "../plugin/hooks.js"
  import { QuestionTool } from "../tool/plugin/question.js"
  import { Tool } from "../tool.js"
@@ -1202,7 +1211,9 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +      const nativeBudget = budgetHost ?? (yield* NativeBudget.Current)
 +      const model = input.model
 +      const scope = { sessionID: session.id, agent: input.agent, model: model.ref, kind }
-+      const tools = input.tools ?? {
++      // The catalog may explicitly declare no tool capability. Never let an
++      // inherited snapshot or a context hook advertise/execute tools for that model.
++      const tools = (model.capabilities.tools === false ? undefined : input.tools) ?? {
 +        definitions: [],
 +        execute: () => new Tool.Error({ message: "Tools are not available for this request" }),
 +      }
@@ -1285,7 +1296,7 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +          name,
 +          freeform: t.freeform && model.capabilities.freeform?.includes(t.freeform.type) ? t.freeform : undefined,
 +        })),
-+        toolChoice: input.toolChoice,
++        toolChoice: model.capabilities.tools === false ? undefined : input.toolChoice,
 +        ...generation,
 +        providerOptions: Object.keys(providerOptions).length === 0 ? undefined : providerOptions,
 +      })
@@ -1400,7 +1411,9 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +        // including declines a tool rethrew and its wrapper attached to a Tool.Error, as Promise
 +        // plugin tools do.
 +        executeTool: (call: Parameters<Prepared["executeTool"]>[0]) =>
-+          tools.execute({ ...call, definitions: hooked }).pipe(
++          (model.capabilities.tools === false
++            ? Effect.fail(new Tool.Error({ message: "Selected native model does not support tools" }))
++            : tools.execute({ ...call, definitions: hooked })).pipe(
 +            Effect.catchCauseFilter(
 +              (cause) => {
 +                const decline = cause.reasons

@@ -21,7 +21,7 @@ import time
 ROOT = Path(__file__).resolve().parents[3]
 PINS = json.loads((ROOT / "implementacion/pins.json").read_text(encoding="utf-8"))
 PATCHES = tuple(ROOT / "implementacion/native-integration" / name for name in (
-    "n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch", "n10-native-review.patch", "n11-selected-skills.patch", "codemode-catalog.patch", "codemode-execution.patch", "n12-mcp-discovery.patch", "n16-token-economy.patch"))
+    "n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch", "n10-native-review.patch", "n11-selected-skills.patch", "codemode-catalog.patch", "codemode-execution.patch", "n12-mcp-discovery.patch", "n16-token-economy.patch", "n18-compatibility.patch"))
 SDK = ROOT / ".fase1/opencode"
 # Keep previous worktrees intact; every source patch revision has its own verified tree.
 PATCH_ID = hashlib.sha256(b"".join(hashlib.sha256(p.read_bytes()).digest() for p in PATCHES)).hexdigest()

@@ -1,0 +1,214 @@
+diff --git a/packages/core/test/n18-native-compatibility.test.ts b/packages/core/test/n18-native-compatibility.test.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/core/test/n18-native-compatibility.test.ts
+@@ -0,0 +1,122 @@
++import { expect } from "bun:test"
++import { ai, Message, ToolDefinition } from "@opencode/ai/effect"
++import { OpenAIChat, AnthropicMessages } from "@opencode/ai/protocols"
++import { compileRequest } from "@opencode/ai/testing"
++import { Auth } from "@opencode/ai/route"
++import { Agent } from "@opencode/schema/agent"
++import { Money } from "@opencode/schema/money"
++import { Session } from "@opencode/schema/session"
++import { Location } from "@opencode/core/location"
++import { Project } from "@opencode/core/project"
++import { AbsolutePath } from "@opencode/core/schema"
++import { SessionModelRequest } from "@opencode/core/session/model-request"
++import { SessionModelTransport } from "@opencode/core/session/model-transport"
++import { SessionRunnerModel } from "@opencode/core/session/runner/model"
++import { Tool } from "@opencode/core/tool"
++import * as NativeBudget from "@opencode/core/native-budget"
++import * as NativeWire from "@opencode/core/session/native-wire-budget"
++import { Hash } from "@opencode/util/hash"
++import { DateTime, Effect } from "effect"
++import { testEffect } from "./lib/effect"
++import { toolIdentity } from "./lib/tool"
++import { PluginTestLayer } from "./plugin/fixture"
++
++const it = testEffect(PluginTestLayer)
++const session = Session.Info.make({
++  id: Session.ID.make("ses_n18_fixture"),
++  projectID: Project.ID.global,
++  cost: Money.USD.zero,
++  tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
++  time: { created: DateTime.makeUnsafe(0), updated: DateTime.makeUnsafe(0) },
++  location: Location.Ref.make({ directory: AbsolutePath.make("/project") }),
++})
++const transport = SessionModelTransport.Service.of({
++  bind: () => ({ execute: () => Effect.die("unexpected network") }),
++  close: () => Effect.void,
++  closeAll: Effect.void,
++})
++const first = OpenAIChat.route.with({endpoint:{baseURL:"https://openai.test/v1"},auth:Auth.header("authorization","fixture")})
++  .model({id:"fixture-a",provider:"fixture-openai"})
++const second = AnthropicMessages.route.with({endpoint:{baseURL:"https://anthropic.test/v1"},auth:Auth.header("x-api-key","fixture")})
++  .model({id:"fixture-b",provider:"fixture-anthropic"})
++const resolved = (model: typeof first | typeof second, tools: boolean) => SessionRunnerModel.resolved(model,{
++  capabilities:{tools,input:["text"],output:["text"]},cost:[],limit:{context:32000,output:4096},
++})
++const encode = (data:unknown) => new TextEncoder().encode(JSON.stringify(data))
++
++it.effect("N18 native preparation follows selected provider and explicit model capabilities",()=>Effect.gen(function*(){
++  const requests = yield* SessionModelRequest.Service.pipe(Effect.provide(SessionModelRequest.layer))
++  let executed=0
++  const snapshot = {
++    definitions:[new ToolDefinition({name:"lookup",description:"Fixture",inputSchema:{type:"object",properties:{}}})],
++    execute:()=>Effect.suspend(()=>{
++      executed++
++      return Effect.fail(new Tool.Error({message:"Fixture permission denied"}))
++    }),
++  }
++  const input={session,agent:Agent.ID.make("build"),system:[{type:"text" as const,text:"Preserve instruction."}],
++    messages:[Message.user("Same task")],tools:snapshot}
++  const a=yield* requests.primary({...input,model:resolved(first,true)})
++  const b=yield* requests.primary({...input,model:resolved(second,false)})
++  const back=yield* requests.primary({...input,model:resolved(first,true)})
++  expect(a.request.model.provider).toBe(first.provider)
++  expect(b.request.model.provider).toBe(second.provider)
++  expect(b.request.model.id).toBe(second.id)
++  expect(b.request.messages).toEqual(a.request.messages)
++  expect(b.request.system).toEqual(a.request.system)
++  expect(a.request.tools).toHaveLength(1)
++  expect(b.request.tools).toHaveLength(0)
++  expect(back.request.tools).toEqual(a.request.tools)
++  expect(snapshot.definitions).toHaveLength(1)
++  const call={sessionID:session.id,...toolIdentity,
++    call:{type:"tool-call" as const,id:"call_n18",name:"lookup",input:{}}}
++  const blocked=yield* b.executeTool(call).pipe(Effect.flip)
++  expect(blocked.message).toContain("does not support tools")
++  expect(executed).toBe(0)
++  const denied=yield* a.executeTool(call).pipe(Effect.flip)
++  expect(denied.message).toContain("permission denied")
++  expect(executed).toBe(1)
++  const bodyA=yield* compileRequest(a.request)
++  const bodyB=yield* compileRequest(b.request)
++  expect(JSON.stringify(bodyA.body)).toContain("lookup")
++  expect(JSON.stringify(bodyB.body)).not.toContain("lookup")
++}).pipe(Effect.provideService(SessionModelTransport.Service,transport)))
++
++it.effect("N18 native budget binds exact provider/model/destination through switch and rejects conflicting deployment",()=>Effect.gen(function*(){
++  const url="https://openai.test/v1/chat/completions"
++  const target=[String(first.provider),String(first.id),Hash.sha256(new URL(url).href)]
++  let dispatched=0
++  let settlements=0
++  const owner={
++    checkScope:async()=>{},
++    checkTarget:async(_scope:NativeBudget.Scope,value:readonly string[])=>{
++      if(JSON.stringify(value)!==JSON.stringify(target))throw Error("not authorized")
++    },
++    reserveRequest:async(scope:NativeBudget.Scope,request:{target:readonly string[]})=>{
++      await owner.checkTarget(scope,request.target)
++      dispatched++
++      return dispatched
++    },
++    settleRequest:async()=>{settlements++},
++    reserveEffect:async()=>1,settleEffect:async()=>{},
++    abort:()=>{},
++  }
++  const binding:NativeBudget.Binding={owner,lookup:id=>Effect.succeed(id===session.id?session:undefined)}
++  const make=(model:typeof first|typeof second)=>ai.request({model,prompt:"Same task",maxTokens:40})
++  const requestA=make(first)
++  const requestB=make(second)
++  const wire={url,transport:"http" as const,bytes:encode({model:first.id,max_tokens:40})}
++  const a=yield* NativeWire.factory(binding,session.id,"primary",first.provider,first.id)(requestA)
++  yield* a.reserve(wire)
++  yield* a.abort
++  expect(dispatched).toBe(1)
++  expect(settlements).toBe(1)
++  const b=yield* NativeWire.factory(binding,session.id,"primary",second.provider,second.id)(requestB)
++  yield* b.reserve({url:"https://anthropic.test/v1/messages",transport:"http",bytes:encode({model:second.id,max_tokens:40})}).pipe(Effect.flip)
++  expect(dispatched).toBe(1)
++  expect(()=>NativeWire.projectWire(requestA,"https://openai.test/v1/deployments/other/chat/completions",wire.bytes)).toThrow("conflicting path model")
++  expect(()=>NativeWire.projectWire(requestA,"https://openai.test/v1/models/fixture-a/deployments/other",wire.bytes)).toThrow("conflicting path model")
++  expect(NativeWire.projectWire(requestA,"https://openai.test/v1/deployments/fixture-a/chat/completions",wire.bytes).tokens).toBe(40)
++  expect(()=>NativeWire.projectWire(requestA,url,encode({model:first.id,max_tokens:41}))).toThrow()
++  expect(()=>NativeWire.projectWire(requestA,url,encode({model:first.id,max_tokens:40,n:2}))).toThrow()
++}))
+diff --git a/packages/ai/test/n18-adapter-compatibility.test.ts b/packages/ai/test/n18-adapter-compatibility.test.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/ai/test/n18-adapter-compatibility.test.ts
+@@ -0,0 +1,82 @@
++import { expect } from "bun:test"
++import { Effect } from "effect"
++import { ai, ToolDefinition } from "../src/effect.js"
++import { Auth, LLMClient, type StreamOptions } from "../src/route.js"
++import { OpenAIChat } from "../src/protocols/openai-chat.js"
++import { AnthropicMessages } from "../src/protocols/anthropic-messages.js"
++import { admissionSupport, denied } from "../src/route/wire-admission.js"
++import { compileRequest } from "../src/route/client.js"
++import { dynamicResponse } from "./lib/http.js"
++import { deltaChunk, finishChunk, usageChunk } from "./lib/openai-chunks.js"
++import { sseEvents } from "./lib/sse.js"
++import { it } from "./lib/effect.js"
++
++const openai=OpenAIChat.route.with({endpoint:{baseURL:"https://openai.test/v1"},auth:Auth.header("authorization","fixture")})
++  .model({id:"fixture-a"})
++const anthropic=AnthropicMessages.route.with({endpoint:{baseURL:"https://anthropic.test/v1"},auth:Auth.header("x-api-key","fixture")})
++  .model({id:"fixture-b"})
++const responses=[
++  sseEvents(deltaChunk({role:"assistant",content:"Same answer"}),finishChunk("stop"),
++    usageChunk({prompt_tokens:5,completion_tokens:1,total_tokens:6})),
++  sseEvents({type:"message_start",message:{usage:{input_tokens:5}}},
++    {type:"content_block_start",index:0,content_block:{type:"text",text:""}},
++    {type:"content_block_delta",index:0,delta:{type:"text_delta",text:"Same answer"}},
++    {type:"content_block_stop",index:0},
++    {type:"message_delta",delta:{stop_reason:"end_turn"},usage:{output_tokens:1}},
++    {type:"message_stop"}),
++]
++
++it.effect("N18 two native adapters preserve ordinary and guarded response/usage and deny dispatch",()=>Effect.gen(function*(){
++  for(const [index,model] of [openai,anthropic].entries()){
++    const request=ai.request({model,prompt:"Same task",maxTokens:64})
++    expect(admissionSupport(request)).toBe("native-http")
++    const events:string[]=[]
++    const provider=dynamicResponse(input=>Effect.sync(()=>{
++      events.push("dispatch")
++      expect(JSON.parse(input.text).model).toBe(model.id)
++      return input.respond(responses[index],{headers:{"content-type":"text/event-stream"}})
++    }))
++    const options:StreamOptions={
++      observationKind:"primary",
++      admission:()=>Effect.succeed({
++        reserve:wire=>Effect.sync(()=>{
++          events.push("reserve")
++          expect(JSON.parse(new TextDecoder().decode(wire.bytes)).model).toBe(model.id)
++        }),
++        settle:usage=>Effect.sync(()=>{
++          expect(usage?.inputTokens).toBe(5)
++          expect(usage?.outputTokens).toBe(1)
++          events.push("settle")
++        }),
++        abort:Effect.sync(()=>{events.push("abort")}),
++      }),
++    }
++    const ordinary=yield* LLMClient.generate(request,{observationKind:"primary"}).pipe(Effect.provide(provider))
++    const guarded=yield* LLMClient.generate(request,options).pipe(Effect.provide(provider))
++    expect(ordinary.text).toBe("Same answer")
++    expect(guarded.text).toBe(ordinary.text)
++    expect(guarded.usage).toEqual(ordinary.usage)
++    expect(events).toEqual(["dispatch","reserve","dispatch","settle"])
++    yield* LLMClient.generate(request,{admission:()=>Effect.succeed({
++      reserve:()=>Effect.fail(denied()),
++      settle:()=>Effect.die("denied request settled"),
++      abort:Effect.sync(()=>{events.push("denied")}),
++    })}).pipe(Effect.provide(provider),Effect.flip)
++    expect(events).toEqual(["dispatch","reserve","dispatch","settle","denied"])
++  }
++}))
++
++it.effect("N18 native lowering preserves distinct reasoning settings and tool schemas",()=>Effect.gen(function*(){
++  const tool=new ToolDefinition({name:"lookup",description:"Fixture",inputSchema:{type:"object",properties:{}}})
++  const a=ai.request({model:openai,prompt:"Same task",tools:[tool],maxTokens:4096,providerOptions:{reasoningEffort:"low"}})
++  const b=ai.request({model:anthropic,prompt:"Same task",tools:[tool],maxTokens:4096,
++    providerOptions:{thinking:{type:"enabled",budgetTokens:1024}}})
++  expect((yield* compileRequest(a)).body).toMatchObject({model:"fixture-a",reasoning_effort:"low"})
++  expect((yield* compileRequest(b)).body).toMatchObject({model:"fixture-b",thinking:{type:"enabled",budget_tokens:1024}})
++  const plainA=yield* compileRequest(ai.request({model:openai,prompt:"Same task",maxTokens:64}))
++  const plainB=yield* compileRequest(ai.request({model:anthropic,prompt:"Same task",maxTokens:64}))
++  expect(JSON.stringify(plainA.body)).not.toContain("reasoning_effort")
++  expect(JSON.stringify(plainB.body)).not.toContain('"thinking"')
++  expect(JSON.stringify((yield* compileRequest(a)).body)).toContain("lookup")
++  expect(JSON.stringify((yield* compileRequest(b)).body)).toContain("lookup")
++}))

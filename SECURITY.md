@@ -1,5 +1,10 @@
 # Security model
 
+## N18 compatibility boundary
+
+A catalog model explicitly declaring tools=false cannot inherit tool definitions, tool choice or a callable tool snapshot in the patched native preparation path. A guarded request must use an eligible native transport and pass existing exact owner scope/target, wire-size, output-cap and usage gates. Conflicting URL model/deployment identifiers are rejected even when the body model matches; an unsupported adapter never falls back to ordinary execution. Transport eligibility and synthetic fixtures do not certify real provider compatibility, billing, or equivalent platform isolation. The original upstream native route remains distinct from the supervised route.
+
+
 ## N17 settings boundary
 
 Native preferences are operator UI intent, never an authorization or a model-accessible security authority. Runtime policy changes require the ordinary native launcher, a confirmed private one-shot handoff, strict typed fields, and the verified runtime; no scoped N09/N10/N11 session may degrade to ordinary execution. Account limit preferences are checked again by the launcher and can only narrow its authorized ceiling. Source/skill selections, pairing credentials, permissions, account login and memory disclosure are not persisted as grants. Review fragments do not change server configuration. Ordinary native startup and permissions remain the responsibility of OpenCode; saved preferences and launcher-selected settings are not qualification evidence.

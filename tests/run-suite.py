@@ -162,7 +162,7 @@ def native_budget_candidate(bun):
     """Check the exact pin; execute the candidate only in disposable hosted CI."""
     sdk = ROOT / ".fase1/opencode"
     patches = [str(ROOT / "implementacion/native-integration" / name) for name in
-               ("n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch", "n10-native-review.patch", "n11-selected-skills.patch", "codemode-catalog.patch", "codemode-execution.patch", "n12-mcp-discovery.patch", "n16-token-economy.patch")]
+               ("n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch", "n10-native-review.patch", "n11-selected-skills.patch", "codemode-catalog.patch", "codemode-execution.patch", "n12-mcp-discovery.patch", "n16-token-economy.patch", "n18-compatibility.patch")]
     if not (sdk / ".git").exists():
         print("SKIP N09 candidate patch: Git SDK checkout unavailable", flush=True)
         return
@@ -185,6 +185,16 @@ def native_budget_candidate(bun):
     try:
         runpy.run_path(str(ROOT / "implementacion/native-integration/n09/runtime.py"))["verify_tree"](sdk)
         with tempfile.TemporaryDirectory() as home:
+            # Independent cross-adapter compatibility checks run before the
+            # older feature-specific regressions, on the exact patched pin.
+            subprocess.run([str(bun), "test", "test/n18-native-compatibility.test.ts"],
+                           cwd=sdk / "packages/core",
+                           env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=120)
+            subprocess.run([str(bun), "test", "test/n18-adapter-compatibility.test.ts"],
+                           cwd=sdk / "packages/ai",
+                           env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=120)
             subprocess.run([str(bun), "test", "--test-name-pattern", "N09",
                             "test/tool-registry.test.ts"], cwd=sdk / "packages/core",
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
