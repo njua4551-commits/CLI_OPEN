@@ -12,3 +12,7 @@ Baseline: `c07583c761d32ad1fc0a0eddd8ecca087be4f9d5`. [CI 46802023350](https://g
 - Next: exact-head CI, local no-inference OAuth/catalog readiness and one explicitly approved combined real account test. No automatic retries.
 
 Historical checkpoint entries are preserved verbatim in [ESTADO through c07583c](docs/history/ESTADO-through-c07583c.md). Consult targeted sections of the existing decision, test and architecture registers rather than ingesting their complete histories.
+
+## R10 native-first launcher
+
+Default launch now uses the real native OpenCode environment/project and preserves existing integration/model menus. Adds one optional CLI_OPEN settings command, not replacement provider commands. Supervised account/local modes remain separate and explicitly authorized. Native ordinary turns are not supervised. Exact-head CI and local visual verification pending; no provider requests or credential changes by editor.

@@ -10,6 +10,40 @@ TUI = runpy.run_path(str(ROOT / "implementacion/supervisor/tui.py"))
 
 
 class NativeTuiConfig(unittest.TestCase):
+    def test_additive_native_launch_keeps_real_configuration_and_plugins(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            cfg=directory/"opencode"
+            cfg.mkdir()
+            (cfg/"cli.json").write_text('{"theme":{"name":"native"}, // comment\n"plugins":["existing", {"package":"file:///other","options":{"url":"https://fixture//ok"}},],}',encoding="utf-8")
+            environ={"HOME":str(directory),"XDG_CONFIG_HOME":str(directory),
+                     "OPENAI_API_KEY":"fixture-native","OPENCODE_CONFIG_CONTENT":'{"model":"existing/model"}',
+                     "OPENCODE_CLI_CONFIG_CONTENT":'{"theme":{"mode":"dark"}}',"PATH":"/custom/bin"}
+            env=TUI["native_extension_environment"](ROOT,Path("/project"),Path("/reports"),Path("/separate"),environ)
+            for key,value in environ.items():
+                if key!="OPENCODE_CLI_CONFIG_CONTENT":
+                    self.assertEqual(env[key],value)
+            overlay=json.loads(env["OPENCODE_CLI_CONFIG_CONTENT"])
+            self.assertEqual(overlay["theme"],{"mode":"dark"})
+            self.assertEqual(overlay["plugins"][:2],["existing",{"package":"file:///other","options":{"url":"https://fixture//ok"}}])
+            self.assertTrue(overlay["plugins"][-1]["options"]["nativeExtension"])
+            self.assertNotIn("OPENCODE_DISABLE_MODELS_FETCH",env)
+            self.assertNotIn("OPENCODE_CONFIG_PROJECT_DISABLE",env)
+            self.assertNotIn("fixture-native",json.dumps(overlay))
+            self.assertIn("// comment",(cfg/"cli.json").read_text())
+
+    def test_native_overlay_plugin_precedence_and_no_duplicates(self):
+        package=str(ROOT/"implementacion/tui")
+        env={"HOME":"/home/operator","OPENCODE_CLI_CONFIG_CONTENT":json.dumps(
+            {"plugins":["native",{"package":package,"options":{"old":True}}],"theme":{"name":"test"}})}
+        result=TUI["native_extension_environment"](ROOT,Path("/project"),Path("/reports"),Path("/separate"),env)
+        value=json.loads(result["OPENCODE_CLI_CONFIG_CONTENT"])
+        self.assertEqual(len(value["plugins"]),2)
+        self.assertEqual(value["plugins"][0],"native")
+        self.assertEqual(value["theme"],{"name":"test"})
+        self.assertTrue(value["plugins"][-1]["options"]["nativeExtension"])
+
     def test_private_config_and_no_inherited_credentials(self):
         env = TUI["launch_config"](ROOT, Path("/project"), Path("/private-ui"),
                                    Path("/reports"), Path("/oauth"), Path("/local.json"),

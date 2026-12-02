@@ -191,6 +191,14 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
   const dialog = context.ui.dialog
   let busy = false, active, disposed = false
   let showContextMetrics = config.showContextMetrics === true
+  // The ordinary native UI retains its own providers, tools and permissions.
+  // Preferences here affect only explicitly launched CLI_OPEN sessions.
+  const initialPreferences = {metrics:showContextMetrics,memory:false,delegate:false}
+  const [preferences,updatePreferences] = config.nativeExtension && context.storage?.store
+    ? context.storage.store("preferences-v1",{initial:initialPreferences})
+    : [initialPreferences, async mutation=>mutation(initialPreferences)]
+  if(config.nativeExtension) showContextMetrics=preferences.metrics===true
+  let approvedFiles=[],approvedSkills=[]
   const notify = (message, variant = "info") => context.ui.toast.show({ title: "CLI_OPEN", message, variant })
   const ask = async (title, description, value, optional = false) => {
     const answer = await dialog.prompt({ title, description, value })
@@ -576,6 +584,16 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     },
     async accountStart() {
       const selected=await model()
+      if(config.nativeExtension){
+        const memory=preferences.memory===true,delegate=preferences.delegate===true
+        await confirm("Start supervised ChatGPT with "+selected+
+          ". Up to 8 requests. Selected files: "+approvedFiles.length+
+          ", skills: "+approvedSkills.length+", memory disclosure: "+(memory?"on":"off")+
+          ", analysis workers: "+(delegate?"auto":"off")+
+          ". Only approved sources may be sent; no shell or writes. No strict upstream output cap.")
+        handoff(config,{action:"start",model:selected,files:[...approvedFiles],skills:[...approvedSkills],memory,delegate,approved:true},context)
+        return
+      }
       const chosen=relativeFiles(await ask("Approved project files","Optional comma-separated relative files (up to 8); immutable read-only snapshots may be sent to ChatGPT.","",true),true)
       const skillText=await ask("Approved local skills","Optional comma-separated absolute SKILL.md paths (up to 4). Contents may be sent to ChatGPT.","",true)
       const skills=skillText.trim()?skillText.split(",").map(x=>absolute(x.trim())):[]
@@ -849,6 +867,35 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       await show("Reviewed development candidate", await run(argv, prompt))
     },
   }
+  async function extensionSettings(){
+    for(;;){
+      const choice=await select("CLI_OPEN — optional extensions",[
+        {title:"Context diagnostics: "+(preferences.metrics?"on":"off"),value:"metrics",description:"Display measurements in supervised reports"},
+        {title:"Selective project memory: "+(preferences.memory?"on":"off"),value:"memory",description:"Preference for supervised ChatGPT; disclosure confirmed at launch"},
+        {title:"Automatic analysis workers: "+(preferences.delegate?"on":"off"),value:"delegate",description:"Optional extra account requests in supervised sessions"},
+        {title:"Read / Code Mode scope ("+approvedFiles.length+" files)",value:"files",description:"Optional selected files for the supervised session"},
+        {title:"Skill scope ("+approvedSkills.length+" skills)",value:"skills",description:"Optional authorized local skill documents"},
+        {title:"Connect supervised ChatGPT",value:"login",description:"Separate supervised OAuth profile; native /connect is unchanged"},
+        {title:"Start supervised ChatGPT",value:"start",description:"Separate bounded session; native /models is unchanged"},
+        {title:"Advanced CLI_OPEN control center",value:"advanced",description:"Diagnostics and existing supervised operations"},
+        {title:"Back",value:"back"},
+      ])
+      if(choice==="back")return
+      if(["metrics","memory","delegate"].includes(choice)){
+        await updatePreferences(draft=>{draft[choice]=draft[choice]!==true})
+        showContextMetrics=preferences.metrics===true
+      }else if(choice==="files"){
+        approvedFiles=relativeFiles(await ask("Optional supervised source files","Relative paths separated by commas. Leave empty to disable selected read / Code Mode.",approvedFiles.join(","),true),true)
+      }else if(choice==="skills"){
+        const value=await ask("Optional supervised skills","Absolute SKILL.md paths separated by commas. Leave empty to disable selected skills.",approvedSkills.join(","),true)
+        const selected=value.trim()?value.split(",").map(x=>absolute(x.trim())):[]
+        if(selected.length>4||new Set(selected).size!==selected.length)throw new Error("Select up to four distinct skills.")
+        approvedSkills=selected
+      }else if(choice==="login"){await actions.accountConnect();return}
+      else if(choice==="start"){await actions.accountStart();return}
+      else if(choice==="advanced"){await open();return}
+    }
+  }
   const entries = [
     ...(config.accountLauncher?[["accountConnect","Connect ChatGPT","Official OAuth; no inference"],["accountStart","Choose model and open native ChatGPT","One approved session with optional selected files and skills"]]:[]),
     ["doctor", "Diagnostics", "Read-only readiness, platform and Pair Device boundary"],
@@ -887,15 +934,23 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
   }
   context.keymap.layer(() => ({
     mode: "global",
-    ...(config.accountLauncher?{priority:100}:{}),
-    commands: [
+    commands: config.nativeExtension ? [
+      {id:"cli-open.settings",title:"CLI_OPEN settings",group:"CLI_OPEN",palette:true,
+        slash:{name:"cli-open-settings"},run:async()=>{
+          if(disposed||busy||active)return
+          // open() owns its own busy state when the advanced menu is chosen.
+          try{await extensionSettings()}catch(error){
+            if(error!==cancelled&&!disposed)notify(clipped(error instanceof Error?error.message:"Settings unavailable.",1000),"error")
+          }
+        }},
+    ] : [
       { id: "cli-open.control", title: "CLI_OPEN control center", group: "CLI_OPEN", palette: true,
         slash: { name: "cli-open" }, run: open },
       ...(config.accountLauncher?[
         {id:"cli-open.account-connect",title:"CLI_OPEN connect ChatGPT",group:"CLI_OPEN",palette:true,suggested:true,
-          slash:{name:"connect",aliases:["cli-open-connect"]},run:()=>diagnosticTurn("accountConnect")},
+          slash:{name:"cli-open-connect"},run:()=>diagnosticTurn("accountConnect")},
         {id:"cli-open.account-models",title:"CLI_OPEN choose ChatGPT model",group:"CLI_OPEN",palette:true,suggested:true,
-          slash:{name:"models",aliases:["cli-open-models"]},run:()=>diagnosticTurn("accountStart")}
+          slash:{name:"cli-open-models"},run:()=>diagnosticTurn("accountStart")}
       ]:[]),
       { id: "cli-open.cancel", title: "CLI_OPEN cancel", group: "CLI_OPEN", palette: true,
         slash: { name: "cli-open-cancel" }, enabled: () => Boolean(active), run: () => active?.cancel() },
@@ -938,7 +993,8 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     ],
   }))
   if (directView) directView.open()
-  else if (config.accountLauncher) notify("Connect ChatGPT with /connect (CLI_OPEN connect ChatGPT in the palette), then choose a model with /models. No inference until a session is approved.")
+  else if(config.nativeExtension) { /* Keep the ordinary native home and palette free of startup dialogs/toasts. */ }
+  else if (config.accountLauncher) notify("Optional supervised account: /cli-open-connect, then /cli-open-models. Native /connect and /models are not replaced.")
   else if (config.nativeSession) notify("Native supervised text session. If the home screen appears, use /cli-open-session. No new session or scope is granted.")
   else notify(config.localModel ? "Supervised local model: " + clean(config.localModel) +
     ". Type /cli-open-ask followed by a message. Plain native chat is not supervised." :

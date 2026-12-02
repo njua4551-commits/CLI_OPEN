@@ -606,3 +606,20 @@ test("account model menu selects explicit scope and starts one native session",a
   assert.equal(x.calls.length,1);assert.equal(x.calls[0].argv[0],"chatgpt-models")
   assert.deepEqual(x.handoffs,[{action:"start",model:"fixture",files:["sample.txt"],skills:["/skills/inventory/SKILL.md"],memory:true,delegate:false,approved:true}])
 })
+
+test("ordinary native UI adds only one extension setting and does not shadow providers or models",async()=>{
+  const x=fixture([],[],[],[],"ok",undefined,{nativeExtension:true,localProfile:null})
+  assert.deepEqual(x.commands.map(c=>c.slash.name),["cli-open-settings"])
+  assert.equal(x.calls.length,0);assert.equal(x.toasts.length,0);assert.equal(x.handoffs.length,0)
+})
+test("native extension toggles are separate from model selection and need one launch approval",async()=>{
+  const x=fixture(["memory","delegate","start"],[],["fixture"],[true],"ok",undefined,{nativeExtension:true,localProfile:null})
+  await x.commands[0].run()
+  assert.equal(x.calls.length,1)
+  assert.equal(x.calls[0].argv[0],"chatgpt-models")
+  assert.deepEqual(x.handoffs,[{action:"start",model:"fixture",files:[],skills:[],memory:true,delegate:true,approved:true}])
+})
+test("explicit supervised menu never shadows native connect or models",()=>{
+ const x=fixture([],[],[],[],"ok",undefined,{accountLauncher:true,localProfile:null})
+ assert(!x.commands.some(c=>["connect","models"].includes(c.slash?.name)))
+})

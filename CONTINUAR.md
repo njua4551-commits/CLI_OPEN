@@ -11,3 +11,7 @@ Read [ESTADO.md](ESTADO.md) first. The baseline `c07583c` passed all three CI pr
 5. Do not retry uncertain reservations or change the pinned runtime to conceal a failure. Distinguish provider, environment and CLI errors.
 
 Use the historical [CONTINUAR through c07583c](docs/history/CONTINUAR-through-c07583c.md) for prior phase commands and evidence. The architecture and roadmap gates are unchanged.
+
+## Native-first usage
+
+Use `bin/cli-open` to see your existing native providers and models. `/cli-open-settings` opens the optional extensions, and `bin/cli-open tui --native-only` bypasses the additive extension. Do not run account inference just to verify menu layout. The earlier separate supervised account launcher remains available, but native provider switching must not prompt for its source scope.

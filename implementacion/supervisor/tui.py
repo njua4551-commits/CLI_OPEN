@@ -72,6 +72,63 @@ def launch_config(root, project, home, reports, profile, local_profile, environ,
     return env
 
 
+def parse_cli_jsonc(source):
+    """Preserve strings, strip JSONC comments and trailing commas only."""
+    import re
+    tokens = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*[\s\S]*?\*/|,|\s+|.', re.S)
+    values = []
+    for token in tokens.finditer(source):
+        value = token.group()
+        if value.startswith(("//", "/*")):
+            values.append(" ")
+        else:
+            values.append(value)
+    for i, value in enumerate(values):
+        if value == ",":
+            following = next((v for v in values[i+1:] if not v.isspace()), "")
+            if following in ("}", "]"):
+                values[i] = ""
+    result = json.loads("".join(values))
+    if not isinstance(result, dict):
+        raise ValueError("Native CLI configuration must be an object.")
+    return result
+
+
+def native_extension_environment(root, project, reports, profile, environ, *, show_context_metrics=False):
+    """An additive native client overlay, not an isolated supervised host.
+
+    Inherit the operator's normal OpenCode configuration, provider credentials,
+    project, plugins and native permissions. Never copy those into the
+    supervised host or its reports. The separate supervisor actions remain
+    explicitly authorized and independently isolated.
+    """
+    env = dict(environ)
+    home = Path(env["HOME"]).resolve()
+    config_dir = Path(env.get("OPENCODE_CONFIG_DIR") or
+                      (Path(env.get("XDG_CONFIG_HOME") or home/".config")/"opencode"))
+    config = config_dir/"cli.json"
+    overlay = parse_cli_jsonc(env.get("OPENCODE_CLI_CONFIG_CONTENT") or "{}")
+    if "plugins" in overlay:
+        plugins = overlay["plugins"]
+    elif config.is_file():
+        plugins = parse_cli_jsonc(config.read_text(encoding="utf-8")).get("plugins", [])
+    else:
+        plugins = []
+    if not isinstance(plugins, list):
+        raise ValueError("Native plugins must be an array; use tui --native-only to open the original configuration.")
+    package = str(root/"implementacion/tui")
+    # Preserve every unrelated plugin directive and the user's config overlay.
+    plugins = [value for value in plugins if value != package and
+               not (isinstance(value,dict) and value.get("package")==package)]
+    overlay["plugins"] = [*plugins, {"package":package, "options":{
+        "runtime":str(root),"project":str(project),"reports":str(reports),"home":str(home),
+        "memoryState":str(Path(env.get("XDG_STATE_HOME") or home/".local/state").resolve()),
+        "profile":str(profile),"localProfile":None,"nativeExtension":True,
+        "showContextMetrics":show_context_metrics is True}}]
+    env["OPENCODE_CLI_CONFIG_CONTENT"] = json.dumps(overlay,ensure_ascii=False)
+    return env
+
+
 def launch(options, check_runtime):
     if platform.system() != "Linux" or platform.machine() != "x86_64" or os.geteuid() == 0:
         raise ValueError("TUI preview requires unprivileged Linux x86_64.")
@@ -131,6 +188,11 @@ def launch(options, check_runtime):
         raise ValueError("The native composer candidate requires --local-profile, without an account profile or parallel chat page.")
     if preview_chat_page and not local_binding:
         raise ValueError("The experimental chat page requires --local-profile.")
+    native_only = getattr(options,"native_only",False)
+    native_default = not (account_launcher or account_chat or account_test or native_composer or
+                          preview_chat_page or local_profile or profile)
+    if native_only and not native_default:
+        raise ValueError("--native-only cannot be combined with a supervised provider profile.")
     checks = check_runtime()
     if not checks["ready_for_integration_tests"]:
         raise ValueError("Pinned runtime is not ready; run doctor --require-ready.")
@@ -138,10 +200,20 @@ def launch(options, check_runtime):
     binary = ROOT / ".fase1" / pins["opencode"]["relative"]
     if not os.environ.get("HOME"):
         raise ValueError("HOME is required.")
+    if native_only:
+        return subprocess.run([str(binary)],cwd=project,env=dict(os.environ),check=False).returncode
     reports = Path(tempfile.mkdtemp(prefix="cli-open-tui-reports-", dir="/tmp"))
     if reports.is_relative_to(project) or (profile and reports.is_relative_to(profile)):
         reports.rmdir()
         raise ValueError("Private report directory must be outside the project and OAuth profile.")
+    if native_default:
+        print("Original OpenCode: normal providers, sessions, project and permissions. CLI_OPEN settings are optional.",file=sys.stderr)
+        print("Ordinary native turns use OpenCode's own policies, not CLI_OPEN supervised budgets.",file=sys.stderr)
+        try:
+            return account_menu(options,check_runtime,binary,project,
+                                (Path.home()/".cli-open-chatgpt").resolve(),None,None,reports,native=True)
+        finally:
+            print("CLI_OPEN reports: "+str(reports),file=sys.stderr)
     print("CLI_OPEN native TUI preview. Open /cli-open or Ctrl+P > CLI_OPEN control center.",
           file=sys.stderr)
     if account_chat:
@@ -191,7 +263,7 @@ def launch(options, check_runtime):
         print("CLI_OPEN reports: " + str(reports), file=sys.stderr)
 
 
-def account_menu(options,check_runtime,binary,project,profile,home,workspace,reports):
+def account_menu(options,check_runtime,binary,project,profile,home,workspace,reports,*,native=False):
     """An operator-only TUI handoff; OAuth stays in the existing owner."""
     import re
     import stat
@@ -214,8 +286,13 @@ def account_menu(options,check_runtime,binary,project,profile,home,workspace,rep
     # No silent login or inference. The launcher may reopen after explicit
     # login; a normal TUI exit exits the supervisor.
     for _ in range(4):
-        env=launch_config(ROOT,project,home,reports,profile,None,os.environ,account_launcher=True)
-        result=subprocess.run([str(binary),"--standalone"],cwd=workspace,env=env,check=False)
+        if native:
+            env=native_extension_environment(ROOT,project,reports,profile,os.environ,
+                                             show_context_metrics=getattr(options,"show_context_metrics",False))
+            result=subprocess.run([str(binary)],cwd=project,env=env,check=False)
+        else:
+            env=launch_config(ROOT,project,home,reports,profile,None,os.environ,account_launcher=True)
+            result=subprocess.run([str(binary),"--standalone"],cwd=workspace,env=env,check=False)
         if result.returncode:
             return result.returncode
         data=read_handoff()
