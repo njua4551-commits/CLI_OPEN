@@ -427,20 +427,19 @@ diff --git a/packages/core/src/effect/app-node-platform.ts b/packages/core/src/e
 diff --git a/packages/core/src/aisdk.ts b/packages/core/src/aisdk.ts
 --- a/packages/core/src/aisdk.ts
 +++ b/packages/core/src/aisdk.ts
-@@ -212,6 +212,7 @@
+@@ -212,11 +212,13 @@
            : HttpClientRequest.fromWeb(request),
          (sent) =>
            Effect.gen(function* () {
 -            const web = yield* HttpClientRequest.toWeb(sent)
 -            const response = yield* Effect.tryPromise(async () =>
+-              send(web.url, {
+-                ...init,
+-                method: web.method,
 +            const web = yield* HttpClientRequest.toWeb(sent)
 +            const requestInit = Option.getOrElse(yield* Effect.serviceOption(FetchHttpClient.RequestInit), () => ({} as RequestInit))
 +            const response = yield* Effect.tryPromise(async () =>
-               send(web.url, {
-@@ -217,6 +218,7 @@
-               send(web.url, {
--                ...init,
--                method: web.method,
++              send(web.url, {
 +                ...init,
 +                ...(requestInit.redirect === "error" ? { redirect: "error" as const } : {}),
 +                method: web.method,

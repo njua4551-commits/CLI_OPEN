@@ -1,5 +1,9 @@
 # Pruebas y evidencia
 
+## N09 CI repair — exact pinned patch
+
+Run 46822465169 passed portable and Linux; OpenCode failed at `git apply --check` for `packages/core/src/aisdk.ts:217` after the prior integration fixtures passed. The adjacent hunks shared context; regenerated as one hunk against the exact upstream pin and checked every old/new hunk count and original source range for the wire patch. No skipped checks or altered pin. New native tests still require exact-head CI execution; N09 remains incomplete.
+
 ## N09 wire admission and bounded concurrency — candidate
 
 Extended the existing durable ledger (not a new database) with an optional, identity-bound max_inflight of 1–32. The previous serial profile and other ledger modes retain their original behavior. Full reservations remain charged; any uncertain or abandoned receipt blocks new admission, even after restart. Private stdio owner now tracks each receipt and settles independently; EOF preserves all unresolved receipts. Added Python tests for overlapping root/child requests, effects, aggregate caps, out-of-order settlement, and uncertainty/reopen.
