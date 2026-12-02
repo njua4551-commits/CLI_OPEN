@@ -1,5 +1,9 @@
 # Technical decisions
 
+## B07/B11 evidence-driven native research (base 01931d8)
+
+EXTENSIBLE: reuse SessionModelRequest.prepare, N04 optional headroom, native read/glob/grep, native Explore/SubagentTool/Job and N09 SQLite family owner. Local bounded Spanish/English lexical signal (not an inference classifier) adds at most 512 UTF-8 bytes of source-evidence guidance only when relevant native tools and optional headroom exist. Guarded Explore children get the same guidance; root delegates only independent questions and reconciles cited evidence. Preserve model/target/tool permissions, native MCP/Skills, transcript and original effect receipts. Add a unique task digest (exact prompt after CRLF normalization and trim; not semantic equivalence) to existing child admission transaction, never raw prompt. Old rows without identity block new children instead of refunding caps or guessing. No LSP runtime or duplicate search/agent engine. Rollback requires compatible ledger schema; never reset used or uncertain receipts.
+
 ## N15/B16 resource governor (base 8aee1d8)
 
 Reuse existing Governor, task slots, inherited rlimits, native runtime managed child and PID-safe cleanup. Only attach within current delegated unified hierarchy, never migrate to a broader ancestor. Rate defaults to half visible CPU capacity (max four CPUs), explicit CLI_OPEN_TASK_CPU_PERCENT 10–400 capped by capacity; read back memory/pids/rate before joining. A successful kernel quota bounds CPU rate, not exact lifetime CPU; cumulative cpu.stat includes exited descendants, checked by polling. RSS and pressure remain sampled; cgroup memory peak is distinct. No delegation means explicit sampled fallback. Ordinary resource selection is explicit, one-hour child-only governor to preserve parent Settings restart; no N09 inference authority or OS sandbox added. Rollback reverts the increment; no host-wide changes.

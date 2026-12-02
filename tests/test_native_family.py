@@ -96,21 +96,25 @@ class NativeFamilyTest(unittest.TestCase):
             with NativeFamily.open(state, **profile, create=True) as family:
                 with self.assertRaisesRegex(ValueError, "unregistered"):
                     family.authorize(["ses_root", "ses_unregistered"], scope)
-                family.admit_child(["ses_root"], scope, "c" * 64, "ses_first")
+                family.admit_child(["ses_root"], scope, "c" * 64, "ses_first", "1" * 64)
                 family.authorize(["ses_root", "ses_first"], scope)
                 with self.assertRaisesRegex(ValueError, "scope"):
-                    family.admit_child(["ses_root", "ses_first"], scope, "d" * 64, "ses_nested")
+                    family.admit_child(["ses_root", "ses_first"], scope, "d" * 64, "ses_nested", "2" * 64)
                 with self.assertRaisesRegex(ValueError, "duplicate"):
-                    family.admit_child(["ses_root"], scope, "c" * 64, "ses_second")
+                    family.admit_child(["ses_root"], scope, "c" * 64, "ses_second", "2" * 64)
+                with self.assertRaisesRegex(ValueError, "duplicate"):
+                    family.admit_child(["ses_root"], scope, "d" * 64, "ses_second", "1" * 64)
                 with self.assertRaisesRegex(ValueError, "depth"):
                     family.authorize(["ses_root", "ses_first", "ses_nested"], scope)
             with self.assertRaisesRegex(ValueError, "profile mismatch"):
                 with NativeFamily.open(state, **dict(profile, max_children=1)):
                     pass
             with NativeFamily.open(state, **profile) as family:
-                family.admit_child(["ses_root"], scope, "d" * 64, "ses_second")
+                with self.assertRaisesRegex(ValueError, "duplicate"):
+                    family.admit_child(["ses_root"], scope, "e" * 64, "ses_duplicate", "1" * 64)
+                family.admit_child(["ses_root"], scope, "d" * 64, "ses_second", "2" * 64)
                 with self.assertRaisesRegex(ValueError, "child limit"):
-                    family.admit_child(["ses_root"], scope, "e" * 64, "ses_third")
+                    family.admit_child(["ses_root"], scope, "e" * 64, "ses_third", "3" * 64)
                 def reserve(child, key):
                     return family.reserve(["ses_root", child], scope, target=target,
                                           kind="primary", attempt_key=key * 64, size=30, tokens=10)

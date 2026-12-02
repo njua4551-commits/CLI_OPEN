@@ -61,10 +61,18 @@ class NativeFamily:
                 with ledger.connection() as db:
                     if create:
                         db.execute("""CREATE TABLE native_family_child (
-                            child_id TEXT PRIMARY KEY, admission_key TEXT NOT NULL UNIQUE
+                            child_id TEXT PRIMARY KEY, admission_key TEXT NOT NULL UNIQUE,
+                            task_digest TEXT NOT NULL UNIQUE
                         )""")
                     elif db.execute("SELECT name FROM sqlite_schema WHERE type='table' AND name='native_family_child'").fetchone() is None:
                         raise ValueError("native delegation ledger schema missing")
+                    else:
+                        # Preserve all old receipts. Old rows cannot establish
+                        # distinct task identity, so they block further children.
+                        columns = {row[1] for row in db.execute("PRAGMA table_info(native_family_child)")}
+                        if "task_digest" not in columns:
+                            db.execute("ALTER TABLE native_family_child ADD COLUMN task_digest TEXT")
+                        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS native_family_task_digest ON native_family_child(task_digest)")
             yield cls(ledger, root, location_digest, allowed, effects, max_children)
 
     def __init__(self, ledger, root, location_digest, targets, effects, max_children=0):
@@ -91,7 +99,7 @@ class NativeFamily:
                     raise ValueError("unregistered native child")
         return ancestry[-1]
 
-    def admit_child(self, ancestry, location_digest, key, child_id):
+    def admit_child(self, ancestry, location_digest, key, child_id, task_digest):
         """Durable lifetime admission, before native creation or prompt.
 
         Failed/abandoned launches consume their slot; no restart refund.
@@ -99,6 +107,7 @@ class NativeFamily:
         """
         if (not self.max_children or self.member(ancestry, location_digest) != self.root
                 or not isinstance(key, str) or not DIGEST.fullmatch(key)
+                or not isinstance(task_digest, str) or not DIGEST.fullmatch(task_digest)
                 or not isinstance(child_id, str) or not SESSION.fullmatch(child_id)
                 or child_id == self.root):
             raise ValueError("automatic delegation scope denied")
@@ -110,9 +119,11 @@ class NativeFamily:
                 raise ValueError("native family budget exhausted")
             if db.execute("SELECT count(*) FROM native_family_child").fetchone()[0] >= self.max_children:
                 raise ValueError("native child limit exhausted")
-            if db.execute("INSERT OR IGNORE INTO native_family_child VALUES(?,?)",
-                          (child_id, key)).rowcount != 1:
-                raise ValueError("duplicate native child admission")
+            if db.execute("SELECT 1 FROM native_family_child WHERE task_digest IS NULL").fetchone():
+                raise ValueError("legacy child task identity unavailable")
+            if db.execute("INSERT OR IGNORE INTO native_family_child(child_id, admission_key, task_digest) VALUES(?,?,?)",
+                          (child_id, key, task_digest)).rowcount != 1:
+                raise ValueError("duplicate native child admission or task")
 
     def cancel_family(self, ancestry, location_digest):
         """Close new admissions even when an existing receipt is uncertain."""

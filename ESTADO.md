@@ -1,5 +1,9 @@
 # CLI_OPEN — current checkpoint
 
+## Block 6 — native research and coordination candidate (base 01931d8)
+
+B07/B11 extend the existing native model request context and N09 family admissions: bounded local research signal, source evidence guidance when native read/search tools and context headroom exist, distinct Explore tasks and durable exact task deduplication. Existing native tools, MCP and Skills selection remain unchanged. No extra classifier inference, indexer or scheduler. Old admitted child rows retain their budget and block new children when task identity is unavailable. LSP/Tree-sitter, semantic deduplication and real research quality remain unqualified. Exact-head CI and workstation tests pending.
+
 ## Block 5 — Linux resource candidate (base 8aee1d8)
 
 N15/B16 use existing resource governor: effective CPU capacity, opt-in adaptive admission, bounded CPU rate in a successfully delegated current cgroup subtree, kernel cumulative CPU and optional memory peak, sampled fallback. Ordinary source TUI can select a one-hour governed process through Settings without modifying its parent limits or granting N09 authority. No global cgroup changes, root, or non-Linux supervised parity. Exact-head CI and a real delegated cgroup/workstation run remain unverified.

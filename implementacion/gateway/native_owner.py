@@ -83,12 +83,12 @@ def serve(family, source, output):
             elif op in ("admit_child", "cancel_family"):
                 expected = {"ancestry", "location_digest"}
                 if op == "admit_child":
-                    expected |= {"admission_key", "child_id"}
+                    expected |= {"admission_key", "child_id", "task_digest"}
                 fields(message, expected)
                 try:
                     if op == "admit_child":
                         family.admit_child(message["ancestry"], message["location_digest"],
-                                           message["admission_key"], message["child_id"])
+                                           message["admission_key"], message["child_id"], message["task_digest"])
                     else:
                         family.cancel_family(message["ancestry"], message["location_digest"])
                 except ValueError:

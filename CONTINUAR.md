@@ -17,7 +17,7 @@ Read [AGENTS.md](AGENTS.md), [ESTADO.md](ESTADO.md), [MEJORAS.md](MEJORAS.md) an
 3. N09/N07 guarded automatic family candidate implemented, explicitly opt-in through a new private profile; qualify concurrent native Explore, aggregate caps, denial, cancellation and reopen/no replay. No default enablement.
 4. N10 guarded correction candidate implemented: qualify one opt-in native generate and separate isolated validation, cancellation, scope and repeated candidate denial. Default remains manual.
 5. N15/B16 Linux candidate implemented; qualify real delegated cgroup rate, cumulative polling, fallback, adaptive admission, cleanup and ordinary Settings route. No hard lifetime CPU or non-Linux parity claim.
-6. B07/B11 native repository research and coordination; no duplicate agent/search engine.
+6. B07/B11 native research/coordination candidate implemented: qualify evidence quality, exact-task deduplication across reopen, ordinary and guarded TUI, no permission changes; LSP remains deferred.
 7. N17 effective persistent Settings. Proposed (not active): two concurrent agents by default, three only for explicitly budgeted audits.
 8. N18/B18 matched baseline benchmarks: tokens, wire bytes, requests, latency, retries, 429/uncertain, success, false corrections, and verified cost when available.
 

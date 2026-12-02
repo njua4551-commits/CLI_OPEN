@@ -1,5 +1,9 @@
 # Cambios
 
+## Block 6 candidate (base 01931d8)
+
+Added bounded research classifier and evidence guidance within native request preparation, independent Explore scope guidance, and durable exact delegated-task digest alongside existing invocation identity. Extended offline native and ledger fixtures. Native MCP, Skills and LSP availability untouched; no extra inference or scheduler. Actual quality/consumption and CI pending.
+
 ## Block 5 source integration (base 8aee1d8)
 
 Current-subtree cgroup admission with rate readback, kernel cumulative CPU observation, optional memory peak and explicit fallback; ordinary source TUI resource-governor flag and saved Settings selection, dedicated supervisor child and adaptive slots. Regression fixtures for rates, synthetic cgroup accounting and scoped handoff. No actual delegated cgroup or workstation run by editor.

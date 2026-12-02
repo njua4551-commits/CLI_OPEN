@@ -1,5 +1,9 @@
 # Pruebas y evidencia
 
+## Block 6 acceptance (base 01931d8)
+
+Synthetic native fixture: Spanish/English research signal, ordinary simple task, headroom/tool gating, bounded evidence guidance and no duplicate system instruction. Existing N09 native and Python fixtures cover digest normalization, unchanged case/internal text, new call IDs with same task, reopen and original family caps. Local qualification: prepare pinned source; run normal prompts about repository dependencies/callers/tests with native tools; verify actual file:line evidence and no invented LSP. With an approved guarded automatic family, submit distinct read-only Explore tasks, then attempt an identical task from another invocation; verify denial, retained slots and existing receipts. Compare request counts, latency, tokens and correctness; no semantic similarity claim. No editor execution or real provider requests.
+
 ## Block 5 acceptance (base 8aee1d8)
 
 Offline fixtures in tests/test_resource_limits.py and tests/test_n17_settings.py cover rate bounds, current hierarchy selection, readback, kernel cumulative breach, typed Settings opt-in and scoped denial. On Linux workstation run doctor, prepare pinned source, then `bin/cli-open tui --native-resource-governor --native-token-economy` or select Adaptive Linux resources in Settings and explicitly apply. One-hour session deadline; inherited limits and existing environment caps remain. Check actual cgroup attachment, cpu.max, cpu.stat, peak memory, process counts, admission saturation, cancellation and cleanup with harmless local tasks. With no delegation, confirm sampled fallback (no hard aggregate rate claim); do not change host-wide controllers or use root. Compare matched original and candidate workloads separately. Exact-head CI and delegated real execution pending.

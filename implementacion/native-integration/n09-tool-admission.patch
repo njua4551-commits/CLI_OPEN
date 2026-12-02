@@ -2,7 +2,7 @@ diff --git a/packages/core/src/native-budget.ts b/packages/core/src/native-budge
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/native-budget.ts
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,125 @@
 +// CLI_OPEN N09 candidate. No default activation; trusted host supplies the owner and native store.
 +import { Tool } from "@opencode/schema/tool"
 +import { Hash } from "@opencode/util/hash"
@@ -17,7 +17,7 @@ new file mode 100644
 +}
 +export interface Owner {
 +  readonly automaticDelegationRoot?: string
-+  readonly admitChild?: (scope: Scope, key: string, childID: string) => Promise<void>
++  readonly admitChild?: (scope: Scope, key: string, childID: string, taskDigest: string) => Promise<void>
 +  readonly cancelFamily?: (scope: Scope) => Promise<void>
 +  readonly abort?: () => void
 +  readonly checkScope?: (scope: Scope) => Promise<void>
@@ -82,14 +82,24 @@ new file mode 100644
 +// These are real native tool names, not labels or model-controlled aliases.
 +export const automaticChildTool = (name: string) => ["read", "glob", "grep"].includes(name)
 +
++// Hash exact task text, not a semantic similarity guess. Preserve internal
++// whitespace/case because code and paths may be case/whitespace sensitive.
++export function researchTaskDigest(prompt: string) {
++  if (typeof prompt !== "string" || !prompt.trim() || Buffer.byteLength(prompt, "utf8") > 2048)
++    return undefined
++  return Hash.sha256(JSON.stringify(["Explore", prompt.replace(/\r\n/g, "\n").trim()]))
++}
++
 +export const admitChild = (binding: Binding, context: Pick<Tool.Context, "sessionID" | "messageID" | "id">,
-+  childID: SessionSchema.ID) => Effect.gen(function* () {
++  childID: SessionSchema.ID, prompt: string) => Effect.gen(function* () {
 +    if (!binding.owner.admitChild || binding.owner.automaticDelegationRoot !== context.sessionID)
 +      return yield* denied()
 +    const scope = yield* resolveScope(binding, context.sessionID)
 +    if (scope.ancestry.length !== 1) return yield* denied()
 +    const key = Hash.sha256(JSON.stringify([context.sessionID, context.messageID, context.id, "subagent-child"]))
-+    yield* Effect.tryPromise({ try: () => binding.owner.admitChild!(scope, key, childID), catch: denied })
++    const taskDigest = researchTaskDigest(prompt)
++    if (!taskDigest) return yield* denied()
++    yield* Effect.tryPromise({ try: () => binding.owner.admitChild!(scope, key, childID, taskDigest), catch: denied })
 +  })
 +
 +export const effect = <A, E, R>(context: Pick<Tool.Context, "sessionID" | "messageID" | "id">, name: string, run: Effect.Effect<A, E, R>, host?: Binding) =>
@@ -1021,7 +1031,7 @@ diff --git a/packages/core/test/tool-registry.test.ts b/packages/core/test/tool-
  import type { Info } from "@opencode/schema/tool"
  import { LayerNode } from "@opencode/util/effect/layer-node"
  import { codeModeListings, executeTool, toolDefinitions, toolNodeReplacements } from "./lib/tool"
-@@ -1379,3 +1382,183 @@
+@@ -1379,3 +1382,189 @@
      }),
    )
  })
@@ -1182,10 +1192,11 @@ diff --git a/packages/core/test/tool-registry.test.ts b/packages/core/test/tool-
 +      lookup: (id: SessionSchema.ID) => Effect.succeed(rows.get(id)),
 +      owner: {
 +        automaticDelegationRoot: root,
-+        admitChild: async (scope: NativeBudget.Scope, key: string, id: string) => {
++        admitChild: async (scope: NativeBudget.Scope, key: string, id: string, taskDigest: string) => {
 +          expect(scope.ancestry).toEqual([root])
 +          expect(key).toMatch(/^[a-f0-9]{64}$/)
 +          expect(id).toBe(child)
++          expect(taskDigest).toBe(NativeBudget.researchTaskDigest("Investigate fixture"))
 +          events.push("child")
 +        },
 +        reserveEffect: async () => { events.push("reserve"); return 1 },
@@ -1194,9 +1205,14 @@ diff --git a/packages/core/test/tool-registry.test.ts b/packages/core/test/tool-
 +    }
 +    const context = { sessionID: root, messageID: "msg_fixture", id: "call_fixture" } as
 +      Parameters<typeof NativeBudget.admitChild>[1]
-+    yield* NativeBudget.admitChild(binding, context, child)
++    yield* NativeBudget.admitChild(binding, context, child, "Investigate fixture")
++    expect(NativeBudget.researchTaskDigest(" Investigate fixture\n")).toBe(NativeBudget.researchTaskDigest("Investigate fixture"))
++    expect(NativeBudget.researchTaskDigest("Investigate\r\nfixture")).toBe(NativeBudget.researchTaskDigest("Investigate\nfixture"))
++    expect(NativeBudget.researchTaskDigest("Investigate Fixture")).not.toBe(NativeBudget.researchTaskDigest("Investigate fixture"))
++    expect(NativeBudget.researchTaskDigest(" ")).toBeUndefined()
++    expect(NativeBudget.researchTaskDigest("x".repeat(2049))).toBeUndefined()
 +    const nested = { ...context, sessionID: child }
-+    expect(Exit.isFailure(yield* NativeBudget.admitChild(binding, nested, root).pipe(Effect.exit))).toBe(true)
++    expect(Exit.isFailure(yield* NativeBudget.admitChild(binding, nested, root, "Investigate fixture").pipe(Effect.exit))).toBe(true)
 +    const action = Effect.sync(() => { events.push("run") })
 +    for (const name of ["shell", "write", "subagent", "execute", "user-shell"])
 +      expect(Exit.isFailure(yield* NativeBudget.effect(nested, name, action, binding).pipe(Effect.exit))).toBe(true)
@@ -1391,7 +1407,7 @@ diff --git a/packages/core/src/tool/plugin/subagent.ts b/packages/core/src/tool/
 +                    !input.description.trim() || Buffer.byteLength(input.description, "utf8") > 256)
 +                  return yield* new ToolFailure({ message: "CLI_OPEN N07: automatic delegation only permits bounded new Explore work on the root model." })
 +                childID = SessionSchema.ID.create()
-+                yield* NativeBudget.admitChild(budget, context, childID).pipe(
++                yield* NativeBudget.admitChild(budget, context, childID, input.prompt).pipe(
 +                  Effect.mapError((error) => new ToolFailure({ message: "CLI_OPEN N07: shared child admission denied", error })),
 +                )
 +              }

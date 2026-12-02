@@ -538,7 +538,7 @@ diff --git a/packages/core/src/session/model-transport.ts b/packages/core/src/se
 diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/session/model-request.ts
 --- a/packages/core/src/session/model-request.ts
 +++ b/packages/core/src/session/model-request.ts
-@@ -39,442 +39,517 @@
+@@ -39,442 +39,519 @@
  import { PluginHooks } from "../plugin/hooks.js"
  import { QuestionTool } from "../tool/plugin/question.js"
  import { Tool } from "../tool.js"
@@ -1280,7 +1280,7 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +          const auto = nativeBudget?.owner.automaticDelegationRoot
 +          if (auto && session.parentID && !NativeBudget.automaticChildTool(t.name)) return []
 +          const description = auto === session.id && kind === "primary" && t.name === "subagent"
-+            ? d.description + "\nThe operator has authorized bounded automatic Explore delegation under the shared family budget. Use it for independent read-only investigation when materially useful; otherwise work directly. No model override or child continuation. Do not duplicate work." : d.description
++            ? d.description + "\nThe operator has authorized bounded automatic Explore delegation under the shared family budget. Use only for distinct independent read-only investigations when materially useful; otherwise work directly. Assign nonoverlapping scope and a concrete question. Request file:line evidence and uncertainties; reconcile results against current source. No model override or child continuation." : d.description
 +          return [[name, { ...t, description, inputSchema: d.input }] as const]
 +        }),
 +      )
@@ -1346,7 +1346,9 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +      // output reserve. Only supported direct native HTTP routes can disclose.
 +      const optional = kind === "primary"
 +        ? N04Memory.optionalBudget(model.limit, input.inputTokens, request.maxTokens) : 0
-+      const guidance = economy && optional >= 512 ? N04Memory.selectiveGuidance(request) : undefined
++      const guidance = optional >= 512 ? N04Memory.selectiveGuidance(request, {
++        economy, child: !!nativeBudget?.owner.automaticDelegationRoot && !!session.parentID,
++      }) : undefined
 +      if (guidance) request = { ...request, system: [...request.system, guidance] }
 +      const memoryBudget = optional - (guidance ? 512 : 0)
 +      const memory = kind === "primary" && !nativeBudget && !session.parentID &&
