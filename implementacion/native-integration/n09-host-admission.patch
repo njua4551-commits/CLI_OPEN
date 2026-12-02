@@ -1,0 +1,584 @@
+diff --git a/packages/core/src/codemode/fetch.ts b/packages/core/src/codemode/fetch.ts
+--- a/packages/core/src/codemode/fetch.ts
++++ b/packages/core/src/codemode/fetch.ts
+@@ -1,68 +1,72 @@
+ export * as CodeModeFetch from "./fetch.js"
+ 
+ import { Extension } from "@opencode/codemode"
+-import { isRecord } from "@opencode/util/record"
+-import { Effect } from "effect"
+-import { Permission } from "../permission.js"
+-import { CodeModeExecution } from "./execution.js"
+-
+-const TIMEOUT_MS = 30_000
+-
+-type Init = {
+-  readonly method?: string
+-  readonly headers?: Record<string, string> | Array<[string, string]>
+-  readonly body?: string | Uint8Array<ArrayBuffer> | URLSearchParams
+-}
+-
+-const fetch = (input: string | URL, init: Init = {}) =>
+-  Effect.gen(function* () {
+-    // Rules match the URL as written. The fragment is never sent, and would keep a rule for the exact URL from
+-    // matching.
+-    const url = String(input).split("#")[0]
+-    const parsed = URL.parse(url)
+-    if (parsed?.protocol === "file:")
+-      return yield* Effect.fail(new Error("fetch cannot be used for filesystem access."))
+-    // Rules match the URL, so `https://user@evil.com` would slip past a rule for `https://evil.com/*`.
+-    if (parsed?.username || parsed?.password)
+-      return yield* Effect.fail(new TypeError("fetch cannot be used with credentials in the URL."))
+-    const execution = yield* CodeModeExecution.Service
+-    const permission = yield* Permission.Service
+-    const source = { type: "tool" as const, messageID: execution.messageID, id: execution.id }
+-    // The same rules as the webfetch tool, so a URL denied there is denied here.
+-    yield* permission
+-      .assert({
+-        action: "webfetch",
+-        resources: [url],
+-        save: ["*"],
+-        metadata: display([input, init]),
+-        sessionID: execution.sessionID,
+-        agent: execution.agent,
+-        source,
+-      })
+-      .pipe(
+-        // The feedback is the user talking to the model, so it must reach the program as the error's message.
+-        Effect.catchTag("Permission.CorrectedError", (error) =>
+-          Effect.fail(new Error(`The user rejected fetching ${url}: ${error.feedback}`)),
+-        ),
+-      )
+-    // Redirects are followed here so each new URL meets the same deny rules as the webfetch tool's hops.
+-    const check = (next: string) =>
+-      permission.assertNotDenied({
+-        action: "webfetch",
+-        resources: [next],
+-        metadata: { ...display([next, init]), redirectedFrom: url },
+-        sessionID: execution.sessionID,
+-        agent: execution.agent,
+-        source,
+-      })
+-    const signal = AbortSignal.any([execution.signal, AbortSignal.timeout(TIMEOUT_MS)])
+-    let target = url
+-    let request = init
+-    for (let redirects = 0; ; redirects++) {
+-      const response = yield* Effect.tryPromise({
+-        try: () => globalThis.fetch(target, { ...request, redirect: "manual", signal }),
+-        catch: (error) => error,
+-      })
++import { Identifier } from "@opencode/schema/identifier"
++import { Tool } from "@opencode/schema/tool"
++import * as NativeBudget from "../native-budget.js"
++import { isRecord } from "@opencode/util/record"
++import { Effect } from "effect"
++import { Permission } from "../permission.js"
++import { CodeModeExecution } from "./execution.js"
++
++const TIMEOUT_MS = 30_000
++
++type Init = {
++  readonly method?: string
++  readonly headers?: Record<string, string> | Array<[string, string]>
++  readonly body?: string | Uint8Array<ArrayBuffer> | URLSearchParams
++}
++
++const fetch = (input: string | URL, init: Init = {}) =>
++  Effect.gen(function* () {
++    // Rules match the URL as written. The fragment is never sent, and would keep a rule for the exact URL from
++    // matching.
++    const url = String(input).split("#")[0]
++    const parsed = URL.parse(url)
++    if (parsed?.protocol === "file:")
++      return yield* Effect.fail(new Error("fetch cannot be used for filesystem access."))
++    // Rules match the URL, so `https://user@evil.com` would slip past a rule for `https://evil.com/*`.
++    if (parsed?.username || parsed?.password)
++      return yield* Effect.fail(new TypeError("fetch cannot be used with credentials in the URL."))
++    const execution = yield* CodeModeExecution.Service
++    const permission = yield* Permission.Service
++    const source = { type: "tool" as const, messageID: execution.messageID, id: execution.id }
++    // The same rules as the webfetch tool, so a URL denied there is denied here.
++    yield* permission
++      .assert({
++        action: "webfetch",
++        resources: [url],
++        save: ["*"],
++        metadata: display([input, init]),
++        sessionID: execution.sessionID,
++        agent: execution.agent,
++        source,
++      })
++      .pipe(
++        // The feedback is the user talking to the model, so it must reach the program as the error's message.
++        Effect.catchTag("Permission.CorrectedError", (error) =>
++          Effect.fail(new Error(`The user rejected fetching ${url}: ${error.feedback}`)),
++        ),
++      )
++    // Redirects are followed here so each new URL meets the same deny rules as the webfetch tool's hops.
++    const check = (next: string) =>
++      permission.assertNotDenied({
++        action: "webfetch",
++        resources: [next],
++        metadata: { ...display([next, init]), redirectedFrom: url },
++        sessionID: execution.sessionID,
++        agent: execution.agent,
++        source,
++      })
++    const signal = AbortSignal.any([execution.signal, AbortSignal.timeout(TIMEOUT_MS)])
++    let target = url
++    let request = init
++    for (let redirects = 0; ; redirects++) {
++      const response = yield* NativeBudget.effect({ ...execution, id: Tool.CallID.make(`call_${Identifier.ascending()}`) },
++        "codemode-fetch", Effect.tryPromise({
++          try: () => globalThis.fetch(target, { ...request, redirect: "manual", signal }),
++          catch: (error) => error,
++        }))
+       const location = response.headers.get("location")
+       if (!redirectStatuses.has(response.status) || location === null)
+         return new Extension.StreamingResponse(response, redirects > 0)
+diff --git a/packages/server/src/options.ts b/packages/server/src/options.ts
+--- a/packages/server/src/options.ts
++++ b/packages/server/src/options.ts
+@@ -1,22 +1,27 @@
+-import { Database } from "@opencode/core/database/database"
+-import { ModelsDev } from "@opencode/core/models-dev"
+-import { PersistentPty } from "@opencode/core/persistent-pty"
+-import { Schema } from "effect"
+-import type { LayerNodePlatform } from "@opencode/util/effect/app-node-platform"
+-
+-export const ServerOptions = Schema.Struct({
+-  app: Schema.optional(
+-    Schema.Struct({
+-      name: Schema.optional(Schema.String),
+-      version: Schema.optional(Schema.String),
+-      channel: Schema.optional(Schema.String),
+-    }),
+-  ),
+-  hostname: Schema.optional(Schema.String),
+-  port: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(65_535))),
+-  password: Schema.optional(Schema.String),
+-  cors: Schema.optional(Schema.Array(Schema.String)),
+-  simulation: Schema.optional(Schema.Boolean),
++import type { Owner } from "@opencode/core/native-budget"
++import { Database } from "@opencode/core/database/database"
++import { ModelsDev } from "@opencode/core/models-dev"
++import { PersistentPty } from "@opencode/core/persistent-pty"
++import { Schema } from "effect"
++import type { LayerNodePlatform } from "@opencode/util/effect/app-node-platform"
++
++export const ServerOptions = Schema.Struct({
++  app: Schema.optional(
++    Schema.Struct({
++      name: Schema.optional(Schema.String),
++      version: Schema.optional(Schema.String),
++      channel: Schema.optional(Schema.String),
++    }),
++  ),
++  hostname: Schema.optional(Schema.String),
++  port: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(65_535))),
++  password: Schema.optional(Schema.String),
++  cors: Schema.optional(Schema.Array(Schema.String)),
++  simulation: Schema.optional(Schema.Boolean),
++  // Host-only object, never decoded from an API request or project config.
++  nativeBudget: Schema.optional(Schema.declare((value): value is Owner =>
++    typeof value === "object" && value !== null && "reserveEffect" in value && typeof value.reserveEffect === "function" &&
++    "settleEffect" in value && typeof value.settleEffect === "function")),
+   database: Schema.optional(Database.Options),
+   pty: Schema.optional(PersistentPty.Options),
+   events: Schema.optional(
+diff --git a/packages/server/src/routes.ts b/packages/server/src/routes.ts
+--- a/packages/server/src/routes.ts
++++ b/packages/server/src/routes.ts
+@@ -1,140 +1,143 @@
+-import { Database } from "@opencode/core/database/database"
+-import { V1Migration } from "@opencode/core/database/v1-migration"
+-import { App } from "@opencode/core/app"
+-import { LayerNode } from "@opencode/util/effect/layer-node"
+-import { Node } from "@opencode/util/effect/app-node"
+-import { fetchLayer, httpClient, httpFetch } from "@opencode/util/effect/app-node-platform"
+-import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
+-import { Bus } from "@opencode/core/bus"
+-import { EventLogger } from "@opencode/core/event-logger"
+-import { FileSystemSearch } from "@opencode/core/filesystem/search"
+-import { Credential } from "@opencode/core/credential"
+-import { Config } from "@opencode/core/config"
+-import { PermissionSaved } from "@opencode/core/permission/saved"
+-import { PtyTicket } from "@opencode/core/pty/ticket"
+-import { PersistentPty } from "@opencode/core/persistent-pty"
+-import { Project } from "@opencode/core/project"
+-import { BlobStore } from "@opencode/core/blob-store"
+-import { VideoGeneration } from "@opencode/core/video-generation"
+-import { Worktree } from "@opencode/core/worktree"
+-import { Session } from "@opencode/core/session"
+-import { Instance } from "@opencode/core/instance/service"
+-import { SessionTransfer } from "@opencode/core/session/transfer"
+-import { InstructionEntry } from "@opencode/core/session/instruction-entry"
+-import { ShellSelect } from "@opencode/core/shell/select"
+-import { Shell } from "@opencode/core/shell"
+-import { Job } from "@opencode/core/job"
+-import { KV } from "@opencode/core/kv"
+-import { Mcp } from "@opencode/core/mcp/index"
+-import { Global } from "@opencode/util/global"
+-import { FSUtil } from "@opencode/util/fs-util"
+-import { InstructionDiscovery } from "@opencode/core/instruction-discovery"
+-import { LocationServiceMap } from "@opencode/core/location-service-map"
+-import { LocationActivity } from "@opencode/core/location-activity"
+-import { ModelsDev } from "@opencode/core/models-dev"
+-import { SessionRestart } from "@opencode/core/session/execution/restart"
+-import { Automation } from "@opencode/core/automation"
+-import { PluginUpdate } from "@opencode/core/plugin/update"
+-import { SdkPlugins } from "@opencode/core/plugin/sdk"
+-import { WellKnown } from "@opencode/core/wellknown"
+-import { Workspace } from "@opencode/core/workspace"
+-import { Watcher } from "@opencode/core/filesystem/watcher"
+-import { FileWatch } from "@opencode/core/filesystem/file-watch"
+-import { HttpRouter } from "effect/http"
+-import { HttpApiBuilder } from "effect/http-api"
+-import { Context, Effect, Layer, Option } from "effect"
+-import { Api } from "./api"
+-import { ServerAuth } from "./auth"
+-import { CorsConfig } from "./cors"
+-import { handlers } from "./handlers"
+-import { authorizationLayer } from "./middleware/authorization"
+-import { schemaErrorLayer } from "./middleware/schema-error"
+-import { defectResponseLayer } from "./middleware/defect-response"
+-import { ServerPairing } from "./pairing"
+-import { layer } from "./location"
+-import { formLocationLayer } from "./middleware/form-location"
+-import { sessionLocationLayer } from "./middleware/session-location"
+-import { ServerInfo } from "./server-info"
+-import type { ServerOptions } from "./options"
+-
+-const applicationServiceNodes = [
+-  App.node,
+-  Global.node,
+-  FSUtil.node,
+-  Database.node,
+-  KV.node,
+-  Bus.node,
+-  // Before the jobs and sessions, so they are released after them: a shutdown's interrupted shell calls and jobs
+-  // still reach the daemon to stop their commands, and a command being created never falls back to spawning.
+-  PersistentPty.node,
+-  // Daemon-run shell commands belong to the server, so a Location closing never takes them down.
+-  Shell.daemonNode,
+-  EventLogger.node,
+-  httpClient,
+-  Job.node,
+-  Project.node,
+-  Project.sweepNode,
+-  Worktree.node,
+-  Session.node,
+-  Instance.node,
+-  SessionTransfer.node,
+-  InstructionEntry.node,
+-  SdkPlugins.node,
+-  PluginUpdate.node,
+-  PermissionSaved.node,
+-  PtyTicket.node,
+-  Credential.node,
+-  WellKnown.node,
+-  ServerPairing.node,
+-  LocationServiceMap.node,
+-  LocationActivity.node,
+-  SessionRestart.node,
+-  Automation.node,
+-  // Its hourly cleanup belongs to the server.
+-  BlobStore.node,
+-  // Its polling fibers belong to the server, not to the request that started them.
+-  VideoGeneration.node,
+-  Workspace.node,
+-  FileWatch.node,
+-] as const
+-const applicationServices = LayerNode.group(applicationServiceNodes)
+-
+-export function createRoutes(
+-  options: ServerOptions = {},
+-  serviceURLs: () => ReadonlyArray<string> = () => [],
+-  overrides: LayerNode.Replacements = [],
+-) {
+-  return makeRoutes(
+-    options.password
+-      ? ServerAuth.Config.configLayer({ password: Option.some(options.password) })
+-      : ServerAuth.Config.layer,
+-    options,
+-    serviceURLs,
+-    overrides,
+-  )
+-}
+-
+-type InstanceNode = (
+-  replacements: () => LayerNode.Replacements,
+-) => LayerNode.Provider<Instance.Service, never, typeof Node.tags.values.global>
+-
+-export function createEmbeddedRoutes(
+-  options: ServerOptions = {},
+-  overrides: LayerNode.Replacements = [],
+-  instances?: InstanceNode,
+-) {
+-  return makeRoutes(ServerAuth.Config.configLayer({ password: Option.none() }), options, () => [], overrides, instances)
+-}
+-
+-function makeRoutes<AuthError, AuthServices>(
+-  auth: Layer.Layer<ServerAuth.Config, AuthError, AuthServices>,
+-  options: ServerOptions,
+-  serviceURLs: () => ReadonlyArray<string>,
+-  // Runtime-profile replacements (e.g. workerd) applied after the standard set, so later entries win.
+-  overrides: LayerNode.Replacements,
+-  instances?: InstanceNode,
+-) {
+-  const standard: LayerNode.Replacements = [
++import * as NativeBudget from "@opencode/core/native-budget"
++import { Database } from "@opencode/core/database/database"
++import { V1Migration } from "@opencode/core/database/v1-migration"
++import { App } from "@opencode/core/app"
++import { LayerNode } from "@opencode/util/effect/layer-node"
++import { Node } from "@opencode/util/effect/app-node"
++import { fetchLayer, httpClient, httpFetch } from "@opencode/util/effect/app-node-platform"
++import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
++import { Bus } from "@opencode/core/bus"
++import { EventLogger } from "@opencode/core/event-logger"
++import { FileSystemSearch } from "@opencode/core/filesystem/search"
++import { Credential } from "@opencode/core/credential"
++import { Config } from "@opencode/core/config"
++import { PermissionSaved } from "@opencode/core/permission/saved"
++import { PtyTicket } from "@opencode/core/pty/ticket"
++import { PersistentPty } from "@opencode/core/persistent-pty"
++import { Project } from "@opencode/core/project"
++import { BlobStore } from "@opencode/core/blob-store"
++import { VideoGeneration } from "@opencode/core/video-generation"
++import { Worktree } from "@opencode/core/worktree"
++import { Session } from "@opencode/core/session"
++import { Instance } from "@opencode/core/instance/service"
++import { SessionTransfer } from "@opencode/core/session/transfer"
++import { InstructionEntry } from "@opencode/core/session/instruction-entry"
++import { ShellSelect } from "@opencode/core/shell/select"
++import { Shell } from "@opencode/core/shell"
++import { Job } from "@opencode/core/job"
++import { KV } from "@opencode/core/kv"
++import { Mcp } from "@opencode/core/mcp/index"
++import { Global } from "@opencode/util/global"
++import { FSUtil } from "@opencode/util/fs-util"
++import { InstructionDiscovery } from "@opencode/core/instruction-discovery"
++import { LocationServiceMap } from "@opencode/core/location-service-map"
++import { LocationActivity } from "@opencode/core/location-activity"
++import { ModelsDev } from "@opencode/core/models-dev"
++import { SessionRestart } from "@opencode/core/session/execution/restart"
++import { Automation } from "@opencode/core/automation"
++import { PluginUpdate } from "@opencode/core/plugin/update"
++import { SdkPlugins } from "@opencode/core/plugin/sdk"
++import { WellKnown } from "@opencode/core/wellknown"
++import { Workspace } from "@opencode/core/workspace"
++import { Watcher } from "@opencode/core/filesystem/watcher"
++import { FileWatch } from "@opencode/core/filesystem/file-watch"
++import { HttpRouter } from "effect/http"
++import { HttpApiBuilder } from "effect/http-api"
++import { Context, Effect, Layer, Option } from "effect"
++import { Api } from "./api"
++import { ServerAuth } from "./auth"
++import { CorsConfig } from "./cors"
++import { handlers } from "./handlers"
++import { authorizationLayer } from "./middleware/authorization"
++import { schemaErrorLayer } from "./middleware/schema-error"
++import { defectResponseLayer } from "./middleware/defect-response"
++import { ServerPairing } from "./pairing"
++import { layer } from "./location"
++import { formLocationLayer } from "./middleware/form-location"
++import { sessionLocationLayer } from "./middleware/session-location"
++import { ServerInfo } from "./server-info"
++import type { ServerOptions } from "./options"
++
++const applicationServiceNodes = [
++  App.node,
++  Global.node,
++  FSUtil.node,
++  Database.node,
++  NativeBudget.node,
++  KV.node,
++  Bus.node,
++  // Before the jobs and sessions, so they are released after them: a shutdown's interrupted shell calls and jobs
++  // still reach the daemon to stop their commands, and a command being created never falls back to spawning.
++  PersistentPty.node,
++  // Daemon-run shell commands belong to the server, so a Location closing never takes them down.
++  Shell.daemonNode,
++  EventLogger.node,
++  httpClient,
++  Job.node,
++  Project.node,
++  Project.sweepNode,
++  Worktree.node,
++  Session.node,
++  Instance.node,
++  SessionTransfer.node,
++  InstructionEntry.node,
++  SdkPlugins.node,
++  PluginUpdate.node,
++  PermissionSaved.node,
++  PtyTicket.node,
++  Credential.node,
++  WellKnown.node,
++  ServerPairing.node,
++  LocationServiceMap.node,
++  LocationActivity.node,
++  SessionRestart.node,
++  Automation.node,
++  // Its hourly cleanup belongs to the server.
++  BlobStore.node,
++  // Its polling fibers belong to the server, not to the request that started them.
++  VideoGeneration.node,
++  Workspace.node,
++  FileWatch.node,
++] as const
++const applicationServices = LayerNode.group(applicationServiceNodes)
++
++export function createRoutes(
++  options: ServerOptions = {},
++  serviceURLs: () => ReadonlyArray<string> = () => [],
++  overrides: LayerNode.Replacements = [],
++) {
++  return makeRoutes(
++    options.password
++      ? ServerAuth.Config.configLayer({ password: Option.some(options.password) })
++      : ServerAuth.Config.layer,
++    options,
++    serviceURLs,
++    overrides,
++  )
++}
++
++type InstanceNode = (
++  replacements: () => LayerNode.Replacements,
++) => LayerNode.Provider<Instance.Service, never, typeof Node.tags.values.global>
++
++export function createEmbeddedRoutes(
++  options: ServerOptions = {},
++  overrides: LayerNode.Replacements = [],
++  instances?: InstanceNode,
++) {
++  return makeRoutes(ServerAuth.Config.configLayer({ password: Option.none() }), options, () => [], overrides, instances)
++}
++
++function makeRoutes<AuthError, AuthServices>(
++  auth: Layer.Layer<ServerAuth.Config, AuthError, AuthServices>,
++  options: ServerOptions,
++  serviceURLs: () => ReadonlyArray<string>,
++  // Runtime-profile replacements (e.g. workerd) applied after the standard set, so later entries win.
++  overrides: LayerNode.Replacements,
++  instances?: InstanceNode,
++) {
++  const standard: LayerNode.Replacements = [
++    ...(options.nativeBudget ? [NativeBudget.node.replace(NativeBudget.configured(options.nativeBudget))] : []),
+     Database.node.replace(Database.configured(options.database)),
+     PersistentPty.node.replace(PersistentPty.configured(options.pty)),
+     Bus.node.replace(Bus.configured({ persist: options.events?.persist })),
+diff --git a/packages/server/src/native-budget-host.ts b/packages/server/src/native-budget-host.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/server/src/native-budget-host.ts
+@@ -0,0 +1,52 @@
++// CLI_OPEN trusted host adapter. Never read this profile from project config or an API.
++import type { Owner } from "@opencode/core/native-budget"
++import { open, realpath } from "node:fs/promises"
++import { constants } from "node:fs"
++import { isAbsolute } from "node:path"
++import { pathToFileURL } from "node:url"
++
++type LiveOwner = Owner & { close(): Promise<void>; abort(): void; reserveRequest: Function; settleRequest: Function }
++const invalid = () => new Error("N09 private host profile unavailable or invalid")
++const object = (value: unknown): Record<string, unknown> => {
++  if (typeof value !== "object" || value === null || Array.isArray(value)) throw invalid()
++  return value as Record<string, unknown>
++}
++const absolute = (value: unknown): string => {
++  if (typeof value !== "string" || !isAbsolute(value)) throw invalid()
++  return value
++}
++export async function openHost(path: string): Promise<LiveOwner> {
++  // The existing ledger intentionally requires POSIX locking and private files.
++  if (!process.getuid || !isAbsolute(path) || await realpath(path) !== path) throw invalid()
++  const fd = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
++  let value: Record<string, unknown>
++  try {
++    const stat = await fd.stat()
++    if (!stat.isFile() || stat.uid !== process.getuid() || (stat.mode & 0o777) !== 0o600 ||
++        stat.nlink !== 1 || stat.size < 2 || stat.size > 16384) throw invalid()
++    const data = Buffer.alloc(16385)
++    const { bytesRead } = await fd.read(data, 0, data.length, 0)
++    if (bytesRead !== stat.size) throw invalid()
++    value = object(JSON.parse(data.subarray(0, bytesRead).toString("utf8")))
++  } finally { await fd.close() }
++  if (Object.keys(value).sort().join(",") !== "client,profile,python,script,state") throw invalid()
++  const client = absolute(value.client)
++  const script = absolute(value.script)
++  const python = absolute(value.python)
++  const state = absolute(value.state)
++  for (const source of [client, script, python]) {
++    if (await realpath(source) !== source) throw invalid()
++  }
++  const profile = object(value.profile)
++  // The private Python owner performs authoritative validation of every cap and identity.
++  // No automatic new profile on restart or failure.
++  const module = await import(pathToFileURL(client).href)
++  if (typeof module.openNativeOwner !== "function") throw invalid()
++  const owner = await module.openNativeOwner({ python, script, state, profile })
++  if (["reserveEffect", "settleEffect", "reserveRequest", "settleRequest", "close", "abort"].some(
++      (name) => typeof owner?.[name] !== "function")) {
++    if (typeof owner?.abort === "function") owner.abort()
++    throw invalid()
++  }
++  return owner
++}
+diff --git a/packages/cli/src/services/server-connection.ts b/packages/cli/src/services/server-connection.ts
+--- a/packages/cli/src/services/server-connection.ts
++++ b/packages/cli/src/services/server-connection.ts
+@@ -28,7 +28,8 @@
+   const serverFlag = yield* Effect.serviceOption(ServerFlag).pipe(Effect.map(Option.flatten))
+   const standaloneFlag = yield* Effect.serviceOption(StandaloneFlag)
+   const server = args.server ?? Option.getOrUndefined(serverFlag)
+-  const standalone = args.standalone ?? Option.getOrElse(standaloneFlag, () => false)
++  const budgeted = process.env.CLI_OPEN_N09_PROFILE !== undefined
++  const standalone = budgeted || (args.standalone ?? Option.getOrElse(standaloneFlag, () => false))
+   if (server !== undefined && standalone)
+     return yield* Effect.fail(new Error("--server and --standalone cannot be combined"))
+   if (server !== undefined) {
+diff --git a/packages/cli/src/server-process.ts b/packages/cli/src/server-process.ts
+--- a/packages/cli/src/server-process.ts
++++ b/packages/cli/src/server-process.ts
+@@ -46,7 +46,11 @@
+ })
+ 
+ const processEffect = Effect.fnUntraced(function* (options: Options) {
+-  const inherited = process.env.OPENCODE_PTY_HANDOFF
++  const budgetProfile = process.env.CLI_OPEN_N09_PROFILE
++  delete process.env.CLI_OPEN_N09_PROFILE
++  if (budgetProfile !== undefined && (options.mode !== "stdio" || (options.hostname && options.hostname !== "127.0.0.1")))
++    return yield* Effect.fail(new Error("N09 requires a private standalone loopback server"))
++  const inherited = process.env.OPENCODE_PTY_HANDOFF
+   delete process.env.OPENCODE_PTY_HANDOFF
+   const handoff =
+     inherited === undefined
+@@ -81,7 +85,12 @@
+       // Keep a package-manager or curl install replaceable while the service runs; Desktop updates its own copy.
+       if (options.mode === "service" && process.platform === "win32" && RetainedImage.installed(global.home))
+         yield* RetainedImage.retain(global.cache, "service")
+-      const { start } = yield* Effect.promise(() => import("@opencode/server/process"))
++      const { start } = yield* Effect.promise(() => import("@opencode/server/process"))
++      const nativeBudget = budgetProfile === undefined ? undefined : yield* Effect.acquireRelease(
++        Effect.tryPromise({ try: async () => (await import("@opencode/server/native-budget-host")).openHost(budgetProfile),
++          catch: () => new Error("N09 private host startup failed") }),
++        (owner) => Effect.promise(async () => { try { await owner.close() } catch { owner.abort() } }),
++      )
+       const environmentPassword = yield* Env.password
+       // Keep the lease credential out of the environment inherited by tools.
+       if (options.mode === "stdio") {
+@@ -108,8 +117,9 @@
+           hostname,
+           port,
+           cors: options.cors ?? config.cors,
+-          password,
+-          pty: { handoff },
++          password,
++          nativeBudget,
++          pty: { handoff },
+           simulation: truthy(process.env.OPENCODE_SIMULATE),
+           database: {
+             path: databasePath(global.data),

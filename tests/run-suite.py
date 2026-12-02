@@ -162,7 +162,7 @@ def native_budget_candidate(bun):
     """Check the exact pin; execute the candidate only in disposable hosted CI."""
     sdk = ROOT / ".fase1/opencode"
     patches = [str(ROOT / "implementacion/native-integration" / name) for name in
-               ("n09-tool-admission.patch", "n09-wire-admission.patch")]
+               ("n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch")]
     if not (sdk / ".git").exists():
         print("SKIP N09 candidate patch: Git SDK checkout unavailable", flush=True)
         return
