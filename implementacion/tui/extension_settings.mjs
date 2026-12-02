@@ -1,0 +1,29 @@
+// Preferences are UI intent, never an admission, permission or credential.
+const bounded = (value,min,max,fallback) =>
+  Number.isSafeInteger(value) && value>=min && value<=max ? value : fallback
+export function readSettings(value) {
+  const input=value && typeof value==="object" && !Array.isArray(value) ? value : {}
+  return {
+    metrics:input.metrics===true, memory:input.memory===true, delegate:input.delegate===true,
+    economy:input.economy===true, tokenMetrics:input.tokenMetrics===true,
+    sourceDiscovery:input.sourceDiscovery===true,
+    accountRequests:bounded(input.accountRequests,1,8,8),
+    accountSeconds:bounded(input.accountSeconds,1,300,300),
+    accountOutput:bounded(input.accountOutput,512,32768,8192),
+  }
+}
+export function nativePolicy(value) {
+  const p=readSettings(value)
+  return {economy:p.economy,tokenMetrics:p.tokenMetrics,sourceDiscovery:p.sourceDiscovery}
+}
+export function accountLimits(value, ceiling) {
+  const p=readSettings(value)
+  const cap=ceiling ?? {}
+  return {
+    requests:Math.min(p.accountRequests,bounded(cap.requests,1,8,8)),
+    seconds:Math.min(p.accountSeconds,bounded(cap.seconds,1,300,300)),
+    output:Math.min(p.accountOutput,bounded(cap.output,512,32768,8192)),
+  }
+}
+export const settingStatus=(desired,active)=>
+  (desired?"on":"off")+" saved / "+(active?"on":"off")+" selected at launch"

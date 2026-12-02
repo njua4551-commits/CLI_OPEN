@@ -9,7 +9,10 @@ function fixture(action, prompts = [], selections = [], approvals = [], recommen
     options: { runtime: "/runtime", project: "/project", reports: "/reports",
       profile: "/profile", localProfile: "/local.json", home: "/home/user", memoryState: "/state", ...displayOptions },
     keymap: { layer: factory => { commands = factory().commands } },
-    ui: { toast: { show: value => toasts.push(value) }, dialog: {
+    ...(displayOptions.storageFixture ? {storage:displayOptions.storageFixture} : {}),
+    ...(displayOptions.dataFixture ? {data:displayOptions.dataFixture} : {}),
+    ui: { ...(displayOptions.routeFixture ? {router:{current:()=>displayOptions.routeFixture}} : {}),
+      toast: { show: value => toasts.push(value) }, dialog: {
       select: async () => action.shift() ?? selections.shift(),
       prompt: async () => prompts.shift(),
       confirm: async () => approvals.shift(),
@@ -656,4 +659,71 @@ test("native memory location rejects other projects and workspaces", async()=>{
   assert.equal(nativeMemoryProject(context),undefined)
   owner=undefined
   assert.equal(nativeMemoryProject(context),undefined)
+})
+
+test("N17 persists safe preferences using the existing native store and applies only after confirmation", async () => {
+  let saved
+  const storageFixture={store(key,options){
+    assert.equal(key,"preferences-v1")
+    saved ??= {...options.initial}
+    return [saved,async mutation=>mutation(saved)]
+  }}
+  const opts={nativeExtension:true,localProfile:null,nativePolicy:{economy:false,tokenMetrics:false,sourceDiscovery:false},
+    accountLimits:{requests:6,seconds:240,output:4096},storageFixture,routeFixture:{type:"home"}}
+  const first=fixture(["economy","tokenMetrics","sourceDiscovery","accountRequests","accountSeconds","accountOutput","back"],
+    ["3","90","2048"],[],[],"ok",undefined,opts)
+  await first.open()
+  assert.equal(first.calls.length,0)
+  assert.equal(first.handoffs.length,0)
+  assert.deepEqual([saved.economy,saved.tokenMetrics,saved.sourceDiscovery],[true,true,true])
+  assert.deepEqual([saved.accountRequests,saved.accountSeconds,saved.accountOutput],[3,90,2048])
+  await first.dispose()
+  const denied=fixture(["apply-native"],[],[],[false],"ok",undefined,opts)
+  await denied.open()
+  assert.equal(denied.handoffs.length,0)
+  assert.equal(denied.calls.length,0)
+  const second=fixture(["policy-status","apply-native"],[],[],[true],"ok",undefined,opts)
+  await second.open()
+  assert.equal(second.calls.length,0)
+  assert.match(second.alerts[0].message,/pinned original/)
+  assert.deepEqual(second.handoffs,[{action:"native-policy",economy:true,tokenMetrics:true,sourceDiscovery:true,approved:true}])
+  const active={...opts,nativePolicy:{economy:true,tokenMetrics:true,sourceDiscovery:true}}
+  const disabled=fixture(["economy","tokenMetrics","sourceDiscovery","apply-native"],[],[],[true],"ok",undefined,active)
+  await disabled.open()
+  assert.deepEqual(disabled.handoffs,[{action:"native-policy",economy:false,tokenMetrics:false,sourceDiscovery:false,approved:true}])
+  assert.equal(disabled.calls.length,0)
+})
+
+test("N17 account settings narrow real handoff limits and never grant disclosure without launch approval", async () => {
+  const opts={nativeExtension:true,localProfile:null,nativePolicy:{economy:false,tokenMetrics:false,sourceDiscovery:false},
+    accountLimits:{requests:4,seconds:200,output:4096}}
+  const chosen=fixture(["accountRequests","accountSeconds","accountOutput","memory","start"],["2","100","1024"],["fixture"],[true],"ok",undefined,opts)
+  await chosen.open()
+  assert.equal(chosen.calls.length,1)
+  assert.deepEqual(chosen.handoffs,[{action:"start",model:"fixture",files:[],skills:[],memory:true,delegate:false,
+    approved:true,limits:{requests:2,seconds:100,output:1024}}])
+  const no=fixture(["memory","start"],[],["fixture"],[false],"ok",undefined,opts)
+  await no.open()
+  assert.equal(no.handoffs.length,0)
+  const tooHigh=fixture(["accountRequests"],["5"],[],[],"ok",undefined,opts)
+  await tooHigh.open()
+  assert.equal(tooHigh.handoffs.length,0)
+  assert.equal(tooHigh.calls.length,0)
+  assert(tooHigh.toasts.some(t=>t.variant==="error"))
+})
+
+test("N17 refuses runtime restart when native work is running and previews policy without applying it",async()=>{
+  const opts={nativeExtension:true,localProfile:null,nativePolicy:{economy:false,tokenMetrics:false,sourceDiscovery:false},
+    routeFixture:{type:"session",sessionID:"ses_fixture"},dataFixture:{session:{
+      get:id=>({id}),status:()=>"running",pending:{list:()=>[]}}}}
+  const x=fixture(["economy","apply-native"],[],[],[true],"ok",undefined,opts)
+  await x.open()
+  assert.equal(x.handoffs.length,0)
+  assert.equal(x.calls.length,0)
+  assert(x.toasts.some(t=>t.variant==="error"))
+  const y=fixture(["reasoning-config","low","back"],["provider","model"],[],[],"ok",undefined,opts)
+  await y.open()
+  assert.equal(y.calls.length,1)
+  assert.deepEqual(y.calls[0].argv,["native-reasoning-config","--provider=provider","--model=model","--max-effort=low"])
+  assert.equal(y.handoffs.length,0)
 })

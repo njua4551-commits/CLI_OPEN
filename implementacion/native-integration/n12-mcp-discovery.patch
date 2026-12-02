@@ -90,7 +90,7 @@ diff --git a/packages/core/test/mcp-attach.test.ts b/packages/core/test/mcp-atta
 +      sessionID: Session.ID.make("ses_n12_fixture"), ...toolIdentity,
 +      call: { type: "tool-call", id: "call_n16_direct", name: "fixture_lookup_2499", input: {} },
 +    })
-+    expect(directAllowed.output?.output).toBe(allowed.output?.output)
++    expect(directAllowed.output).toBe(allowed.output?.output)
 +    const definitionBytes = (set: Tool.Snapshot) => Buffer.byteLength(JSON.stringify(set.definitions))
 +    const directExposureBytes = definitionBytes(direct)
 +    const progressiveExposureBytes = definitionBytes(snapshot) + Buffer.byteLength(initial) +

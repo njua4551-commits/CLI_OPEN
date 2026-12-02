@@ -1,5 +1,10 @@
 # Security model
 
+## N17 settings boundary
+
+Native preferences are operator UI intent, never an authorization or a model-accessible security authority. Runtime policy changes require the ordinary native launcher, a confirmed private one-shot handoff, strict typed fields, and the verified runtime; no scoped N09/N10/N11 session may degrade to ordinary execution. Account limit preferences are checked again by the launcher and can only narrow its authorized ceiling. Source/skill selections, pairing credentials, permissions, account login and memory disclosure are not persisted as grants. Review fragments do not change server configuration. Ordinary native startup and permissions remain the responsibility of OpenCode; saved preferences and launcher-selected settings are not qualification evidence.
+
+
 ## N16 token-economy boundary
 
 The opt-in native source optimizer only removes adjacent identical plain nonempty system text parts; metadata, cache boundaries, permissions, user messages, tool calls and native foreground compaction are retained. Speculative background precompute may be disabled by the owner; no new inference or budget bypass is authorized. Numeric observations of prepared/encoded payloads and terminal usage are not verified billing. Missing usage is unknown, not zero. The N09 reservation and settlement authority is unchanged. The ordinary upstream release launcher rejects supervised or N16 flags rather than dropping them. Do not infer real token savings from synthetic fixture or JSON byte counts.

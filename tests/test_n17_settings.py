@@ -1,0 +1,107 @@
+"""N17 native settings host boundary, without network, models, or real terminal."""
+import json
+from pathlib import Path
+import runpy
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+TUI = runpy.run_path(str(ROOT / "implementacion/supervisor/tui.py"))
+
+
+def request(economy=False, tokenMetrics=False, sourceDiscovery=False):
+    return {"action": "native-policy", "economy": economy, "tokenMetrics": tokenMetrics,
+            "sourceDiscovery": sourceDiscovery, "approved": True}
+
+
+class NativeSettingsTest(unittest.TestCase):
+    def test_policy_selection_only_changes_fixed_flags_and_never_replays_session(self):
+        options = SimpleNamespace(continue_session=True, session_id="ses_old", native_session_requests=4)
+        select = TUI["apply_native_policy"]
+        selected = select(options, request(economy=True, tokenMetrics=True))
+        self.assertEqual(TUI["native_policy_selection"](selected),
+                         {"economy": True, "tokenMetrics": True, "sourceDiscovery": False})
+        self.assertFalse(selected.continue_session)
+        self.assertIsNone(selected.session_id)
+        self.assertEqual(selected.native_session_requests, 4)
+        self.assertTrue(options.continue_session)
+        self.assertFalse(any(TUI["native_policy_selection"](select(selected, request())).values()))
+        for bad in ({**request(), "approved": False}, {**request(), "economy": 1},
+                    {**request(), "model": "other"}, {**request(), "sourceDiscovery": "on"}):
+            with self.assertRaises(ValueError):
+                select(options, bad)
+        for scope in ({"native_budget_profile": Path("budget")}, {"native_review_plan": Path("review")},
+                      {"native_selected_skill": ["skill"]}, {"native_account_composer": True},
+                      {"native_composer": True}, {"local_profile": "local"}, {"native_only": True}):
+            with self.assertRaises(ValueError):
+                select(SimpleNamespace(**scope), request(economy=True))
+
+    def test_account_settings_cannot_increase_operator_bound_or_forge_types(self):
+        options = SimpleNamespace(native_session_requests=4, native_session_seconds=200,
+                                  native_session_output_tokens=4096)
+        validate = TUI["approved_account_limits"]
+        self.assertEqual(validate(options, {}), {"requests": 4, "seconds": 200, "output": 4096})
+        self.assertEqual(validate(options, {"limits": {"requests": 2, "seconds": 100, "output": 1024}}),
+                         {"requests": 2, "seconds": 100, "output": 1024})
+        for limits in ({"requests": 5, "seconds": 100, "output": 1024},
+                       {"requests": True, "seconds": 100, "output": 1024},
+                       {"requests": 2, "seconds": 201, "output": 1024},
+                       {"requests": 2, "seconds": 100, "output": 4097},
+                       {"requests": 2, "seconds": 100, "output": 511},
+                       {"requests": 2, "seconds": 100, "output": 1024, "permission": True}):
+            with self.assertRaises(ValueError):
+                validate(options, {"limits": limits})
+
+    def test_native_launcher_handoff_applies_and_disables_source_route(self):
+        import os
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            reports = root / "reports"
+            reports.mkdir(mode=0o700)
+            path = reports / "account-launch.json"
+            options = SimpleNamespace(continue_session=False, session_id="ses_fixture")
+            calls = []
+
+            def handoff(value):
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w") as stream:
+                    json.dump(value, stream)
+
+            def original(argv, **kwargs):
+                data = json.loads(kwargs["env"]["OPENCODE_CLI_CONFIG_CONTENT"])
+                config = data["plugins"][-1]["options"]
+                calls.append(("original", argv[1:], config["nativePolicy"]))
+                if len(calls) == 1:
+                    handoff(request(economy=True))
+                return SimpleNamespace(returncode=0)
+
+            def source(selected, project, *, settings):
+                calls.append(("source", TUI["native_session_arguments"](selected, ordinary=True), settings[2]))
+                self.assertEqual(settings[0], reports)
+                handoff(request())
+                return 0
+
+            def load(path):
+                if path.endswith("/runtime.py"):
+                    return {"launch_selected": source}
+                if path.endswith("/chatgpt_text.py"):
+                    return {"invoke": lambda *args: self.fail("unexpected account call")}
+                self.fail("unexpected module load: " + path)
+
+            with patch("runpy.run_path", side_effect=load), patch("subprocess.run", side_effect=original), \
+                    patch.dict(os.environ, {"HOME": folder, "OPENCODE_CLI_CONFIG_CONTENT": "{}"}, clear=True):
+                result = TUI["account_menu"](options, lambda: {"ready_for_integration_tests": True},
+                    root / "opencode", root / "project", root / "profile", None, None, reports, native=True)
+            self.assertEqual(result, 0)
+            self.assertEqual(calls, [
+                ("original", ["--session", "ses_fixture"], {"economy": False, "tokenMetrics": False, "sourceDiscovery": False}),
+                ("source", [], {"economy": True, "tokenMetrics": False, "sourceDiscovery": False}),
+                ("original", [], {"economy": False, "tokenMetrics": False, "sourceDiscovery": False}),
+            ])
+            self.assertFalse(path.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

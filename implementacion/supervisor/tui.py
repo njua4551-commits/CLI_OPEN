@@ -103,7 +103,8 @@ def parse_cli_jsonc(source):
     return result
 
 
-def native_extension_environment(root, project, reports, profile, environ, *, show_context_metrics=False):
+def native_extension_environment(root, project, reports, profile, environ, *, show_context_metrics=False,
+                                 native_policy=None, account_limits=None):
     """An additive native client overlay, not an isolated supervised host.
 
     Inherit the operator's normal OpenCode configuration, provider credentials,
@@ -134,6 +135,10 @@ def native_extension_environment(root, project, reports, profile, environ, *, sh
         "memoryState":str(Path(env.get("XDG_STATE_HOME") or home/".local/state").resolve()),
         "profile":str(profile),"localProfile":None,"nativeExtension":True,
         "showContextMetrics":show_context_metrics is True}}]
+    if native_policy is not None:
+        overlay["plugins"][-1]["options"]["nativePolicy"] = native_policy
+    if account_limits is not None:
+        overlay["plugins"][-1]["options"]["accountLimits"] = account_limits
     env["OPENCODE_CLI_CONFIG_CONTENT"] = json.dumps(overlay,ensure_ascii=False)
     return env
 
@@ -230,7 +235,20 @@ def launch(options, check_runtime):
         if (getattr(options, "native_review_plan", None) is not None or os.environ.get("CLI_OPEN_N09_PROFILE") is not None
                 or os.environ.get("CLI_OPEN_N10_HOST") is not None):
             raise ValueError("N09/N10 cannot fall back to the unbound N11 TUI")
-        return runpy.run_path(str(ROOT / "implementacion/native-integration/n09/runtime.py"))["launch_selected"](options, project)
+        if selected_skills:
+            # Do not restart a source selection that carries approved documents.
+            return runpy.run_path(str(ROOT / "implementacion/native-integration/n09/runtime.py"))["launch_selected"](options, project)
+        reports = Path(tempfile.mkdtemp(prefix="cli-open-tui-reports-", dir="/tmp")).resolve()
+        if reports.is_relative_to(project) or reports.is_relative_to(ROOT):
+            reports.rmdir()
+            raise ValueError("Private reports must be outside the project and runtime.")
+        pins = json.loads((ROOT / "implementacion/pins.json").read_text())
+        binary = ROOT / ".fase1" / pins["opencode"]["relative"]
+        try:
+            return account_menu(options, check_runtime, binary, project,
+                                (Path.home()/".cli-open-chatgpt").resolve(), None, None, reports, native=True)
+        finally:
+            print("CLI_OPEN reports: " + str(reports), file=sys.stderr)
     if (getattr(options, "native_review_plan", None) is not None
             and getattr(options, "native_budget_profile", None) is None):
         raise ValueError("N10 review plan requires the private native budget candidate")
@@ -318,6 +336,62 @@ def launch(options, check_runtime):
         print("CLI_OPEN reports: " + str(reports), file=sys.stderr)
 
 
+def native_policy_selection(options):
+    return {"economy": getattr(options, "native_token_economy", False) is True,
+            "tokenMetrics": getattr(options, "native_token_metrics", False) is True,
+            "sourceDiscovery": getattr(options, "native_code_mode", False) is True}
+
+
+def apply_native_policy(options, data):
+    """Only an ordinary native launcher can call this after an explicit handoff."""
+    from types import SimpleNamespace
+    keys = {"action", "economy", "tokenMetrics", "sourceDiscovery", "approved"}
+    if (not isinstance(data, dict) or set(data) != keys or data["action"] != "native-policy"
+            or data["approved"] is not True
+            or any(type(data[k]) is not bool for k in keys - {"action"})):
+        raise ValueError("Invalid native policy selection.")
+    if (getattr(options, "native_budget_profile", None) or getattr(options, "native_review_plan", None)
+            or getattr(options, "native_selected_skill", []) or getattr(options, "native_account_composer", False)
+            or getattr(options, "native_composer", False) or getattr(options, "local_profile", None)
+            or getattr(options, "profile", None) or getattr(options, "account_menu", False)
+            or getattr(options, "native_only", False) or getattr(options, "native_release_archive", None)):
+        raise ValueError("Native policy restart cannot change an authorized or isolated session.")
+    selected = SimpleNamespace(**vars(options))
+    selected.native_token_economy = data["economy"]
+    selected.native_token_metrics = data["tokenMetrics"]
+    selected.native_code_mode = data["sourceDiscovery"]
+    # Never replay a startup-selected session on a policy change.
+    selected.continue_session = False
+    selected.session_id = None
+    return selected
+
+
+def account_limit_ceiling(options):
+    defaults = (("requests", "native_session_requests", 1, 8, 8),
+                ("seconds", "native_session_seconds", 1, 300, 300),
+                ("output", "native_session_output_tokens", 512, 32768, 8192))
+    result = {}
+    for key, name, low, high, fallback in defaults:
+        value = getattr(options, name, fallback)
+        if type(value) is not int or value < low:
+            raise ValueError("Invalid supervised account launcher limit.")
+        result[key] = min(value, high)
+    return result
+
+
+def approved_account_limits(options, data):
+    ceiling = account_limit_ceiling(options)
+    if "limits" not in data:
+        return ceiling
+    limits = data["limits"]
+    if not isinstance(limits, dict) or set(limits) != set(ceiling):
+        raise ValueError("Invalid account limit selection.")
+    for key, low in (("requests", 1), ("seconds", 1), ("output", 512)):
+        if type(limits[key]) is not int or not low <= limits[key] <= ceiling[key]:
+            raise ValueError("Account selection exceeds launcher bounds.")
+    return limits
+
+
 def account_menu(options,check_runtime,binary,project,profile,home,workspace,reports,*,native=False):
     """An operator-only TUI handoff; OAuth stays in the existing owner."""
     import re
@@ -335,33 +409,57 @@ def account_menu(options,check_runtime,binary,project,profile,home,workspace,rep
             if (not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid()
                     or info.st_nlink!=1 or info.st_mode&0o077 or not 1<=info.st_size<=16384):
                 raise ValueError("Invalid account menu handoff.")
-            data=json.loads(source.read(16385))
+            def unique(pairs):
+                result = {}
+                for key, value in pairs:
+                    if key in result:
+                        raise ValueError("Duplicate menu handoff field.")
+                    result[key] = value
+                return result
+            data=json.loads(source.read(16385), object_pairs_hook=unique)
         handoff.unlink()
         return data
     # No silent login or inference. The launcher may reopen after explicit
     # login; a normal TUI exit exits the supervisor.
-    for _ in range(4):
+    current = SimpleNamespace(**vars(options))
+    for index in range(4):
         if native:
-            env=native_extension_environment(ROOT,project,reports,profile,os.environ,
-                                             show_context_metrics=getattr(options,"show_context_metrics",False))
-            # The selection is an explicit startup request, not a replay on menu reopen.
-            args = native_session_arguments(options, ordinary=True) if _ == 0 else []
-            result=subprocess.run([str(binary), *args],cwd=project,env=env,check=False)
+            policy = native_policy_selection(current)
+            if index:
+                current.continue_session = False
+                current.session_id = None
+            if any(policy.values()):
+                runtime = runpy.run_path(str(ROOT / "implementacion/native-integration/n09/runtime.py"))
+                code = runtime["launch_selected"](current, project, settings=(reports, profile, policy, account_limit_ceiling(options)))
+            else:
+                if not check_runtime()["ready_for_integration_tests"]:
+                    raise ValueError("Pinned runtime is not ready; no automatic fallback.")
+                env=native_extension_environment(ROOT,project,reports,profile,os.environ,
+                    show_context_metrics=getattr(current,"show_context_metrics",False),
+                    native_policy=policy, account_limits=account_limit_ceiling(options))
+                args = native_session_arguments(current, ordinary=True)
+                code=subprocess.run([str(binary), *args],cwd=project,env=env,check=False).returncode
         else:
             env=launch_config(ROOT,project,home,reports,profile,None,os.environ,account_launcher=True)
-            result=subprocess.run([str(binary),"--standalone"],cwd=workspace,env=env,check=False)
-        if result.returncode:
-            return result.returncode
+            code=subprocess.run([str(binary),"--standalone"],cwd=workspace,env=env,check=False).returncode
+        if code:
+            return code
         data=read_handoff()
         if data is None:
             return 0
+        if isinstance(data, dict) and data.get("action") == "native-policy":
+            if not native:
+                raise ValueError("Runtime policy changes require the ordinary native launcher.")
+            current = apply_native_policy(current, data)
+            continue
         if data=={"action":"login"}:
             try:
                 auth["invoke"](SimpleNamespace(command="chatgpt-login",profile=profile,seconds=300))
             except (ValueError,OSError) as error:
                 print(str(error),file=sys.stderr)
             continue
-        if (not isinstance(data,dict) or set(data)!={"action","model","files","skills","memory","delegate","approved"}
+        fields = {"action","model","files","skills","memory","delegate","approved"}
+        if (not isinstance(data,dict) or set(data) not in (fields, fields | {"limits"})
                 or data["action"]!="start" or data["approved"] is not True or
                 not isinstance(data["model"],str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",data["model"])
                 or not isinstance(data["files"],list) or len(data["files"])>8
@@ -372,7 +470,12 @@ def account_menu(options,check_runtime,binary,project,profile,home,workspace,rep
             raise ValueError("Invalid account model/scope selection.")
         # The native launcher independently checks model catalog, private
         # profile, source paths and resources before admitting any request.
+        limits = approved_account_limits(options, data)
         selected=SimpleNamespace(**vars(options))
+        # A separate supervised account session cannot inherit a source policy route.
+        selected.native_token_economy = False
+        selected.native_token_metrics = False
+        selected.native_code_mode = False
         selected.account_menu=False
         selected.continue_session=False
         selected.session_id=None
@@ -386,6 +489,8 @@ def account_menu(options,check_runtime,binary,project,profile,home,workspace,rep
         selected.approve_account_context=bool(data["files"] or data["skills"])
         selected.approve_chatgpt=True
         selected.accept_plan_output=True
-        selected.native_session_requests=min(options.native_session_requests,8)
+        selected.native_session_requests=limits["requests"]
+        selected.native_session_seconds=limits["seconds"]
+        selected.native_session_output_tokens=limits["output"]
         return launch(selected,check_runtime)
     raise ValueError("Account menu restart limit reached.")

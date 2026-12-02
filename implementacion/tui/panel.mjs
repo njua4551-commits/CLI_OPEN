@@ -1,4 +1,5 @@
 import {pairActions} from "./pair_actions.mjs"
+import { readSettings, nativePolicy, accountLimits, settingStatus } from "./extension_settings.mjs"
 // Native TUI command palette adapter; no replacement renderer or model tool.
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
@@ -239,11 +240,15 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
   let showContextMetrics = config.showContextMetrics === true
   // The ordinary native UI retains its own providers, tools and permissions.
   // Preferences here affect only explicitly launched CLI_OPEN sessions.
-  const initialPreferences = {metrics:showContextMetrics,memory:false,delegate:false}
-  const [preferences,updatePreferences] = config.nativeExtension && context.storage?.store
+  const initialPreferences = readSettings({metrics:showContextMetrics})
+  const persistent = config.nativeExtension && typeof context.storage?.store === "function"
+  const [preferences,updatePreferences] = persistent
     ? context.storage.store("preferences-v1",{initial:initialPreferences})
     : [initialPreferences, async mutation=>mutation(initialPreferences)]
-  if(config.nativeExtension) showContextMetrics=preferences.metrics===true
+  if(config.nativeExtension) showContextMetrics=readSettings(preferences).metrics
+  // The active projection comes from the launcher, not a preference or a model.
+  const launchedPolicy = nativePolicy(config.nativePolicy)
+  let settingsBusy = false
   let approvedFiles=[],approvedSkills=[]
   const notify = (message, variant = "info") => context.ui.toast.show({ title: "CLI_OPEN", message, variant })
   const ask = async (title, description, value, optional = false) => {
@@ -631,13 +636,17 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     async accountStart() {
       const selected=await model()
       if(config.nativeExtension){
-        const memory=preferences.memory===true,delegate=preferences.delegate===true
+        const desired=readSettings(preferences)
+        const {memory,delegate}=desired
+        const limits=accountLimits(desired,config.accountLimits)
         await confirm("Start supervised ChatGPT with "+selected+
-          ". Up to 8 requests. Selected files: "+approvedFiles.length+
+          ". Up to "+limits.requests+" requests, "+limits.seconds+" seconds, "+
+          limits.output+" reported output tokens (stop threshold, not a strict upstream cap). Selected files: "+approvedFiles.length+
           ", skills: "+approvedSkills.length+", memory disclosure: "+(memory?"on":"off")+
           ", analysis workers: "+(delegate?"auto":"off")+
-          ". Only approved sources may be sent; no shell or writes. No strict upstream output cap.")
-        handoff(config,{action:"start",model:selected,files:[...approvedFiles],skills:[...approvedSkills],memory,delegate,approved:true},context)
+          ". Only approved sources may be sent; no shell or writes.")
+        handoff(config,{action:"start",model:selected,files:[...approvedFiles],skills:[...approvedSkills],memory,delegate,approved:true,
+          ...(config.accountLimits ? {limits} : {})},context)
         return
       }
       const chosen=relativeFiles(await ask("Approved project files","Optional comma-separated relative files (up to 8); immutable read-only snapshots may be sent to ChatGPT.","",true),true)
@@ -951,12 +960,28 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
   }
   async function extensionSettings(){
     for(;;){
-      const choice=await select("CLI_OPEN — optional extensions",[
+      const desired=readSettings(preferences)
+      const choice=await select("CLI_OPEN Settings — "+(persistent?"saved preferences":"session preferences"),[
         {title:"Native session and history",value:"native-session",description:"Read the active native session cache without copying messages"},
         {title:"Native project memory",value:"native-memory",description:"Retrieve, save or forget locally; manual disclosure only"},
-        {title:"Context diagnostics: "+(preferences.metrics?"on":"off"),value:"metrics",description:"Display measurements in supervised reports"},
-        {title:"Selective project memory: "+(preferences.memory?"on":"off"),value:"memory",description:"Preference for supervised ChatGPT; disclosure confirmed at launch"},
-        {title:"Automatic analysis workers: "+(preferences.delegate?"on":"off"),value:"delegate",description:"Optional extra account requests in supervised sessions"},
+        {title:"Context diagnostics: "+(desired.metrics?"on":"off"),value:"metrics",description:"Display measurements in supervised reports"},
+        {title:"Selective project memory: "+(desired.memory?"on":"off"),value:"memory",description:"Preference for supervised ChatGPT; disclosure confirmed at launch"},
+        {title:"Automatic analysis workers: "+(desired.delegate?"on":"off"),value:"delegate",description:"Optional extra account requests in supervised sessions"},
+        ...(config.nativePolicy ? [
+          {title:"Token economy: "+settingStatus(desired.economy,launchedPolicy.economy),value:"economy",description:"Native context and speculative compaction policy"},
+          {title:"Native token metrics: "+settingStatus(desired.tokenMetrics,launchedPolicy.tokenMetrics),value:"tokenMetrics",description:"Numeric native observations, not billing"},
+          {title:"Prefer patched source for MCP discovery: "+settingStatus(desired.sourceDiscovery,launchedPolicy.sourceDiscovery),value:"sourceDiscovery",description:"Select patched native runtime; tool availability still follows native config"},
+          {title:"Apply native runtime preferences",value:"apply-native",description:"Explicitly reopen native UI using verified source or pinned original; no session replay"},
+          {title:"Runtime policy status",value:"policy-status",description:"Compare saved preferences with launcher-selected settings; not provider qualification"},
+          {title:"Review native adaptive reasoning configuration",value:"reasoning-config",description:"Generate a model-specific native config fragment; not applied"},
+          {title:"Review native delegation configuration",value:"delegation-config",description:"Generate an off/manual policy fragment; no automatic delegation"},
+          {title:"Review native context plugin configuration",value:"context-config",description:"Generate the original-engine context policy fragment; not applied"},
+        ]:[]),
+        ...(config.accountLimits ? [
+          {title:"Account request limit: "+accountLimits(desired,config.accountLimits).requests,value:"accountRequests",description:"Cap for next explicitly approved ChatGPT session"},
+          {title:"Account lifetime: "+accountLimits(desired,config.accountLimits).seconds+" s",value:"accountSeconds",description:"Cap for next session"},
+          {title:"Account output stop threshold: "+accountLimits(desired,config.accountLimits).output,value:"accountOutput",description:"Reported output threshold, not upstream hard limit"},
+        ]:[]),
         {title:"Read / Code Mode scope ("+approvedFiles.length+" files)",value:"files",description:"Optional selected files for the supervised session"},
         {title:"Skill scope ("+approvedSkills.length+" skills)",value:"skills",description:"Optional authorized local skill documents"},
         {title:"Connect supervised ChatGPT",value:"login",description:"Separate supervised OAuth profile; native /connect is unchanged"},
@@ -975,9 +1000,51 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
               "\nCached pending entries: "+(observation.cachedPending ?? "unknown")+
               "\nCounts are not proof of complete history. Ordinary sessions do not yet enforce CLI_OPEN supervised budgets."
             : "No active native session available in the current view. Open a session using the original OpenCode session selector."})
-      }else if(["metrics","memory","delegate"].includes(choice)){
+      }else if(["metrics","memory","delegate","economy","tokenMetrics","sourceDiscovery"].includes(choice)){
         await updatePreferences(draft=>{draft[choice]=draft[choice]!==true})
-        showContextMetrics=preferences.metrics===true
+        showContextMetrics=readSettings(preferences).metrics
+      }else if(choice==="policy-status"){
+        const next=nativePolicy(desired)
+        await dialog.alert({title:"Native runtime policy",message:
+          "Launcher-selected: "+JSON.stringify(launchedPolicy)+"\nRuntime route: "+
+          (Object.values(launchedPolicy).some(Boolean)?"patched source (progressive discovery available)":"pinned original")+
+          "\nSaved for explicit apply: "+JSON.stringify(next)+
+          "\nThese are launch settings, not verified provider support, permission grants or measured savings. "+
+          "Any source policy selects the verified patched runtime; native Code Mode permission and MCP configuration remain authoritative."})
+      }else if(choice==="reasoning-config"){
+        const provider=await ask("Exact native provider ID","Use the existing native model catalog; no provider will be switched.")
+        const modelID=await ask("Exact native model ID","Configuration preview only; no inference.")
+        const effort=await select("Maximum declared reasoning variant",["low","medium","high"].map(value=>({title:value,value})))
+        await show("Native reasoning fragment — not applied",await run(["native-reasoning-config","--provider="+provider,
+          "--model="+modelID,"--max-effort="+effort]))
+      }else if(choice==="delegation-config"){
+        const mode=await select("Native delegation policy preview",[
+          {title:"Off",value:"off"},{title:"Manual with native approval",value:"manual"}])
+        await show("Native delegation fragment — not applied",await run(["native-delegation-config","--mode="+mode]))
+      }else if(choice==="context-config"){
+        await show("Native context fragment — not applied",await run(["native-context-config"]))
+      }else if(choice==="apply-native"){
+        const next=nativePolicy(readSettings(preferences))
+        const observation=nativeSessionObservation(context)
+        if(observation.status==="observed" && (observation.activity!=="idle" || observation.cachedPending!==0))
+          throw new Error("Finish or cancel active native work before changing runtime policy.")
+        if(observation.status==="unavailable" || (observation.status==="no-active-session" &&
+            context.ui.router?.current?.()?.type!=="home"))
+          throw new Error("Native session state unavailable; return to the native home screen.")
+        await confirm("Reopen the native TUI with "+JSON.stringify(next)+
+          "? Finish other active work first. Any selected source option requires the prepared exact-pin candidate. "+
+          "This action does not submit a prompt, replay a selected session or log in. Normal native startup behavior and permissions remain unchanged.")
+        handoff(config,{action:"native-policy",...next,approved:true},context)
+        return
+      }else if(["accountRequests","accountSeconds","accountOutput"].includes(choice)){
+        const keys={accountRequests:["requests",1,8],accountSeconds:["seconds",1,300],accountOutput:["output",512,32768]}
+        const [key,min,max]=keys[choice]
+        const ceiling=accountLimits({accountRequests:8,accountSeconds:300,accountOutput:32768},config.accountLimits)[key]
+        const raw=await ask("Next supervised account limit","Integer "+min+"–"+Math.min(max,ceiling)+
+          "; does not authorize a request.",String(accountLimits(desired,config.accountLimits)[key]))
+        const value=Number(positive(raw,Math.min(max,ceiling)))
+        if(value<min)throw new Error("Invalid account limit.")
+        await updatePreferences(draft=>{draft[choice]=value})
       }else if(choice==="files"){
         approvedFiles=relativeFiles(await ask("Optional supervised source files","Relative paths separated by commas. Leave empty to disable selected read / Code Mode.",approvedFiles.join(","),true),true)
       }else if(choice==="skills"){
@@ -1031,11 +1098,12 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     commands: config.nativeExtension ? [
       {id:"cli-open.settings",title:"CLI_OPEN settings",group:"CLI_OPEN",palette:true,
         slash:{name:"cli-open-settings"},run:async()=>{
-          if(disposed||busy||active)return
+          if(disposed||busy||active||settingsBusy)return
+          settingsBusy=true
           // open() owns its own busy state when the advanced menu is chosen.
           try{await extensionSettings()}catch(error){
             if(error!==cancelled&&!disposed)notify(clipped(error instanceof Error?error.message:"Settings unavailable.",1000),"error")
-          }
+          }finally{settingsBusy=false}
         }},
     ] : [
       { id: "cli-open.control", title: "CLI_OPEN control center", group: "CLI_OPEN", palette: true,

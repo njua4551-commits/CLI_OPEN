@@ -281,7 +281,7 @@ def add_selected_skills(options, project, directory, env):
     print("N11 approved skill digests: " + json.dumps(evidence, ensure_ascii=True), file=sys.stderr)
 
 
-def launch_selected(options, project):
+def launch_selected(options, project, *, settings=None):
     """Opt-in native source TUI, independent of the N09 budget owner."""
     check_platform()
     verify_tree(CANDIDATE)
@@ -296,6 +296,14 @@ def launch_selected(options, project):
             env.pop(name, None)
         configure_token_policy(options, env)
         add_selected_skills(options, project, Path(directory), env)
+        if settings is not None:
+            if getattr(options, "native_selected_skill", []) or getattr(options, "native_budget_profile", None):
+                raise ValueError("Settings restart cannot inherit a scoped source or budget.")
+            reports, profile, policy, account_limits = settings
+            overlay = runpy.run_path(str(ROOT / "implementacion/supervisor/tui.py"))["native_extension_environment"]
+            env = overlay(ROOT, project, reports, profile, env,
+                          show_context_metrics=getattr(options, "show_context_metrics", False),
+                          native_policy=policy, account_limits=account_limits)
         entry = CANDIDATE / "packages/cli/src/index.ts"
         return subprocess.run([str(BUN), "--preload", "@opentui/solid/preload", str(entry),
                                "--standalone", *args, str(project)],
