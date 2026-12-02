@@ -2,6 +2,10 @@
 
 > Historical change log. Each entry records its own checkpoint. The live list of implemented, partial, pending and deferred features is [MEJORAS.md](../MEJORAS.md).
 
+## N05/B09 economy-first increment (base 5dfa3ee)
+
+Extend existing N16 native preparation with optional repeated-log projection and numeric-only metrics; add native fixtures and the authorized order. No pin, provider, credentials, permissions, history-storage, auto-delegation or Settings changes. N05/B09 remain partial; no token or billing savings claim.
+
 ## Documentation consolidation (evidence cut 7452c94)
 
 Introduce the live matrix, distinguish verified subfunctions from open gates, consolidate checkpoint and handoff, and link normative and historical records. No code, pin, test, permission or runtime behavior changes. No new test or CI qualification.

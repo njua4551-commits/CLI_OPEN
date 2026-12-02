@@ -2,6 +2,10 @@
 
 > Decision history, not the active backlog. Use [MEJORAS.md](../MEJORAS.md) for live qualification and remaining work; this log retains architectural rationale and security invariants.
 
+## N05/B09 native request-only log projection
+
+EXTENSIBLE/PARCIAL (F7). Inspected exact-pin `model-request.ts`, `runner/to-llm-message.ts`, native `tool-output.ts`, `tool/plugin/shell.ts` and `schema/messages.ts`. Reuse N16 economy opt-in and native history/compaction. Plain local shell text results only; adjacent identical INFO/ERROR lines, at least four, count marker and positive UTF-8 saving. Skip security-related text and controls; retain distinct lines, error objects, attachments, cache/provider metadata and original native history. Scan bounded to 64 KiB/result and 1 MiB/request; no new reads, authority, log store, dispatch or redaction guarantee. Original retained data is subject to native retention. Existing admission unchanged. Rollback: revert increment and select prior candidate.
+
 ## Single live feature-status matrix
 
 Use MEJORAS.md for feature-level evidence and residual work, ESTADO.md for checkpoint, CONTINUAR.md for execution order, and the unchanged N01–N18 contract for requirements. Preserve historical decisions and evidence at their original scope; do not reset verified work or infer qualification from code alone. Documentation decision only.

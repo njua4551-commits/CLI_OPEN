@@ -10,6 +10,21 @@ Read [AGENTS.md](AGENTS.md), [ESTADO.md](ESTADO.md), [MEJORAS.md](MEJORAS.md) an
 
 ## Ordered residual work
 
+### Authorized intelligence and efficiency sequence (2026-12-02)
+
+1. N05/B09 selective context and deterministic log projection (current candidate); then N04 consent, scope and retention.
+2. N06/N16 adaptive reasoning and measured economy.
+3. N09/N07 shared budgets and family autonomy; manual delegation verified, auto stays disabled until qualified.
+4. N10 bounded evidence-driven correction, auto remains disabled until qualified.
+5. N15/B16 measurable Linux resources; no claims of hard aggregate CPU limits or non-Linux parity.
+6. B07/B11 native repository research and coordination; no duplicate agent/search engine.
+7. N17 effective persistent Settings. Proposed (not active): two concurrent agents by default, three only for explicitly budgeted audits.
+8. N18/B18 matched baseline benchmarks: tokens, wire bytes, requests, latency, retries, 429/uncertain, success, false corrections, and verified cost when available.
+
+The existing mandatory N01–N18 gates remain. Do not bypass budgets or permissions, change providers silently, or start F8/F9. Live provider qualification requires separate authorization. Stop supervised work on exhausted budgets, deadline or 429 as applicable.
+
+### Existing qualification gates (retain; schedule alongside the sequence)
+
 1. **N09 interactive guarded TUI:** approved compatible provider, turn, interruption and reopen without replay. Reuse successful OpenRouter private-server settlement, manual family settlement and restart evidence; no ledger rewrite. Keep strict cap and target authorization, ChatGPT OAuth denial until qualified.
 2. **N10 interactive manual review:** exercise /n10-review using approved plan, same saved session and registered linked worktree; inspect private evidence. Real proposal + native command + isolated worker already passed. Keep auto correction disabled until its gates pass.
 3. **N07 automatic delegation qualification:** manual real parent/child completion, cancellation, no replay and uncertain settlement repair already passed. Remaining concurrent child admission, descendant permissions/depth, durable aggregate family budget and cancellation/recovery across family; enable auto only after qualification.

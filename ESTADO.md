@@ -2,6 +2,10 @@
 
 Evidence cut: [7452c94](https://github.com/njua4551-commits/CLI_OPEN/commit/7452c94d50b910022d948e577e5bc3a6dfe19032), 2026-12-02. Documentation consolidation only; not a new runtime or CI qualification. **NO-GO for full N01–N18 integration.** Use [MEJORAS.md](MEJORAS.md) for the single live feature-status matrix and [CONTINUAR.md](CONTINUAR.md) for execution order. The [mandatory contract](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre) remains unchanged.
 
+## New N05/B09 implementation checkpoint
+
+Base [5dfa3ee](https://github.com/njua4551-commits/CLI_OPEN/commit/5dfa3ee285ae887f746ae98bf0c86897fe1e0761). Economy-first order in CONTINUAR. Request-only B09 projection implemented in the patched native preparation; exact-pin CI, candidate preparation, interactive TUI and provider comparison remain pending. Previous runtime evidence below does not qualify this candidate. Pin and permission gates unchanged; N07 auto remains disabled.
+
 ## Runtime and evidence
 
 - OpenCode v2.3.2, source/SDK c0ad18b402eb2827fc1ee71c171b1177b3fc02d1, lock blob 0ea44ccaa17fcfccbc057839ae8aa8fe31e38af3, Bun 1.4.4. Global OpenCode v2.4.3 is separate.
@@ -16,6 +20,6 @@ Evidence cut: [7452c94](https://github.com/njua4551-commits/CLI_OPEN/commit/7452
 
 [CI 46847376377](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46847376377) passed five jobs for 50fd113; no push-run confirmed for the evidence cut. Verify exact code SHA before claiming CI success.
 
-Close residual N09, N10 and N07 gates, then remaining matrix items and final audit. Do not restart completed development phases.
+Follow the authorized economy-first residual order in CONTINUAR, retaining the N09, N10 and N07 gates and final audit. Do not restart completed development phases.
 
 [Previous checkpoint](https://github.com/njua4551-commits/CLI_OPEN/blob/7452c94d50b910022d948e577e5bc3a6dfe19032/ESTADO.md) · [Evidence](docs/PRUEBAS.md) · [Changes](docs/CAMBIOS.md) · [Decisions](docs/DECISIONES.md). Historical entries describe their own revision, not a live backlog.

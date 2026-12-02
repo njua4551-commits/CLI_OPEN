@@ -3,6 +3,10 @@
 > Evidence log: entries are scoped to their recorded revision, candidate, provider and test type. For live remaining acceptance work see [MEJORAS.md](../MEJORAS.md). Later evidence may supersede earlier pending or failed results; preserve historical entries for traceability. Do not repeat successful implementation or extrapolate synthetic evidence.
 
 
+## N05/B09 candidate (base 5dfa3ee)
+
+Prepared native economy fixtures for opt-out, repeated shell logs, other tools, distinct/security diagnostics, idempotence, size/control bounds and actual native preparation across request kinds. Pure folding algorithm exercised in editor JS isolate: synthetic 683 to 381 UTF-8 text bytes, short text unchanged, security lines unchanged and CR rejected. This is not execution of the native TypeScript candidate or a provider measurement. Modified hunk counts checked; native Bun suite, exact-head CI, candidate preparation, interactive TUI and authorized matched provider usage pending. No inference or billing verification.
+
 ## N07 guarded completion and uncertain-settlement repair
 
 Candidate `opencode-n09-197f200232afe652`, base `cba432a`, real OpenRouter `liquid/lfm-3-1.7b:free` with fallback disabled and manual delegation. One Explore child was approved. The child request and three parent requests settled `complete` under the same family ledger: 4,637 bytes/983 input/119 output, child 4,545/962/167, then 6,214/1,232/135 and 7,275/1,272/74, each with a 256-token cap. Both sessions ended `succeeded`, the subagent tool completed, and the child returned `A`. No uncertain operation remained. The earlier cancellation run on the same candidate also passed: parent settled `complete` (995 input, 157 output), the interrupted child stayed `uncertain`, and a guarded restart left the ledger unchanged. This establishes the manual authorized delegation path end-to-end with a real provider; automatic delegation remains denied.

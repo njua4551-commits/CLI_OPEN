@@ -2,11 +2,11 @@ diff --git a/packages/core/src/session/n16-economy.ts b/packages/core/src/sessio
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/session/n16-economy.ts
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,109 @@
 +// N16: request-only, opt-in policy over the native shaped system parts.
 +// Same adjacent/plain rule as the existing N05 external plugin. Preserve
 +// instruction metadata, cache boundaries, message/tool history, and ordering.
-+import type { SystemPart } from "@opencode/ai/effect"
++import { ToolMessage, type LLMRequest, type SystemPart } from "@opencode/ai/effect"
 +
 +export const enabled = () => process.env.CLI_OPEN_N16_ECONOMY === "1"
 +export const metricsEnabled = () => process.env.CLI_OPEN_N16_METRICS === "1"
@@ -64,6 +64,54 @@ new file mode 100644
 +    },
 +  }
 +}
++
++// B09: request-only projection; preserve original native history.
++export function foldLog(text: string, bytes: (value: string) => number = value => Buffer.byteLength(value, "utf8")) {
++  if (text.length > 65536 || bytes(text) > 65536 || /[\x00-\x08\x0b-\x1f\x7f]/.test(text)) return text;
++  const lines = text.split("\n");
++  const out: string[] = [];
++  for (let i = 0; i < lines.length;) {
++    const line = lines[i];
++    let end = i + 1;
++    while (end < lines.length && lines[end] === line) end++;
++    const count = end - i;
++    const marker = `[CLI_OPEN: ${count - 1} additional identical adjacent log lines; original in session history]`;
++    const eligible = /^(?:\[(?:INFO|ERROR)\]|(?:INFO|ERROR):) /.test(line) &&
++      !/permission|approv|denied|warning|security|credential|secret|password|token|auth|policy|consent|safety|privilege/i.test(line);
++    if (eligible && count >= 4 && bytes(marker) < (count - 1) * bytes(line) + count - 2) out.push(line, marker);
++    else for (let j = i; j < end; j++) out.push(lines[j]);
++    i = end;
++  }
++  const candidate = out.join("\n");
++  return bytes(candidate) < bytes(text) ? candidate : text;
++}
++
++export function optimizeLogs(messages: LLMRequest["messages"], economy: boolean) {
++  let remaining = 1_048_576
++  let changed = 0
++  let saved = 0
++  if (!economy) return { messages, changed, saved }
++  const projected = messages.map(message => {
++    if (message.role !== "tool") return message
++    const content = message.content.map(part => {
++      if (part.name !== "shell" || part.namespace !== undefined || part.providerExecuted === true ||
++          part.cache !== undefined || part.providerMetadata !== undefined || part.result.type !== "text")
++        return part
++      const original = part.result.value
++      if (original.length > 65536 || original.length > remaining) return part
++      const size = Buffer.byteLength(original, "utf8")
++      if (size > remaining || size > 65536) return part
++      remaining -= size
++      const value = foldLog(original)
++      if (value === original) return part
++      changed++
++      saved += size - Buffer.byteLength(value, "utf8")
++      return { ...part, result: { ...part.result, value } }
++    })
++    return content.every((part, i) => part === message.content[i]) ? message : new ToolMessage({ ...message, content })
++  })
++  return { messages: changed ? projected : messages, changed, saved }
++}
 diff --git a/packages/ai/src/route/n16-observation.ts b/packages/ai/src/route/n16-observation.ts
 new file mode 100644
 --- /dev/null
@@ -112,7 +160,7 @@ diff --git a/packages/core/test/n16-native-economy.test.ts b/packages/core/test/
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/test/n16-native-economy.test.ts
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,141 @@
 +import { expect, test } from "bun:test"
 +import { Message, ToolDefinition, type SystemPart } from "@opencode/ai/effect"
 +import { OpenAIChat } from "@opencode/ai/protocols"
@@ -183,7 +231,10 @@ new file mode 100644
 +      const input = {
 +        session, model, agent: Agent.ID.make("build"),
 +        system: [instruction, instruction, plain("Keep the result accurate.")],
-+        messages: [Message.user("What is 2+2?")],
++        messages: [Message.user("What is 2+2?"), Message.tool({
++          id: "b09-fixture", name: "shell",
++          result: { type: "text", value: Array(8).fill("ERROR: repeated synthetic diagnostic 1234567890").join("\n") },
++        })],
 +        tools: {
 +          definitions: [new ToolDefinition({ name: "lookup", description: "Fixture",
 +            inputSchema: { type: "object", properties: {} } })],
@@ -200,7 +251,10 @@ new file mode 100644
 +        expect(before.request.system).toHaveLength(3)
 +        expect(after.request.system).toHaveLength(2)
 +        expect(after.request.model.id).toBe(before.request.model.id)
-+        expect(after.request.messages).toEqual(before.request.messages)
++        expect(after.request.messages[0]).toEqual(before.request.messages[0])
++        expect(JSON.stringify(after.request.messages)).toContain("7 additional identical")
++        expect(JSON.stringify(before.request.messages)).not.toContain("additional identical")
++        expect(JSON.stringify(after.request.messages).length).toBeLessThan(JSON.stringify(before.request.messages).length)
 +        expect(after.request.tools).toEqual(before.request.tools)
 +        expect(after.request.maxTokens).toBe(before.request.maxTokens)
 +        expect(after.options.observationKind).toBe(kind)
@@ -220,6 +274,34 @@ new file mode 100644
 +    }
 +  }).pipe(Effect.provideService(SessionModelTransport.Service, transport)),
 +)
++
++test("B09 folds only eligible shell logs without modifying original data", () => {
++  const repeated = "ERROR: fixture failed at deterministic step 1234567890"
++  const blocked = "ERROR: permission denied"
++  const original = [...Array(8).fill(repeated), "ERROR: distinct", ...Array(8).fill(blocked), ""].join("\n")
++  const make = (name: string, value: string) => Message.tool({ id: "call-" + name, name, result: { type: "text", value } })
++  const shell = make("shell", original)
++  const read = make("read", original)
++  const messages = [Message.user(original), shell, read]
++  const off = N16Economy.optimizeLogs(messages, false)
++  expect(off.messages).toBe(messages)
++  const on = N16Economy.optimizeLogs(messages, true)
++  expect(on.changed).toBe(1)
++  expect(on.saved).toBeGreaterThan(0)
++  expect(on.messages[0]).toBe(messages[0])
++  expect(on.messages[2]).toBe(read)
++  expect(JSON.stringify(shell)).not.toContain("additional identical")
++  const projected = on.messages[1]
++  if (projected.role !== "tool" || projected.content[0].result.type !== "text") throw Error("unexpected result")
++  const value = projected.content[0].result.value
++  expect(value).toContain("7 additional identical")
++  expect(value).toContain("ERROR: distinct")
++  expect(value.split(blocked)).toHaveLength(9)
++  expect(N16Economy.optimizeLogs(on.messages, true).messages).toBe(on.messages)
++  expect(N16Economy.foldLog(original + "\r")).toBe(original + "\r")
++  expect(N16Economy.foldLog("INFO: x\nINFO: x\n")).toBe("INFO: x\nINFO: x\n")
++  expect(N16Economy.foldLog("x".repeat(65537))).toBe("x".repeat(65537))
++})
 diff --git a/packages/ai/test/n16-usage-observation.test.ts b/packages/ai/test/n16-usage-observation.test.ts
 new file mode 100644
 --- /dev/null

@@ -531,7 +531,7 @@ diff --git a/packages/core/src/session/model-transport.ts b/packages/core/src/se
 diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/session/model-request.ts
 --- a/packages/core/src/session/model-request.ts
 +++ b/packages/core/src/session/model-request.ts
-@@ -39,442 +39,482 @@
+@@ -39,442 +39,487 @@
  import { PluginHooks } from "../plugin/hooks.js"
  import { QuestionTool } from "../tool/plugin/question.js"
  import { Tool } from "../tool.js"
@@ -1251,6 +1251,14 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +      const economy = N16Economy.enabled()
 +      const metrics = N16Economy.metricsEnabled()
 +      const context = economy || metrics ? N16Economy.optimize(shaped.system, economy, metrics) : undefined
++      const preparedMessages = shaped.messages.map((message) => {
++        const { metadata, ...rest } = message
++        return metadata === undefined ? message : Message.make(rest)
++      })
++      const logs = N16Economy.optimizeLogs(preparedMessages, economy)
++      if (metrics)
++        yield* Effect.logInfo("CLI_OPEN B09 log projection", { kind, changed_results: logs.changed,
++          saved_text_bytes: logs.saved, provider_tokens_verified: false })
 +      if (context && metrics)
 +        yield* Effect.logInfo("CLI_OPEN N16 context", { kind, ...context.measurement,
 +          prepared_messages: shaped.messages.length, advertised_tools: Object.keys(shaped.tools ?? {}).length })
@@ -1287,10 +1295,7 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +        // Strip the stored metadata hooks could read, so it never reaches the provider.
 +        messages: boundImages(
 +          unsupportedParts(
-+            shaped.messages.map((message) => {
-+              const { metadata, ...rest } = message
-+              return metadata === undefined ? message : Message.make(rest)
-+            }),
++            logs.messages,
 +            model.capabilities,
 +            model.model.provider,
 +          ),
