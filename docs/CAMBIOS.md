@@ -1,5 +1,9 @@
 # Cambios
 
+## Stage 2 Block 12 candidate (base eb652f0)
+
+Added local native-catalog routing suggestions to ordinary TUI terminal-event listener and existing Settings; cost/capability/media/context filtering, observed token and latency context, explicit provider preference, advisory ceiling, manual precedence and quota/failure stop notices. Reused native resolver, catalog and storage; no additional model calls, automatic switching, routing endpoint, credential access or budget authority. Extended existing Node TUI panel fixtures.
+
 ## Stage 2 Block 11 candidate (base df21a65)
 
 Added native continuation intent and typed interrupted-effect guidance, durable stale-running-tool warning, conservative no-auto-retry-after-output ordinary economy gate and native compaction continuity rule. Updated existing Settings description and CI native runner tests. Corrected previous block's reported trailing whitespace in n16-token-economy.patch. No extra provider calls, storage, scheduler, dependency or scope expansion.

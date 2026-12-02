@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { registerPanel, formatRequestMeasurement, formatLocalPromptMeasurement, adviseModels } from "../implementacion/tui/panel.mjs"
+import { registerPanel, formatRequestMeasurement, formatLocalPromptMeasurement, adviseModels, routingPreferences, routeRequirements, routeCatalog, nativeRouteAdvice } from "../implementacion/tui/panel.mjs"
 
 function fixture(action, prompts = [], selections = [], approvals = [], recommendation = "ok", resultData = undefined, displayOptions = {}) {
   const calls = [], alerts = [], toasts = [], handoffs = []
@@ -796,4 +796,48 @@ test("N17 guarded profile handoff requires local root and explicit approval",asy
   const home=fixture(["guarded-native"],[],[],[],"ok",undefined,{...opts,routeFixture:{type:"home"}})
   await home.open()
   assert.equal(home.handoffs.length,0)
+})
+
+test("stage 2 block 12 native catalog advice respects capability, cost, provider and manual selection",()=>{
+  const ref={providerID:"p",id:"current"}
+  const cost=(input,output)=>[{input,output,cache:{read:input,write:input}}]
+  const model=(id,over={})=>({providerID:"p",id,enabled:true,status:"active",capabilities:{tools:true,input:["text","image"],output:["text"]},limit:{context:32000,output:8192},cost:cost(1,2),variants:[],...over})
+  const req=routeRequirements({type:"user",text:"Audita el repositorio",files:[{mime:"image/png"}]})
+  const rows=[model("current"),model("free",{cost:cost(0,0)}),model("unknown",{cost:[]}),model("no-tools",{capabilities:{tools:false,input:["text","image"],output:["text"]}}),model("no-image",{capabilities:{tools:true,input:["text"],output:["text"]}}),model("remote",{providerID:"other",cost:cost(0,0)}),model("reasoner",{variants:[{id:"high"}],cost:cost(1,1)})]
+  assert.equal(req.tools,true)
+  assert.equal(req.complex,true)
+  assert.deepEqual(req.media,["text","image"])
+  assert.deepEqual(routeCatalog(rows,ref,req,routingPreferences({mode:"economy",maxStepUsd:0})).map(x=>x.id),["free"])
+  assert.equal(routeCatalog(rows,ref,req,routingPreferences({mode:"advanced",maxStepUsd:0.02}))[0].id,"reasoner")
+  assert.equal(routeCatalog(rows,ref,req,routingPreferences({mode:"economy",maxStepUsd:0,providerID:"other"}))[0].id,"remote")
+  assert.equal(routeRequirements({type:"user",text:"Read",files:[{mime:"application/zip"}]}),undefined)
+  assert.equal(routeRequirements({type:"user",text:"Hello"}).tools,false)
+  assert.equal(routeRequirements({type:"user",text:"x"},[{tokens:{input:10000,output:3000,reasoning:1000,cache:{read:1000,write:1000}}}]).input,13800)
+  assert.equal(routingPreferences({maxStepUsd:-1},true).maxStepUsd,0.02)
+})
+
+test("stage 2 block 12 ordinary terminal event produces advice only and disposes listener",async()=>{
+  const ref={providerID:"p",id:"current"}
+  const session={id:"ses_fixture",model:ref,location:{directory:"/project"}}
+  let listener,removed=false
+  const dataFixture={
+    listen:cb=>{listener=cb;return ()=>{removed=true}},
+    session:{get:()=>session,message:{list:()=>[{type:"user",id:"u",text:"Implement and test"},{type:"assistant",model:ref,time:{created:100,firstToken:150}}]}},
+    location:{model:{list:()=>[{id:"free",providerID:"p",enabled:true,status:"active",capabilities:{tools:true,input:["text"],output:["text"]},limit:{context:32000,output:8192},cost:[{input:0,output:0,cache:{read:0,write:0}}],variants:[]}]}},
+  }
+  const x=fixture([],[],[],[],"ok",undefined,{nativeExtension:true,nativePolicy:{economy:true},routeFixture:{type:"session",sessionID:session.id},dataFixture})
+  const event={id:"evt_1",type:"session.execution.succeeded",data:{sessionID:session.id}}
+  listener({details:event});listener({details:event})
+  assert.equal(x.toasts.length,1)
+  assert.match(x.toasts[0].message,/Next-turn model suggestion: p\/free/)
+  assert.match(x.toasts[0].message,/No switch made/)
+  listener({details:{id:"evt_2",type:"session.execution.failed",data:{sessionID:session.id,error:{status:429}}}})
+  assert.match(x.toasts[1].message,/respect the native wait and quota/)
+  session.model={...ref,variant:"high"}
+  listener({details:{...event,id:"evt_3"}})
+  assert.equal(x.toasts.length,2)
+  assert.equal(x.calls.length,0)
+  assert.equal(x.handoffs.length,0)
+  await x.dispose()
+  assert.equal(removed,true)
 })

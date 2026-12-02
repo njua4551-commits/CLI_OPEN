@@ -1,8 +1,8 @@
 # Continue CLI_OPEN — current handoff
 
-## Stage 2 Block 11 handoff
+## Stage 2 Block 12 handoff
 
-Blocks 9–11 are implementation candidates connected to ordinary Token economy Settings. See MEJORAS.md and docs/PRUEBAS.md for residuals and qualification. Next requested increment: Stage 2 Block 12 (intelligent routing), only after operator request. Preserve exact target consent, native model/provider selection, N09 scope, capability and budget gates. Do not route silently or retry uncertain effects. F8 remains gated.
+Blocks 9–12 are implementation candidates. Ordinary model routing advice uses native TUI catalog/history and saved advisory settings; no automatic provider/model switching or replay. See MEJORAS.md and docs/PRUEBAS.md for residuals and qualification. Next requested increment: Stage 2 Block 13 (intelligent quality control), only after operator request. Reuse native diagnostics, validation and review, preserve explicit permissions and bounded corrections. F8 remains gated.
 
 Read [AGENTS.md](AGENTS.md), [ESTADO.md](ESTADO.md), [MEJORAS.md](MEJORAS.md) and the [mandatory N01–N18 contract](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre). Confirm current HEAD, effective runtime and local changes; work on authorized residuals only. Do not restart Phase 0 or reimplement verified work.
 

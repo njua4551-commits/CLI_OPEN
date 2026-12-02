@@ -189,6 +189,110 @@ export function adviseModels(rows, contextTokens, outputTokens) {
     .slice(0,16)
 }
 
+// Stage 2 Block 12: local, advisory ranking over the native catalog.
+// No provider selection, model request, credential access or quota override.
+export function routingPreferences(value, economy=false) {
+  const mode=["off","economy","balanced","advanced"].includes(value?.mode)?value.mode:(economy?"economy":"off")
+  const ceiling=[0,0.01,0.02,0.05,0.1,0.25,1].includes(value?.maxStepUsd)?value.maxStepUsd:0.02
+  const provider=typeof value?.providerID==="string"&&/^[A-Za-z0-9][A-Za-z0-9_.:@+\-]{0,127}$/.test(value.providerID)?value.providerID:null
+  return {mode,maxStepUsd:ceiling,providerID:provider}
+}
+
+export function routeRequirements(user, assistants=[]) {
+  if(user?.type!=="user"||typeof user.text!=="string"||user.text.length>16384||!Array.isArray(assistants))return undefined
+  const q=user.text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase()
+  const complex=/\b(?:audit\w*|arquitectura|architecture|refactor\w*|migra\w*|debug\w*|depura\w*|concurrency|concurrencia|regresion\w*)\b/u.test(q)||q.length>1600
+  const tools=/\b(?:implement\w*|crea\w*|edit\w*|modifi\w*|corrig\w*|fix|revis\w*|test\w*|prueb\w*|repositorio|repository|archivo\w*|files?|build|deploy\w*)\b/u.test(q)||complex
+  const files=user.files??[]
+  if(!Array.isArray(files)||files.length>16||files.some(f=>typeof f?.mime!=="string"))return undefined
+  const media=new Set(["text"])
+  for(const f of files){
+    if(f.mime.startsWith("image/"))media.add("image")
+    else if(f.mime==="application/pdf")media.add("pdf")
+    else if(f.mime.startsWith("audio/"))media.add("audio")
+    else if(f.mime.startsWith("video/"))media.add("video")
+    else if(!f.mime.startsWith("text/"))return undefined
+  }
+  let input=Math.max(4096,Math.ceil(user.text.length*1.25)),output=complex?4096:2048
+  let observed=false
+  for(const a of assistants.slice(-16)){
+    const t=a?.tokens
+    if(!t||![t.input,t.output,t.reasoning,t.cache?.read,t.cache?.write].every(n=>Number.isSafeInteger(n)&&n>=0))continue
+    const i=t.input+t.cache.read+t.cache.write,o=t.output+t.reasoning
+    if(!Number.isSafeInteger(i)||!Number.isSafeInteger(o))continue
+    input=Math.max(input,Math.ceil(i*1.15))
+    output=Math.max(output,Math.ceil(o*1.15))
+    observed=true
+  }
+  if(input>2097152||output>262144)return undefined
+  return {input,output,tools,media:[...media],complex,observed}
+}
+
+export function routeCatalog(rows, current, requirements, preference) {
+  if(!Array.isArray(rows)||rows.length>4096||!current||!requirements||!preference||preference.mode==="off")return []
+  const provider=preference.providerID??current.providerID
+  if(typeof provider!=="string"||!Number.isFinite(preference.maxStepUsd)||preference.maxStepUsd<0)return []
+  const idOK=v=>typeof v==="string"&&/^[A-Za-z0-9][A-Za-z0-9_.:/@+\-]{0,255}$/.test(v)
+  const candidates=[]
+  for(const row of rows){
+    if(!row||row.providerID!==provider||!idOK(row.id)||!idOK(row.providerID)||row.enabled!==true||row.status!=="active"||(row.type!==undefined&&row.type!=="chat"))continue
+    if(requirements.tools&&row.capabilities?.tools!==true)continue
+    if(!Array.isArray(row.capabilities?.input)||!requirements.media.every(m=>row.capabilities.input.includes(m))||
+       !Array.isArray(row.capabilities?.output)||!row.capabilities.output.includes("text"))continue
+    const l=row.limit
+    if(!l||!Number.isSafeInteger(l.context)||!Number.isSafeInteger(l.output)||l.context<requirements.input+requirements.output||l.output<requirements.output||
+       (l.input!==undefined&&(!Number.isSafeInteger(l.input)||l.input<requirements.input)))continue
+    // Unknown or invalid cost is not free. Use maximum declared rates across tiers,
+    // including cache writes, and compare only a hypothetical single step.
+    if(!Array.isArray(row.cost)||row.cost.length===0||row.cost.length>32)continue
+    let price=0,valid=true
+    for(const c of row.cost){
+      if(![c?.input,c?.output,c?.cache?.read,c?.cache?.write].every(v=>Number.isFinite(v)&&v>=0)){valid=false;break}
+      price=Math.max(price,(requirements.input*Math.max(c.input,c.cache.read,c.cache.write)+requirements.output*c.output)/1000000)
+    }
+    if(!valid||!Number.isFinite(price)||price>preference.maxStepUsd)continue
+    const reasoning=Array.isArray(row.variants)&&row.variants.some(v=>["high","medium"].includes(v?.id))
+    candidates.push({providerID:row.providerID,id:row.id,estimate:price,context:l.context,reasoning,
+      current:row.id===current.id&&row.providerID===current.providerID})
+  }
+  // Reasoning variants are a capability hint, never a quality benchmark.
+  const preferReasoning=preference.mode==="advanced"||(preference.mode==="balanced"&&requirements.complex)
+  return candidates.sort((a,b)=>(preferReasoning?Number(b.reasoning)-Number(a.reasoning):0)||
+    a.estimate-b.estimate||Number(b.current)-Number(a.current)||a.context-b.context||a.id.localeCompare(b.id)).slice(0,5)
+}
+
+export function nativeRouteAdvice(context,preference,event) {
+  if(preference.mode==="off")return undefined
+  const route=context.ui?.router?.current?.(),sessions=context.data?.session
+  if(route?.type!=="session"||typeof route.sessionID!=="string"||(event&&event.data?.sessionID!==route.sessionID))return undefined
+  const owner=sessions?.get?.(route.sessionID)
+  if(!owner||owner.id!==route.sessionID||owner.parentID||owner.revert||owner.location?.workspaceID!==undefined||
+    owner.location?.directory!==context.options?.project||!owner.model||owner.model.variant!==undefined)return undefined
+  const error=event?.data?.error
+  if(error?.status===429||error?.type==="provider.rate-limit"||error?.type==="provider.usage-limit")
+    return {status:"quota",message:"Provider usage/rate limit: respect the native wait and quota. No automatic alternate route or replay."}
+  if(event&&/failed(?:\.1)?$/.test(event.type))
+    return {status:"failure",message:"Native execution failed. Reconcile current work before any retry; no automatic alternate route or replay."}
+  const history=sessions.message?.list?.(owner.id)
+  if(!Array.isArray(history))return undefined
+  const assistants=[]
+  let user
+  for(const m of history.slice(-64).reverse()){
+    if(m.type==="user"){user=m;break}
+    if(m.type!=="assistant")return undefined
+    if(m.model?.providerID===owner.model.providerID&&m.model?.id===owner.model.id)assistants.push(m)
+  }
+  if(!user||!assistants.length)return undefined
+  const req=routeRequirements(user,assistants.reverse())
+  if(!req)return undefined
+  const rows=context.data?.location?.model?.list?.(owner.location)
+  const candidates=routeCatalog(rows,owner.model,req,preference)
+  const last=assistants.at(-1),first=last?.time?.firstToken,started=last?.time?.created
+  const latency=Number.isFinite(first)&&Number.isFinite(started)&&first>=started?first-started:null
+  return {status:candidates.length?"candidate":"no-match",candidates,requirements:req,firstTokenMs:latency,
+    userID:user.id, current:owner.model,provider:preference.providerID??owner.model.providerID}
+}
+
 // Read only the active native session and cached history through the TUI
 // data API. Do not copy message text, persist IDs, create sessions, or grant
 // authorization. A cache miss is explicitly unknown, not an empty history.
@@ -251,6 +355,27 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
   let settingsBusy = false
   let approvedFiles=[],approvedSkills=[]
   const notify = (message, variant = "info") => context.ui.toast.show({ title: "CLI_OPEN", message, variant })
+  // Recommendations run after a settled ordinary turn, never intercept or replay it.
+  // Native model selection remains the only way to change provider/model.
+  let lastRoutingEvent
+  let unsubscribeRouting
+  const routing = () => routingPreferences(preferences.routing, launchedPolicy.economy)
+  const routeNotice = advice => {
+    if(!advice)return
+    if(advice.status==="quota"||advice.status==="failure"){notify(advice.message,"warning");return}
+    const best=advice.candidates?.[0]
+    if(best&&!best.current)
+      notify("Next-turn model suggestion: "+best.providerID+"/"+best.id+
+        " (catalog estimate $"+best.estimate.toFixed(6)+"/step). No switch made; use the native model selector.")
+  }
+  if(config.nativeExtension&&config.nativePolicy&&typeof context.data?.listen==="function"){
+    unsubscribeRouting=context.data.listen(({details})=>{
+      if(disposed||!details||!/^session\.execution\.(?:succeeded|failed)(?:\.1)?$/.test(details.type)||
+         typeof details.id!=="string"||details.id===lastRoutingEvent)return
+      lastRoutingEvent=details.id
+      try{routeNotice(nativeRouteAdvice(context,routing(),details))}catch{ /* cache unavailable; never interfere with native execution */ }
+    })
+  }
   const ask = async (title, description, value, optional = false) => {
     const answer = await dialog.prompt({ title, description, value })
     if (disposed || answer === undefined) throw cancelled
@@ -1056,6 +1181,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
           {title:"Runtime policy status",value:"policy-status",description:"Compare saved preferences with launcher-selected settings; not provider qualification"},
           {title:"Adaptive reasoning: "+(desired.reasoning?desired.reasoning.maxEffort+" ceiling / saved":"off / saved")+
             " — "+(launchedPolicy.reasoning?"active selection":"not selected"),value:"reasoning",description:"Configure exact provider/model; activate through Apply native runtime preferences"},
+          {title:"Model routing advice: "+routing().mode,value:"routing-advice",description:"Local native-catalog suggestions after ordinary turns; never changes model or provider"},
           {title:"Review native adaptive reasoning configuration",value:"reasoning-config",description:"Generate a model-specific native config fragment; not applied"},
           {title:"Review native delegation configuration",value:"delegation-config",description:"Generate an off/manual policy fragment; no automatic delegation"},
           {title:"Review native context plugin configuration",value:"context-config",description:"Generate the original-engine context policy fragment; not applied"},
@@ -1146,6 +1272,36 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
           if(!next)throw new Error("Invalid N06 provider/model/effort selection.")
           await updatePreferences(draft=>{draft.reasoning=next})
           notify("Adaptive reasoning saved. Apply native runtime preferences to activate.")
+        }
+      }else if(choice==="routing-advice"){
+        const current=routing()
+        const mode=await select("Model routing advice — advisory only",[
+          ...["off","economy","balanced","advanced"].map(value=>({title:value,value})),
+          {title:"Review current session and catalog",value:"review"},
+          {title:"Back",value:"back"},
+        ])
+        if(mode==="review"){
+          const result=nativeRouteAdvice(context,current)
+          const message=result?.status==="candidate"||result?.status==="no-match"
+            ? "Catalog only; no provider entitlement, quota or billing guarantee. Estimated single step, not a total budget.\n"+
+              "Required input/output: "+result.requirements.input+"/"+result.requirements.output+
+              "; observed usage: "+(result.requirements.observed?"yes":"no")+
+              "; latest first token: "+(result.firstTokenMs===null?"unknown":result.firstTokenMs+" ms")+"\n"+
+              (result.candidates.map(r=>r.providerID+"/"+r.id+" — $"+r.estimate.toFixed(6)+"/step"+(r.current?" (current)":"")).join("\n")||"No eligible known-price model within the advisory ceiling.")+
+              "\nManual native model selection is required; no replay."
+            : result?.message??"No eligible active ordinary root session or cached catalog/history."
+          await dialog.alert({title:"Native model routing advice",message})
+        }else if(mode!=="back"){
+          if(mode==="off")await updatePreferences(draft=>{draft.routing={...current,mode}})
+          else{
+            const maxStepUsd=Number(await select("Maximum estimated USD per step (not a hard budget)",
+              [0,0.01,0.02,0.05,0.1,0.25,1].map(n=>({title:n===0?"Declared zero-price models only":"$"+n,value:String(n)}))))
+            const providerID=await ask("Preferred provider (optional)","Exact native provider ID, e.g. your configured local provider. Empty: selected model's provider. Advice only; no destination authorization.",current.providerID??"",true)
+            const next=routingPreferences({mode,maxStepUsd,providerID})
+            if(providerID&&next.providerID!==providerID)throw new Error("Invalid provider ID.")
+            await updatePreferences(draft=>{draft.routing=next})
+            notify("Routing advice saved; native model selection and permissions unchanged.")
+          }
         }
       }else if(choice==="reasoning-config"){
         const provider=await ask("Exact native provider ID","Use the existing native model catalog; no provider will be switched.")
@@ -1309,6 +1465,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     "Open /cli-open or Ctrl+P. Only CLI_OPEN actions are supervised.")
   return async () => {
     disposed = true
+    if(typeof unsubscribeRouting==="function")unsubscribeRouting()
     directView?.dispose?.()
     const operation = active
     operation?.cancel()

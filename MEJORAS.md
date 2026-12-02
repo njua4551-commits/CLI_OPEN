@@ -18,6 +18,8 @@ Esta es la única matriz operativa por funcionalidad; [ESTADO](ESTADO.md) resume
 
 | Stage 2 Block 11 — continuity and recovery / N03/N04/N05/N10/N16 | Candidate: ordinary economy guidance for explicit continuation and typed interrupted/missing native tool results; bounded current-history inspection; stale running tool outcome warning persisted by native settlement; no transparent model retry after observable output; native compaction summary preserves evidence, plan and unresolved effects. | Qualify exact-pin CI, workstation resume/revert/compaction, tool outcome reconciliation and same-task continuation quality. Guidance is advisory, not automatic Git/worktree validation or proof of exactly-once external effects. No new persistent store, automatic replay, rollback, or F8 activation. |
 
+| Stage 2 Block 12 — native model routing advice / N06/N09/N16/N17/N18 | Candidate: local ordinary TUI native-catalog ranking after terminal execution, task capability/media/context requirements, observed usage and first-token time, declared conservative price estimates and saved advisory ceiling, economy/balanced/advanced/off, exact preferred provider, native manual model/variant precedence, quota/failure warnings without replay. | Qualify event delivery, cached catalog availability, native manual selection, live comparison and billing. No actual auto-switch, provider failover, quota entitlement, cross-model latency prediction or hard monetary enforcement. Strict N09 owner and existing model/target consent remain separate. |
+
 ## N01–N18 — alcance obligatorio
 
 Todas las filas globales siguen PARCIAL hasta satisfacer su contrato completo. La segunda columna indica qué avances no se deben repetir; la tercera es el trabajo residual.
