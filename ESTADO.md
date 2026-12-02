@@ -16,3 +16,8 @@ Historical checkpoint entries are preserved verbatim in [ESTADO through c07583c]
 ## R10 native-first launcher
 
 Default launch now uses the real native OpenCode environment/project and preserves existing integration/model menus. Adds one optional CLI_OPEN settings command, not replacement provider commands. Supervised account/local modes remain separate and explicitly authorized. Native ordinary turns are not supervised. Exact-head CI and local visual verification pending; no provider requests or credential changes by editor.
+
+
+## N03 — native session and history integration increment
+
+Ordinary CLI_OPEN now forwards explicit --continue or --session selection to the pinned native root command, including native-only; incompatible supervised modes reject selection. The optional settings panel reads current native session/cache metadata without copying transcript text or creating storage. Native upstream may create an absent explicit session ID; no automatic prompt or migration. Code integrated for this increment; tests added, not executed by editor. Overall N03 remains partial until native persistent supervised continuity, cancellation/recovery and N09 admission equivalence are verified. No runtime/pin/provider changes. See docs/INTEGRACION_NATIVA.md.

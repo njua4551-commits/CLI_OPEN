@@ -10,6 +10,21 @@ TUI = runpy.run_path(str(ROOT / "implementacion/supervisor/tui.py"))
 
 
 class NativeTuiConfig(unittest.TestCase):
+    def test_native_session_selection_arguments(self):
+        select = TUI["native_session_arguments"]
+        self.assertEqual(select(SimpleNamespace(), ordinary=True), [])
+        self.assertEqual(select(SimpleNamespace(continue_session=True), ordinary=True), ["--continue"])
+        self.assertEqual(select(SimpleNamespace(session_id="ses_fixture"), ordinary=True),
+                         ["--session", "ses_fixture"])
+        for opts in (SimpleNamespace(continue_session=True), SimpleNamespace(session_id="ses_fixture")):
+            with self.assertRaises(ValueError):
+                select(opts, ordinary=False)
+        for value in ("", " ", "--prompt", "a\0b"):
+            with self.assertRaises(ValueError):
+                select(SimpleNamespace(session_id=value), ordinary=True)
+        with self.assertRaises(ValueError):
+            select(SimpleNamespace(continue_session=True, session_id="ses_fixture"), ordinary=True)
+
     def test_additive_native_launch_keeps_real_configuration_and_plugins(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:

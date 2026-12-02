@@ -623,3 +623,22 @@ test("explicit supervised menu never shadows native connect or models",()=>{
  const x=fixture([],[],[],[],"ok",undefined,{accountLauncher:true,localProfile:null})
  assert(!x.commands.some(c=>["connect","models"].includes(c.slash?.name)))
 })
+
+test("native session observation uses current native cache without copying history", async()=>{
+  const {nativeSessionObservation}=await import("../implementacion/tui/panel.mjs")
+  const context={ui:{router:{current:()=>({type:"session",sessionID:"ses_fixture"})}},data:{session:{
+    get:id=>({id}),status:()=>"idle",
+    message:{list:()=>[{content:"private fixture"}]},pending:{list:()=>[]},
+  }}}
+  const observed=nativeSessionObservation(context)
+  assert.equal(observed.status,"observed")
+  assert.equal(observed.cachedMessages,1)
+  assert.equal(observed.cachedPending,0)
+  assert.equal(observed.historyComplete,false)
+  assert(!JSON.stringify(observed).includes("private fixture"))
+  assert(!JSON.stringify(observed).includes("ses_fixture"))
+  context.data.session.get=()=>undefined
+  assert.equal(nativeSessionObservation(context).status,"unavailable")
+  context.ui.router.current=()=>({type:"home"})
+  assert.equal(nativeSessionObservation(context).status,"no-active-session")
+})

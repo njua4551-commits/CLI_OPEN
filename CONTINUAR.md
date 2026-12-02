@@ -15,3 +15,8 @@ Use the historical [CONTINUAR through c07583c](docs/history/CONTINUAR-through-c0
 ## Native-first usage
 
 Use `bin/cli-open` to see your existing native providers and models. `/cli-open-settings` opens the optional extensions, and `bin/cli-open tui --native-only` bypasses the additive extension. Do not run account inference just to verify menu layout. The earlier separate supervised account launcher remains available, but native provider switching must not prompt for its source scope.
+
+
+## N03 native session increment
+
+Use `bin/cli-open tui --continue` or `bin/cli-open tui --session ID` for native session selection. Open CLI_OPEN Settings > Native session and history to inspect cached counts without copying history. No inference is required to inspect the UI. Do not run the final audit yet: N03 is partially integrated, not verified, and other N01–N18 gates remain open.

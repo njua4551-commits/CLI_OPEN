@@ -129,6 +129,21 @@ def native_extension_environment(root, project, reports, profile, environ, *, sh
     return env
 
 
+def native_session_arguments(options, *, ordinary):
+    """Delegate session selection to the pinned OpenCode root command."""
+    resume = getattr(options, "continue_session", False)
+    session = getattr(options, "session_id", None)
+    if resume and session is not None:
+        raise ValueError("Choose either --continue or --session.")
+    if session is not None and (not isinstance(session, str) or not session.strip()
+                                or session.startswith("-") or "\0" in session
+                                or len(session) > 256):
+        raise ValueError("Invalid native session ID.")
+    if (resume or session is not None) and not ordinary:
+        raise ValueError("Native session selection is available only in ordinary OpenCode mode.")
+    return ["--continue"] if resume else ["--session", session] if session is not None else []
+
+
 def launch(options, check_runtime):
     if platform.system() != "Linux" or platform.machine() != "x86_64" or os.geteuid() == 0:
         raise ValueError("TUI preview requires unprivileged Linux x86_64.")
@@ -193,6 +208,7 @@ def launch(options, check_runtime):
                           preview_chat_page or local_profile or profile)
     if native_only and not native_default:
         raise ValueError("--native-only cannot be combined with a supervised provider profile.")
+    session_args = native_session_arguments(options, ordinary=native_default)
     checks = check_runtime()
     if not checks["ready_for_integration_tests"]:
         raise ValueError("Pinned runtime is not ready; run doctor --require-ready.")
@@ -201,7 +217,7 @@ def launch(options, check_runtime):
     if not os.environ.get("HOME"):
         raise ValueError("HOME is required.")
     if native_only:
-        return subprocess.run([str(binary)],cwd=project,env=dict(os.environ),check=False).returncode
+        return subprocess.run([str(binary), *session_args],cwd=project,env=dict(os.environ),check=False).returncode
     reports = Path(tempfile.mkdtemp(prefix="cli-open-tui-reports-", dir="/tmp"))
     if reports.is_relative_to(project) or (profile and reports.is_relative_to(profile)):
         reports.rmdir()
@@ -289,7 +305,9 @@ def account_menu(options,check_runtime,binary,project,profile,home,workspace,rep
         if native:
             env=native_extension_environment(ROOT,project,reports,profile,os.environ,
                                              show_context_metrics=getattr(options,"show_context_metrics",False))
-            result=subprocess.run([str(binary)],cwd=project,env=env,check=False)
+            # The selection is an explicit startup request, not a replay on menu reopen.
+            args = native_session_arguments(options, ordinary=True) if _ == 0 else []
+            result=subprocess.run([str(binary), *args],cwd=project,env=env,check=False)
         else:
             env=launch_config(ROOT,project,home,reports,profile,None,os.environ,account_launcher=True)
             result=subprocess.run([str(binary),"--standalone"],cwd=workspace,env=env,check=False)
@@ -317,6 +335,8 @@ def account_menu(options,check_runtime,binary,project,profile,home,workspace,rep
         # profile, source paths and resources before admitting any request.
         selected=SimpleNamespace(**vars(options))
         selected.account_menu=False
+        selected.continue_session=False
+        selected.session_id=None
         selected.native_account_composer=True
         selected.native_account_model=data["model"]
         selected.profile=profile

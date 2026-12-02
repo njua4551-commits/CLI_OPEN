@@ -181,6 +181,28 @@ export function adviseModels(rows, contextTokens, outputTokens) {
     .slice(0,16)
 }
 
+// Read only the active native session and cached history through the TUI
+// data API. Do not copy message text, persist IDs, create sessions, or grant
+// authorization. A cache miss is explicitly unknown, not an empty history.
+export function nativeSessionObservation(context) {
+  const route = context.ui?.router?.current?.()
+  if (route?.type !== "session" || typeof route.sessionID !== "string")
+    return {status:"no-active-session"}
+  const sessions = context.data?.session
+  const owner = sessions?.get?.(route.sessionID)
+  if (!owner || owner.id !== route.sessionID) return {status:"unavailable"}
+  const messages = sessions.message?.list?.(owner.id)
+  const pending = sessions.pending?.list?.(owner.id)
+  const activity = sessions.status?.(owner.id)
+  return {
+    status:"observed", source:"native-tui-session-cache",
+    activity:activity === "idle" || activity === "running" ? activity : "unknown",
+    cachedMessages:Array.isArray(messages) ? messages.length : null,
+    cachedPending:Array.isArray(pending) ? pending.length : null,
+    historyComplete:false, supervisorBudgetsIntegrated:false,
+  }
+}
+
 export function registerPanel(context, execute = startSupervisor, readInterview = runtime =>
   readFileSync(join(absolute(runtime), "docs", "ENTREVISTA_MODELOS_V1.txt"), "utf8"), registerDirect, handoff = (config,data,context) => {
     const path=join(privateDirectory(config.reports),"account-launch.json")
@@ -870,6 +892,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
   async function extensionSettings(){
     for(;;){
       const choice=await select("CLI_OPEN — optional extensions",[
+        {title:"Native session and history",value:"native-session",description:"Read the active native session cache without copying messages"},
         {title:"Context diagnostics: "+(preferences.metrics?"on":"off"),value:"metrics",description:"Display measurements in supervised reports"},
         {title:"Selective project memory: "+(preferences.memory?"on":"off"),value:"memory",description:"Preference for supervised ChatGPT; disclosure confirmed at launch"},
         {title:"Automatic analysis workers: "+(preferences.delegate?"on":"off"),value:"delegate",description:"Optional extra account requests in supervised sessions"},
@@ -881,7 +904,16 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         {title:"Back",value:"back"},
       ])
       if(choice==="back")return
-      if(["metrics","memory","delegate"].includes(choice)){
+      if(choice==="native-session"){
+        const observation=nativeSessionObservation(context)
+        await dialog.alert({title:"Native session and history",message:
+          observation.status==="observed"
+            ? "Source: native OpenCode session cache.\nActivity: "+observation.activity+
+              "\nCached messages: "+(observation.cachedMessages ?? "unknown")+
+              "\nCached pending entries: "+(observation.cachedPending ?? "unknown")+
+              "\nCounts are not proof of complete history. Ordinary sessions do not yet enforce CLI_OPEN supervised budgets."
+            : "No active native session available in the current view. Open a session using the original OpenCode session selector."})
+      }else if(["metrics","memory","delegate"].includes(choice)){
         await updatePreferences(draft=>{draft[choice]=draft[choice]!==true})
         showContextMetrics=preferences.metrics===true
       }else if(choice==="files"){

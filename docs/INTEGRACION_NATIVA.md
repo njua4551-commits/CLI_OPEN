@@ -31,6 +31,16 @@ Este contrato recoge los requisitos actualizados del usuario. **No es una lista 
 
 El prompt canónico de auditoría posterior es [PROMPT_AUDITORIA_FINAL.md](PROMPT_AUDITORIA_FINAL.md). Debe utilizarse al terminar la implementación, desde la TUI normal de CLI_OPEN, con un checkout limpio y la versión efectivamente lanzada. La auditoría no autoriza modificaciones ni publicación.
 
+## Registro de implementación por requisito
+
+Estados separados: pendiente, candidato, integrado en código (sin pruebas), verificado. No equivale a cierre del contrato N01–N18.
+
+| ID | Integración en código | Validación pendiente |
+| --- | --- | --- |
+| N03 | Ruta ordinaria: selección/reanudación nativa explícita y observación del historial desde la API de la TUI; implementadas, sin ejecutar pruebas | Persistencia/reanudación real, cancelación, recuperación incierta, migración de rutas supervisadas sin perder límites/consentimiento; N03 global sigue PARCIAL |
+
+Uso: `bin/cli-open tui --continue` o `bin/cli-open tui --session ID` (OpenCode puede crear el ID si no existe); ambas opciones funcionan también con `--native-only`. En la TUI, CLI_OPEN Settings > Native session and history observa solo el caché de la sesión activa, no una copia del transcript. No se envían mensajes automáticamente. Las rutas supervisadas permanecen aisladas hasta cualificar la admisión y el ledger N09; no migrar estados privados ni permitir replays inciertos. Pruebas añadidas, no ejecutadas por el editor. El prompt final conserva el criterio de verificación completo.
+
 ## MCP Code Mode estilo Cloudflare
 
 Referencia oficial: https://blog.cloudflare.com/code-mode-mcp/ (20 febrero 2026). Cloudflare documenta más de 2.500 operaciones con dos herramientas y alrededor de 1.000 tokens iniciales. Referencia, no medición de CLI_OPEN. No se requiere alojar los MCP en Cloudflare. Mantener las conexiones originales, descubrimiento progresivo, recuperar esquemas relevantes, composición en el intérprete nativo y devolver solo resultados necesarios. No incorporar eval, shell, credenciales ni red adicional. Permiso nativo y política local se aplican por operación, incluso anidada; la búsqueda no concede autoridad.
