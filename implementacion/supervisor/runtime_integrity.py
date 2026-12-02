@@ -30,3 +30,25 @@ def sdk_source_reason(sdk, pins):
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
     return "SDK revision, lockfile or tracked source mismatch; repair the pinned checkout before running."
+
+
+def native_runtime_reference(root, pins, path_binary=None):
+    """Describe the launch target without executing the PATH binary or probing providers."""
+    root = Path(root)
+    relative = Path(".fase1") / pins["opencode"]["relative"]
+    selected = root / relative
+    relation = "unavailable"
+    if path_binary is not None:
+        try:
+            relation = "same" if Path(path_binary).resolve(strict=True) == selected.resolve(strict=True) else "different"
+        except (OSError, RuntimeError):
+            relation = "unresolved"
+    release = pins["opencode"]["url"].split("/releases/download/", 1)
+    return {
+        "release_tag_expected": release[1].split("/", 1)[0] if len(release) == 2 else None,
+        "sdk_revision_expected": pins["sdk_revision"],
+        "sdk_lock_git_hash_expected": pins["sdk_lock_git_hash"],
+        "launcher_binary": relative.as_posix(),
+        "path_binary_relation": relation,
+        "path_binary_executed": False,
+    }

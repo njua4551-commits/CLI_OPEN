@@ -104,7 +104,11 @@ def doctor():
     shell = os.environ.get("SHELL") or os.environ.get("ComSpec")
     project = Path(__file__).resolve().parents[2]
     artifacts = Path(os.environ.get("CLI_OPEN_ARTIFACTS", str(project / ".fase1")))
+    pins = json.loads((project / "implementacion/pins.json").read_text(encoding="utf-8"))
+    integrity = runpy.run_path(str(Path(__file__).with_name("runtime_integrity.py")))
+    reference = integrity["native_runtime_reference"](project, pins, shutil.which("opencode"))
     return {
+        "native_runtime_reference": reference,
         "profile": "PLAN",
         "system": system,
         "release": release,
