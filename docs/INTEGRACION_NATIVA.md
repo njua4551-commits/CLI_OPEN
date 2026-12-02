@@ -2,6 +2,10 @@
 
 Estado: candidato parcial, no calificado para producción. Base CLI_OPEN 9885e15; OpenCode fuente fijada c0ad18b402eb2827fc1ee71c171b1177b3fc02d1 (artefacto v2.3.2). Mantener main, catálogo, configuración, credenciales, sesiones, permisos, TUI, Skills, MCP y Pair Device originales. No actualizar el binario global ni usarlo como evidencia de la versión fijada.
 
+## Referencia técnica y continuidad
+
+El informe original del usuario, elaborado sobre 06915aa, se conserva íntegramente como texto en [INFORME_INTEGRACION_NATIVA_06915aa.txt](history/INFORME_INTEGRACION_NATIVA_06915aa.txt). Incluye los puntos de integración, contratos, riesgos, fases y pruebas para cada subsistema. Consultar [CONTINUAR.md](../CONTINUAR.md) al iniciar otro chat. Las decisiones posteriores y N01–N18 prevalecen ante discrepancias: conservar el pin v2.3.2 hasta revisión autorizada; MCP debe incluir descubrimiento progresivo y ejecución compuesta estilo Cloudflare; los hooks de sesión no son una puerta de admisión fallable comprobada. No interpretar el informe histórico como estado actual ni autorización para modificar archivos o ejecutar inferencias.
+
 ## Contrato obligatorio de implementación (bloqueante para el cierre)
 
 Este contrato recoge los requisitos actualizados del usuario. **No es una lista de ideas opcionales:** todas las filas deben implementarse, conectarse al flujo normal y verificarse antes de declarar completa la integración. Que una función sea configurable u opcional para el usuario no hace opcional su implementación. No sustituye las protecciones F0–F7 ni las puertas de seguridad existentes. En caso de contradicción, resolverla y documentarla antes de cambiar el motor. Las pruebas sintéticas no acreditan un proveedor real.

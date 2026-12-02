@@ -1,3 +1,9 @@
+# Native integration — current handoff
+
+Latest implementation checkpoint: `a6233e46085f18b2cafd8c9e2d235ef4a2b56974` (N04 increment). This documentation update does not change the runtime. Read [CONTINUAR.md](CONTINUAR.md) for the next component, N05, and [INTEGRACION_NATIVA.md](docs/INTEGRACION_NATIVA.md) for mandatory requirements and remaining gates. Original user-provided technical research: [report at 06915aa](docs/history/INFORME_INTEGRACION_NATIVA_06915aa.txt). Verify the actual current main head and its CI before editing. No complete N03/N04 qualification is asserted.
+
+---
+
 # Current checkpoint — R9 stabilization
 
 Baseline: `c07583c761d32ad1fc0a0eddd8ecca087be4f9d5`. [CI 46802023350](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46802023350) passed portable, Linux and OpenCode profiles. OAuth was not live-qualified. This checkpoint adds focused corrections; exact-head CI pending at publication.

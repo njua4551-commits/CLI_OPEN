@@ -2,6 +2,9 @@
 
 ## Current directive
 
+For a new chat or agent session, start with the **native integration handoff** at the top of `CONTINUAR.md`, then read `ESTADO.md` and `docs/INTEGRACION_NATIVA.md` (mandatory N01–N18 and implementation register). The user's original technical research is preserved at `docs/history/INFORME_INTEGRACION_NATIVA_06915aa.txt`; read the relevant numbered sections before implementing the next component. It is historical evidence and a proposal at 06915aa, not current runtime verification or authorization to edit. Subsequent explicit user requirements, the current pin, and documented decisions supersede conflicting historical recommendations, including the mandatory Cloudflare-inspired MCP Code Mode extension. Continue from the actual main head, one integration increment at a time, preserving existing capabilities and security controls. Mark implementation and verification separately; do not repeat completed work or declare partially integrated components complete.
+
+
 Stabilize CLI_OPEN before advancing the roadmap. Audit and correct gateway limits, streaming, concurrency, API compatibility, secure sandbox connectivity, real code editing, CI, and reproducible tests. Then validate a real local model and prepare secure remote integration with budgets and explicit authorization.
 
 Preserve F0–F7, original OpenCode capabilities, and existing protections. Make safety limits configurable and verifiable. Work in small modules, run focused regressions, update documentation, and create reviewed Git checkpoints. Require observed evidence before declaring a feature complete. Defer new features, including Computer Use, until the fundamentals are stable.

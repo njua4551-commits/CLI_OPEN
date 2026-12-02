@@ -1,0 +1,1632 @@
+Informe técnico: integración completa de CLI_OPEN en OpenCode nativo
+1. Alcance y evidencia
+Evidencia observada
+- CLI_OPEN actual: commit 06915aabc3014eca8d5e3f7aad18470473219604.
+- Pin declarado: OpenCode c0ad18b402eb2827fc1ee71c171b1177b3fc02d1, descrito como v2.3.2 en implementacion/pins.json:1-22.
+- Checkout local de OpenCode: rama dev, commit 73a0eae88de47f10068a0f9dc7a743638fa3d830.
+- upstream/upstream/opencode/package.json: versión 2.3.0.
+- Binario disponible en el entorno: OpenCode v2.4.3.
+- El repositorio no contiene un tag o checkout verificable de OpenCode v2.4.3.
+- La última auditoría funcional ejecutó pruebas sintéticas de Code Mode, Skills, MCP, delegación, memoria, transporte, presupuestos y corrección.
+- No existe evidencia actual de cualificación completa con ChatGPT OAuth, Pair Device supervisado, Windows, macOS o WSL.
+Conclusión inicial
+La arquitectura actual es:
+                 ┌────────────────────────┐
+                 │ OpenCode nativo         │
+                 │ sesiones, agentes, TUI, │
+                 │ providers, tools, MCP   │
+                 └────────────┬───────────┘
+                              │
+                 ejecución normal no supervisada
+                              │
+                 ┌────────────▼───────────┐
+                 │ CLI_OPEN supervisor    │
+                 │ gateway, ledger,       │
+                 │ memoria, límites,      │
+                 │ tareas sintéticas      │
+                 └────────────┬───────────┘
+                              │
+                 TUI/plugin/adaptadores optativos
+El objetivo debe ser convertirla en:
+┌──────────────────────────────────────────────────────┐
+│ OpenCode nativo único                                 │
+│                                                      │
+│ TUI ── Session ── Agent loop ── Model ── Provider     │
+│  │       │          │             │        │          │
+│  │       │          │             │        └─ OAuth/API/local
+│  │       │          │             │                   │
+│  │       │          │             └─ presupuesto       │
+│  │       │          └─ Code Mode/subagents/jobs       │
+│  │       └─ contexto/memoria/compaction               │
+│  └─ CLI_OPEN Settings/status                          │
+│                                                      │
+│ PolicyPlugin + Ledger + OS boundary                  │
+└──────────────────────────────────────────────────────┘
+OpenCode debe seguir siendo propietario de sesiones, ciclo de agentes, resolución de modelos, herramientas, permisos, MCP, Skills, TUI y Pair Device. CLI_OPEN debe ser propietario únicamente de políticas adicionales, evidencia, presupuesto durable y límites de seguridad que OpenCode no ofrece.
+2. Arquitectura nativa de OpenCode
+2.1 Lanzamiento
+CLI_OPEN
+bin/cli-open:1-7 delega todo a:
+/usr/bin/python3 -I -B implementacion/supervisor
+El supervisor decide entre:
+- OpenCode nativo sin extensión.
+- OpenCode nativo con plugin CLI_OPEN.
+- TUI supervisada local.
+- TUI account/ChatGPT.
+- tareas aisladas fuera del compositor nativo.
+Rutas principales actuales
+implementacion/supervisor/tui.py:
+- launch_config: líneas 19-72.
+- native_extension_environment: líneas 97-129.
+- selección de modalidad: líneas 132-204.
+- lanzamiento nativo directo: líneas 203-214.
+- lanzamiento supervisado: líneas 217-261.
+Punto crítico:
+native_default = not (
+    account_launcher or account_chat or account_test or
+    native_composer or preview_chat_page or local_profile or profile
+)
+en tui.py:191-193.
+Después:
+print("Ordinary native turns use OpenCode's own policies, not CLI_OPEN supervised budgets.")
+en tui.py:209-211.
+Esto prueba que la ruta nativa normal no usa todavía los presupuestos ni la admisión durable de CLI_OPEN.
+2.2 SDK embebido
+El pin nativo expone:
+packages/sdk/src/effect/opencode.ts:14-74
+Interfaces relevantes:
+- OpenCode.CreateOptions.
+- OpenCode.create.
+- sessions.create.
+- sessions.get.
+- sessions.move.
+- events.
+- workspace.create.
+- workspace.provision.
+- workspace.destroy.
+- plugin.register.
+El SDK construye un EmbeddedHost:
+OpenCode.create
+ └─ EmbeddedHost.create
+     ├─ configuración
+     ├─ plugins
+     ├─ database
+     ├─ filesystem/environment
+     ├─ provider catalog
+     └─ HTTP client interno
+La implementación actual usa esta interfaz en:
+- implementacion/supervisor/task_sdk.ts:10-26
+- implementacion/supervisor/task_sdk.ts:152-247
+- implementacion/supervisor/native_interactive.ts:190-193
+Riesgo
+CLI_OPEN importa directamente módulos privados:
+import { SessionRestart } from "@opencode/core/session/execution/restart"
+import { Session as NativeSession } from "@opencode/core/session"
+import { Permission } from "@opencode/core/permission"
+import { Tool } from "@opencode/core/tool"
+task_sdk.ts:1-10.
+También importa internals:
+const {EmbeddedHost} = await import(..."/src/internal/host.ts")
+native_interactive.ts:190-193.
+Esto hace que la integración dependa de símbolos no necesariamente estables. Deben concentrarse en un único adaptador versionado.
+2.3 Sesiones
+El motor nativo usa:
+packages/core/src/session/session.ts
+Funciones principales del pin:
+- Session.make.
+- Session.get.
+- Session.message.
+- Session.view.
+- Session.rename.
+- Session.archive.
+- creación y gestión de sesiones.
+- prompt.
+- generación.
+- interrupción.
+- cambio de modelo/agente.
+packages/core/src/session/execution.ts añade:
+- isActive.
+- resume.
+- wake.
+- interrupt.
+- awaitIdle.
+- estados terminales.
+- recuperación de ejecución.
+El SDK expone el acceso a sesiones, pero el supervisor debe evitar crear un segundo sistema de sesiones.
+Recomendación
+La sesión nativa debe ser la única fuente de:
+- historial;
+- mensajes;
+- inbox;
+- compaction;
+- título;
+- estado activo;
+- eventos;
+- subagentes;
+- uso reportado.
+La memoria selectiva de CLI_OPEN no debe almacenar un segundo transcript. Debe ser un almacén separado de hechos explícitos y opt-in.
+2.4 Contexto y compaction
+El pin nativo tiene:
+packages/core/src/session/context.ts
+- SessionContext.select.
+- resolución de agente.
+- combinación de permisos.
+- selección de herramientas.
+- selección de instrucciones.
+- selección de modelo.
+packages/core/src/session/compaction.ts
+- compaction automática.
+- compaction manual.
+- estimación del prompt.
+- ventana de reserva.
+- resumen en segundo plano.
+- compaction nativa cuando el proveedor la soporta.
+- uso asociado a compaction.
+packages/core/src/session/model-request.ts:257-329
+Construye las peticiones de modelo y ejecuta hooks de:
+- context.
+- compaction.
+- generate.
+- model.request.
+- http.request.
+- http.response.
+- retry.
+Esto es el punto correcto para integrar optimización de contexto y memoria.
+2.5 Hooks nativos
+packages/plugin/src/effect/session.ts:14-220 define los contratos:
+- prompt.
+- context.
+- compaction.
+- generate.
+- title.
+- experimental.model.resolve.
+- model.request.
+- http.request.
+- http.response.
+- experimental.ws.handshake.
+- experimental.ws.send.
+- experimental.ws.receive.
+- retry.
+- experimental.idle.
+packages/core/src/plugin/hooks.ts:8-108 mantiene el registro y ejecución.
+packages/core/src/plugin/identity.ts:19-29 ya utiliza:
+context
+compaction
+generate
+para insertar identidad nativa.
+Implicación
+CLI_OPEN no debe reconstruir el prompt completo fuera del motor. Debe registrar un plugin nativo que:
+1. reciba el contexto ya seleccionado;
+2. agregue únicamente un bloque de política de tamaño limitado;
+3. preserve el historial y las instrucciones nativas;
+4. verifique que el bloque no se duplique;
+5. mida el resultado después del lowering.
+2.6 Herramientas
+packages/core/src/tool.ts:43-88 expone:
+- Tool.Service.
+- Tool.snapshot.
+- catálogo filtrado por permisos.
+- definiciones publicadas al modelo.
+- Tool.check.
+- ejecución de herramientas.
+- normalización de resultados.
+El flujo nativo es:
+SessionContext
+ └─ Permission.merge
+     └─ Tool.Service.snapshot
+         └─ catálogo anunciado al modelo
+             └─ Tool.check
+                 └─ executor real
+CLI_OPEN actual observa y filtra herramientas en:
+- task_sdk.ts:223-240.
+- task_request_policy.mjs.
+- responses_tool_guard.mjs.
+- task_code_mode.ts.
+- capabilities.py.
+Problema
+Hay dos capas de filtrado:
+1. permisos nativos;
+2. política CLI_OPEN sobre lo que el modelo ve.
+Esto es válido solo si CLI_OPEN nunca concede una herramienta que OpenCode haya denegado. La fuente final debe seguir siendo Permission.Service.
+Diseño correcto
+CLI_OPEN debe producir una política que reduzca el conjunto nativo:
+allowed_final =
+    native_permission_snapshot
+    ∩ cli_open_scope
+    ∩ task_budget
+    ∩ workspace_scope
+Nunca:
+allowed_final = cli_open_scope
+sin reevaluar permisos nativos.
+2.7 Permisos
+packages/core/src/permission.ts:18-77 y Permission.Service proporcionan:
+- reglas por acción y recurso;
+- permisos guardados;
+- preguntas al usuario;
+- denegación;
+- errores de permiso;
+- hooks de permisos.
+capabilities.py:1-5 declara correctamente que su inventario es presentación y no autoridad.
+La integración debe conservar:
+- preguntas de permiso nativas;
+- permisos guardados;
+- reglas por recurso;
+- denegación por defecto;
+- separación entre herramienta registrada, anunciada y ejecutable.
+2.8 Proveedores y modelos
+El pin contiene plugins nativos para:
+- OpenAI.
+- ChatGPT.
+- OpenRouter.
+- Ollama.
+- LM Studio.
+- vLLM.
+- AWS Bedrock.
+- Azure.
+- Google Vertex.
+- GitHub Copilot.
+- OpenCode.
+- otros proveedores configurados.
+packages/core/src/plugin/provider.ts:1-33.
+La resolución se realiza en:
+packages/core/src/model-resolver.ts:150-252.
+El modelo nativo contiene:
+- providerID;
+- modelID;
+- capacidades;
+- variantes;
+- límites de contexto;
+- límites de salida;
+- endpoint;
+- paquete del proveedor.
+task_sdk.ts:114-128 ya proyecta parte de esta información mediante nativeModelFacts.
+Regla de preservación
+CLI_OPEN no debe:
+- reemplazar el catálogo;
+- esconder proveedores;
+- cambiar de proveedor automáticamente;
+- convertir un modelo no cualificado en cualificado;
+- inferir entitlement;
+- introducir credenciales propias;
+- sustituir el sistema OAuth nativo.
+Debe añadir:
+- advertencias;
+- límites;
+- presupuesto;
+- consentimiento;
+- evidencia;
+- selección opcional.
+2.9 Code Mode
+El pin tiene Code Mode nativo:
+packages/core/src/codemode/tool.ts:93-151.
+La herramienta se denomina:
+execute
+y utiliza:
+- catálogo Code Mode;
+- extensiones;
+- Tool.check;
+- ejecución limitada;
+- permisos;
+- límites de llamadas;
+- límites de salida;
+- timeout.
+CLI_OPEN actual añade:
+implementacion/supervisor/task_code_mode.ts:5-29
+con:
+run_read_batch
+y dos lecturas anidadas limitadas.
+Recomendación
+No crear un segundo intérprete ni conservar run_read_batch como herramienta independiente del motor general.
+Debe adaptarse a una política de Code Mode nativo:
+execute nativo
+ ├─ catálogo CLI_OPEN reducido
+ ├─ permisos nativos
+ ├─ número máximo de llamadas
+ ├─ timeout
+ ├─ límite de salida
+ ├─ scope de workspace
+ └─ presupuesto global
+run_read_batch puede sobrevivir como alias o perfil de compatibilidad, pero debe bajar al mismo Tool.check nativo.
+3. Integración de cada mejora
+3.1 Optimización del contexto
+Implementación actual
+- implementacion/supervisor/context.py:35-90.
+- context.py:93-120.
+- context.py:123-163.
+- implementacion/context_policy.py.
+- implementacion/memoria/__main__.py:389-443.
+Características:
+- presupuesto en bytes;
+- deduplicación;
+- referencias de rutas;
+- eliminación de secretos;
+- envoltorio marcado como no confiable;
+- estimación heurística de tokens;
+- separación entre memoria, identidad y herramientas.
+Punto nativo recomendado
+Hooks:
+- SessionHooks.context.
+- SessionHooks.compaction.
+- SessionHooks.generate.
+Fuente nativa:
+packages/core/src/session/context.ts:47-149.
+Diseño
+SessionContext nativo
+ ├─ historial nativo
+ ├─ instrucciones nativas
+ ├─ modelo nativo
+ ├─ permisos nativos
+ ├─ herramientas nativas
+ └─ CLI_OPEN ContextPolicyPlugin
+       ├─ obtiene memoria aprobada
+       ├─ valida authority=none
+       ├─ deduplica
+       ├─ limita bytes
+       └─ añade SystemPart no privilegiado
+Debe conservarse
+- context.py como validador;
+- context_policy.py;
+- límites de memoria;
+- memoria no confiable;
+- selección explícita.
+Debe adaptarse
+- eliminar la construcción de prompt fuera de la sesión nativa;
+- convertir incorporate_prompt en generador de SystemPart o metadata de contexto;
+- medir el request después de SessionModelRequest;
+- contar compaction en el presupuesto.
+Dependencias
+- identidad nativa;
+- modelo seleccionado;
+- historial;
+- consentimiento de memoria;
+- ledger.
+Conflictos
+- duplicar identidad;
+- insertar memoria como mensaje de usuario;
+- confundir bytes con tokens;
+- incluir memoria en compaction sin consentimiento;
+- duplicar archivos ya presentes en el historial.
+Compatibilidad
+Funciona con cualquier proveedor si el hook se ejecuta antes del lowering. El resultado final puede variar porque cada proveedor transforma instrucciones de forma distinta.
+Verificación
+- comprobar exactamente un bloque CLI_OPEN;
+- comprobar authority=none;
+- comprobar que no altera permisos;
+- capturar el request final con model.request;
+- comprobar compaction;
+- comprobar que el modelo y proveedor no cambian;
+- comprobar que el proveedor recibe el contexto esperado.
+3.2 Memoria selectiva y persistente
+Implementación actual
+implementacion/memoria/__main__.py:
+- Store: líneas 178-230.
+- open_store: líneas 235-242.
+- add: líneas 269-322.
+- search: líneas 324-342.
+- context: líneas 389-443.
+Características:
+- JSONL privado;
+- permisos 0700/0600;
+- referencias por hash;
+- límites de tamaño;
+- expiración;
+- selección por consulta;
+- persistencia fuera del repositorio.
+Integración
+La memoria debe permanecer como componente CLI_OPEN, pero invocarse desde un plugin nativo de contexto.
+No debe convertirse en:
+- otra base de historial;
+- otro sistema de mensajes;
+- una fuente de permisos;
+- una fuente de instrucciones privilegiadas.
+Contrato propuesto
+type MemoryEnvelope = {
+  authority: "none"
+  source: "project-memory"
+  entries: Array<{
+    id: string
+    text: string
+    provenance?: string
+    expires?: number
+  }>
+}
+El plugin solo puede:
+- leer memoria si existe consentimiento;
+- generar un envelope;
+- añadirlo como datos no confiables;
+- registrar tamaño y digest;
+- no escribir memoria salvo una orden explícita Remember: y respuesta validada.
+Dependencias
+- estado persistente del proyecto;
+- consentimientos;
+- contexto nativo;
+- compaction;
+- presupuesto.
+Proveedores
+Compatible en principio con todos. El proveedor nunca debe poder activar por sí mismo la memoria ni solicitar archivos no autorizados.
+3.3 Razonamiento adaptativo
+Implementación actual
+Opciones TUI:
+implementacion/supervisor/__main__.py:245-250
+- --native-reasoning.
+- --native-provider-effort.
+- --native-llama-thinking.
+- límites de contexto y generación.
+No existe evidencia de un router adaptativo universal.
+Punto nativo
+SessionHooks.experimental.model.resolve.
+Contrato:
+packages/plugin/src/effect/session.ts:77-91.
+Permite modificar el modelo de una solicitud concreta sin cambiar necesariamente el modelo seleccionado de la sesión.
+Diseño seguro
+modelo seleccionado por usuario
+ └─ política CLI_OPEN
+     ├─ calcula complejidad
+     ├─ comprueba variantes declaradas
+     ├─ verifica presupuesto
+     ├─ mantiene providerID
+     └─ elige variante/modelo solo si está permitido
+Restricciones
+- no cambiar silenciosamente de proveedor;
+- no usar un modelo de otro proveedor;
+- no asumir que reasoning_effort existe;
+- no transformar un valor no verificado en capability;
+- no generar una solicitud adicional para clasificar la tarea.
+Compatibilidad
+- Algunos proveedores tienen variantes nativas.
+- Otros ignoran razonamiento.
+- Algunos usan reasoning_effort.
+- Otros usan parámetros diferentes.
+- Algunos modelos producen razonamiento separado.
+La política debe declarar unsupported, no simular soporte.
+Verificación
+- comprobar modelo final en model.resolve;
+- comprobar request final;
+- comprobar cero solicitudes extra;
+- comprobar que una variante no soportada es rechazada;
+- probar OpenAI-compatible, Ollama, LM Studio y un proveedor OAuth sin facturación real.
+3.4 Delegación automática
+Implementación actual
+task_delegation.ts:4-94.
+- modos off, manual, auto;
+- máximo de dos tareas;
+- sesiones nativas hijas;
+- mismo workspace;
+- mismo modelo;
+- observaciones limitadas;
+- cancelación;
+- ejecución serial.
+account_conversation.mjs:7-15,104-123 contiene otro detector textual para delegación account.
+Funcionalidad nativa
+- packages/core/src/tool/plugin/subagent.ts:59-216.
+- packages/core/src/session/subagent-job.ts.
+- packages/core/src/job.ts:128-187.
+- packages/core/src/automation.ts.
+El nativo ya posee:
+- sesiones hijas;
+- parentID;
+- jobs;
+- cancelación;
+- reportes;
+- límites de profundidad;
+- permisos.
+Diseño
+Eliminar el coordinador general propio y añadir una política sobre el subagent nativo:
+subagent nativo
+ ├─ Permission.Service
+ ├─ Session.create
+ ├─ Job.Service
+ ├─ SubagentDepth
+ ├─ presupuesto agregado CLI_OPEN
+ ├─ workspace fijo
+ ├─ observación truncada
+ └─ cancelación conjunta
+Diferencia importante
+La implementación actual evita parentID porque el nativo puede despertar el padre y entregar resultados automáticamente:
+task_delegation.ts:45-48.
+Antes de usar el flujo normal, debe verificarse:
+- cuándo se despierta el padre;
+- cuándo se consume presupuesto;
+- cómo se propagan permisos;
+- qué ocurre tras cancelación;
+- cómo se recuperan hijos después de reinicio.
+Compatibilidad
+Delegación puede funcionar para modelos con herramientas y agentes. Para modelos de texto sin herramientas solo debe existir si el usuario la autoriza explícitamente.
+Verificación
+- máximo de hijos;
+- presupuesto global;
+- no duplicación de resultados;
+- cancelación padre-hijo;
+- no reanudación de efectos inciertos;
+- límite de profundidad;
+- misma política de proveedor/modelo.
+3.5 Code Mode
+Estado actual
+- Native execute: existente.
+- run_read_batch: adaptación supervisada.
+- Tool.check: fuente nativa de ejecución.
+- responses_tool_guard.mjs: guardia de wire.
+- task_tool_journal.ts: diario durable.
+Integración recomendada
+Mantener un único flujo:
+modelo
+ └─ execute
+     └─ CodeModeCatalog
+         └─ Tool.check
+             └─ Permission.Service
+                 └─ CLI_OPEN BudgetAdmission
+                     └─ herramientas nativas permitidas
+El journal de CLI_OPEN debe registrar únicamente:
+- digest de la operación;
+- sesión;
+- modelo;
+- herramienta;
+- estado;
+- presupuesto.
+No debe convertirse en un segundo executor.
+Conflictos
+- el catálogo nativo puede anunciar más herramientas;
+- execute puede acceder a shell, files o fetch;
+- el presupuesto nativo es por programa;
+- CLI_OPEN necesita presupuesto agregado por tarea.
+La solución es una intersección de catálogo y una admisión de tarea, no un intérprete separado.
+3.6 Autocorrección y validación
+Implementación actual
+development_flow.py:1-7,219-427.
+Utiliza:
+- propuesta textual;
+- digest del árbol;
+- snapshot;
+- workspace aislado;
+- validator fijo;
+- feedback limitado;
+- máximo de tres intentos;
+- no publicación automática;
+- no retry ante incertidumbre.
+Funcionalidades nativas reutilizables
+- packages/core/src/worktree.ts.
+- packages/core/src/environment/driver.ts.
+- packages/core/src/formatter.ts.
+- packages/core/src/vcs.ts.
+- packages/core/src/job.ts.
+Diseño
+Session nativa
+ └─ propuesta
+     └─ CLI_OPEN ReviewPolicy
+         ├─ snapshot hash-bound
+         ├─ worktree nativo
+         ├─ comando de validación autorizado
+         ├─ resultado limitado
+         ├─ nueva petición solo con fallo definido
+         └─ publicación separada
+No debe hacerse
+- modificar automáticamente el repositorio principal;
+- dejar que el modelo elija comandos;
+- usar formatter como permiso de escritura;
+- publicar tras pasar una prueba;
+- tratar un timeout como fallo corregible;
+- reintentar una inferencia incierta.
+Modificaciones probables
+- adaptar development_flow.py para usar IDs de sesión nativos;
+- enlazar la validación a Job.Service;
+- usar worktrees nativos cuando exista paridad;
+- conservar workspace_validation.py como barrera independiente.
+Compatibilidad
+La validación depende del sistema operativo y del lenguaje. Debe existir una matriz explícita de comandos aprobados por plataforma.
+3.7 Detección del sistema operativo
+Implementación actual
+implementacion/supervisor/__main__.py:21-127.
+Detecta:
+- sistema;
+- arquitectura;
+- WSL;
+- elevación;
+- Bubblewrap;
+- Node;
+- Git;
+- ripgrep;
+- artefactos preparados.
+task_owner.py:261-267 rechaza actualmente todo excepto Linux x86-64 normal.
+Reutilización nativa
+packages/core/src/environment/driver.ts.
+El driver nativo abstrae:
+- filesystem;
+- procesos;
+- entorno;
+- workspace;
+- plataforma.
+Diseño
+Crear una política de capacidades por plataforma sobre el driver nativo:
+Native EnvironmentDriver
+ └─ CLI_OPEN PlatformPolicy
+     ├─ Linux: Bubblewrap/cgroups/rlimits
+     ├─ macOS: sandbox/limits disponibles
+     ├─ Windows: job objects/ACL/process isolation
+     └─ WSL: política específica y fail-closed
+Estado real
+- Linux x86-64: parcialmente cualificado.
+- Windows: no cualificado.
+- macOS: no cualificado.
+- WSL: no cualificado.
+No debe declararse soporte multiplataforma hasta demostrar aislamiento, cancelación y límites en cada sistema.
+3.8 Optimización de tokens
+Implementación actual
+- context.py:123-163.
+- panel.mjs:132-162.
+- task_sdk.ts:131-142.
+- text_budgets.py.
+- gateway/task_ledger.py.
+Las estimaciones usan heurística de cuatro bytes por token. El propio código marca:
+billing_verified: false
+en task_sdk.ts:133-142.
+Diseño correcto
+Separar cuatro conceptos:
+bytes serializados
+tokens estimados
+tokens reportados por el proveedor
+coste/facturación verificada
+Nunca convertir uno en otro.
+Punto nativo
+- SessionUsage.
+- SessionModelRequest.
+- model.request.
+- respuesta del proveedor.
+- Session.Info.tokens.
+Presupuesto
+El ledger CLI_OPEN debe reservar antes del dispatch y liquidar solo después de:
+- respuesta terminal;
+- identidad correcta;
+- stream completo;
+- uso válido;
+- correlación correcta.
+El hook actual model.request no parece suficiente para una reserva transaccional porque su contrato permite modificar headers/baseURL, pero no expone por sí solo una operación durable de admisión.
+Recomendación
+Añadir un punto nativo explícito, preferentemente:
+beforeModelDispatch(event): Effect<void, PolicyDenied>
+afterModelDispatch(event): Effect<void>
+en el servicio de ejecución de sesión, no en la TUI ni en el provider.
+3.9 Presupuestos y control de recursos
+Implementación actual
+resource_limits.py:1-347:
+- rlimits;
+- monitor de procesos;
+- concurrencia;
+- PSI;
+- cgroups v2;
+- modo off, advisory, enforce;
+- límites adaptativos opcionales.
+task_ledger.py:42-273:
+- SQLite;
+- reserva;
+- estado reserved, uncertain, failed, cancelled, complete;
+- límites de requests, bytes y output;
+- recuperación;
+- identidad del task;
+- binding de modelo/workspace/policy.
+Integración
+El ledger debe convertirse en una Policy Service del host nativo:
+Session prompt
+ └─ CLI_OPEN admission
+     ├─ model exacto
+     ├─ provider exacto
+     ├─ workspace
+     ├─ request budget
+     ├─ output budget
+     ├─ task budget
+     └─ resource governor
+El ledger no debe vivir únicamente alrededor de bin/cli-open. Debe recibir eventos del ciclo nativo:
+- prompt admitido;
+- dispatch iniciado;
+- provider request;
+- tool call;
+- subagent;
+- compaction;
+- retry;
+- cancelación;
+- terminal;
+- incertidumbre.
+Limitación nativa importante
+Los límites de OpenCode y los límites de CLI_OPEN son diferentes. OpenCode normaliza uso y límites de modelo, pero no proporciona por sí solo:
+- reserva durable agregada;
+- balance universal de ChatGPT;
+- política de no replay ante efecto incierto;
+- aislamiento OS equivalente.
+Por tanto, el ledger es legítimamente propio, pero debe conectarse al motor, no envolverlo como segundo runtime.
+3.10 Pair Device mejorado
+OpenCode nativo
+- packages/cli/src/commands/handlers/pair.ts:12-145.
+- packages/tui/src/component/dialog-pair.tsx:11-117.
+- client.server.pair().
+- enlace de un solo uso;
+- expiración;
+- consentimiento remoto separado.
+CLI_OPEN actual
+native_interactive.ts:190-260:
+- importa EmbeddedHost interno;
+- importa ServerPairing;
+- crea /api/pair;
+- crea /auth/connect/...;
+- genera token temporal;
+- expone estado;
+- permite revoke;
+- distingue status-only y text-session.
+El doctor declara:
+"pair_device": "native-upstream-only",
+"supervised_pair_device": false
+en __main__.py:126-134.
+Recomendación
+No duplicar Pair Device.
+Orden recomendado:
+1. Reutilizar la pantalla y comando nativos.
+2. Usar el código de pairing nativo.
+3. Añadir un alcance CLI_OPEN como metadata de sesión.
+4. Reutilizar eventos nativos para status.
+5. Añadir solo una ruta de status si el plugin/server API oficial no permite mostrarlo.
+6. Nunca exponer:
+- password del servidor;
+- bearer del provider;
+- shell;
+- escritura;
+- túnel remoto automático.
+Compatibilidad
+- Pair local nativo: existente.
+- Pair remoto nativo: existente con consentimiento.
+- Pair CLI_OPEN status-only: experimental.
+- Pair CLI_OPEN text-session: no cualificado.
+3.11 CLI_OPEN Settings
+Implementación actual
+- implementacion/tui/panel.mjs.
+- implementacion/tui/tui.ts.
+- implementacion/supervisor/tui.py:97-129.
+- interactive_status.tsx.
+El plugin utiliza:
+packages/tui/src/plugin/api.tsx:228-255
+para:
+- registrar rutas;
+- navegar;
+- registrar slots;
+- añadir footer;
+- mostrar comandos.
+interactive_status.tsx:57-60 añade un slot de footer sin reemplazar el original.
+Diseño
+CLI_OPEN Settings debe ser exclusivamente un plugin de interfaz:
+Ctrl+P / /cli-open-settings
+ ├─ mostrar estado
+ ├─ seleccionar política
+ ├─ activar memoria con consentimiento
+ ├─ elegir límites
+ ├─ elegir modalidad
+ └─ persistir únicamente configuración aprobada
+No debe:
+- reemplazar /models;
+- reemplazar /auth;
+- ocultar providers;
+- crear una TUI paralela;
+- conceder permisos directamente;
+- iniciar inferencia sin confirmación.
+3.12 Skills y MCP
+Skills nativas
+packages/core/src/skill.ts:33-174.
+- registro;
+- disponibilidad por permisos;
+- URI skill://;
+- contenido;
+- archivos asociados;
+- carga y listado.
+packages/core/src/config/plugin/skill.ts:20-186 descubre y registra Skills.
+CLI_OPEN:
+- task_skills.ts:12-21.
+- task_skills.py.
+- selección explícita;
+- contenido virtual;
+- denegación de sidecars.
+Integración
+Usar el registro nativo y la evaluación nativa de permisos. CLI_OPEN debe:
+- seleccionar documentos;
+- limitar bytes;
+- registrar digest;
+- prohibir activación model-driven;
+- no duplicar el registry.
+MCP nativo
+packages/core/src/mcp/index.ts:47-200 y packages/core/src/config/plugin/mcp.ts:10-49.
+CLI_OPEN actual:
+- task_mcp.ts:16-128;
+- task_mcp_service.py;
+- receipts;
+- límite de efectos;
+- recuperación;
+- probe sintético.
+Integración
+MCP debe seguir siendo propiedad nativa:
+MCP native connection
+ └─ native tool registration
+     └─ native permission
+         └─ CLI_OPEN operation admission
+             └─ receipt/ledger
+El broker propio debe seguir siendo solo un adaptador diagnosticado, no un segundo MCP client.
+3.13 ChatGPT supervisado opcional
+Implementación actual
+- chatgpt_text.py.
+- chatgpt_text.ts.
+- chatgpt_text_transport.mjs.
+- account_conversation.mjs.
+- native_interactive.ts.
+- account_tool_turn.mjs.
+- responses_tool_guard.mjs.
+account_conversation.mjs:16-153 implementa:
+- historial privado;
+- límite de requests;
+- output reportado;
+- workers opcionales;
+- memoria;
+- scope de archivos;
+- tool turns;
+- replay verificado;
+- no fallback.
+OpenCode nativo
+packages/core/src/plugin/provider/chatgpt.ts y el sistema de providers nativo son la autoridad para:
+- credenciales;
+- catálogo;
+- OAuth;
+- modelo;
+- endpoint;
+- renovación.
+Integración recomendada
+ChatGPT debe ser una modalidad del mismo Session nativo, no otro compositor.
+Primera fase segura:
+- texto sin herramientas;
+- consentimiento explícito;
+- modelo exacto;
+- una sesión nativa fresca;
+- ledger CLI_OPEN;
+- no fallback;
+- no reintento incierto.
+Segunda fase:
+- herramientas nativas solamente después de probar:
+- correlación;
+- replay;
+- presupuesto;
+- cancelación;
+- permisos;
+- recuperación.
+No debe exponerse el account composer general hasta que exista una barrera de dispatch nativa cualificada.
+4. Diferencias entre v2.3.2 y v2.4.3
+Evidencia disponible
+No existe en el checkout un origen verificable de OpenCode v2.4.3:
+- el tag v2.3.2 existe;
+- no existe tag v2.4.3;
+- el checkout está en dev;
+- el binario instalado informa v2.4.3;
+- el pin exige otro binario.
+Por tanto, no es técnicamente válido presentar una comparación completa de código v2.3.2 contra v2.4.3.
+Cambios observados en el checkout dev posterior al pin
+El historial muestra cambios posteriores relacionados con:
+- nuevos drivers de entorno;
+- búsquedas de sesiones;
+- jobs;
+- automations;
+- Code Mode;
+- máquinas;
+- modelos;
+- subagents;
+- migraciones de sesión;
+- eventos;
+- herramientas de entorno.
+Ejemplos observados en el historial:
+- d03cb4a024: capacidades del entorno.
+- 2ae1910140: Code Mode y top-level tool calls.
+- 32330f55b5: máquinas.
+- 8e1c6a43a2: session_search y session_read.
+- b8fe9ac67f: índice FTS de historial.
+- c0aeddbef0: persistencia de partes de assistant.
+- e51247f626: resultados de background.
+- c98608c513: actualizaciones de instrucciones.
+- ddb3817e3c: selección de modelos.
+Estos cambios pertenecen al historial dev, no pueden atribuirse automáticamente a v2.4.3.
+Riesgo de versión
+Actualmente existen tres referencias distintas:
+CLI_OPEN pin       c0ad...  (v2.3.2)
+checkout fuente    73a0...  (dev, package 2.3.0)
+binario PATH       v2.4.3
+Esto impide afirmar equivalencia entre:
+- APIs inspeccionadas;
+- binario ejecutado;
+- SDK compilado;
+- tests;
+- documentación.
+Requisito previo obligatorio
+Antes de implementar:
+1. obtener el commit exacto del binario v2.4.3;
+2. obtener su fuente y lockfile;
+3. comparar:
+- packages/plugin/src/effect/session.ts;
+- packages/core/src/session/model-request.ts;
+- packages/core/src/session/execution.ts;
+- packages/core/src/tool.ts;
+- packages/core/src/permission.ts;
+- packages/sdk/src/effect/opencode.ts;
+- packages/tui/src/plugin/api.tsx;
+- packages/cli/src/commands/handlers/pair.ts;
+4. elegir una sola versión objetivo;
+5. actualizar pins únicamente mediante cambio revisado y separado.
+No debe implementarse sobre una mezcla de versiones.
+5. Conservación completa de OpenCode
+Reglas de compatibilidad
+Proveedores y modelos
+Conservar:
+- catálogo nativo;
+- model-resolver;
+- variantes;
+- credenciales;
+- endpoints;
+- modelos de 9Router;
+- proveedores configurados por usuario.
+CLI_OPEN solo añade policy metadata.
+Conexiones
+No modificar:
+- auth;
+- integration;
+- provider;
+- OAuth;
+- credenciales;
+- conexión activa.
+No usar perfiles CLI_OPEN para sustituir credenciales nativas.
+TUI y comandos
+El plugin debe ser aditivo:
+- rutas nuevas con nombres propios;
+- comandos nuevos con prefijo cli-open;
+- no sobrescribir IDs nativos;
+- no reemplazar /models, /auth, /pair, /sessions;
+- no interceptar el submit normal salvo que exista un hook oficial.
+Sesiones
+La sesión nativa es única:
+- historial nativo;
+- eventos nativos;
+- mensajes nativos;
+- compaction nativa;
+- jobs nativos;
+- subagents nativos.
+La memoria persistente no es historial.
+Agentes y herramientas
+Mantener el catálogo nativo. CLI_OPEN solo proyecta:
+registered
+authorized
+advertised
+callable
+como hechos distintos.
+Permisos
+El permiso efectivo debe ser:
+native permission ∩ CLI_OPEN policy
+La política CLI_OPEN no puede ampliar una regla nativa.
+Plugins, Skills y MCP
+Usar:
+- plugin host nativo;
+- registry nativo;
+- config reload nativo;
+- MCP lifecycle nativo;
+- Skill.Service nativo.
+Pair Device
+Reutilizar el flujo nativo y limitar las mejoras a status, scope y consentimiento.
+Configuración
+native_extension_environment en tui.py:97-129 debe conservar la configuración existente. launch_config es una configuración aislada para tareas supervisadas y no debe confundirse con la configuración nativa completa.
+6. Arquitectura propuesta
+6.1 Componentes
+packages/cli
+ └─ CLI original
+
+packages/tui
+ └─ TUI original
+     └─ plugin CLI_OPEN aditivo
+
+packages/core
+ ├─ Session
+ ├─ Tool
+ ├─ Permission
+ ├─ Provider
+ ├─ ModelResolver
+ ├─ Job
+ ├─ MCP
+ └─ Environment
+
+packages/plugin
+ └─ hooks/event contracts
+
+implementacion/native-adapter
+ ├─ NativeCompatibilityBoundary
+ ├─ PolicyPlugin
+ ├─ BudgetAdmission
+ ├─ ContextPolicy
+ ├─ MemoryBridge
+ ├─ ResourcePolicy
+ └─ EvidenceProjection
+
+implementacion/ledger
+ └─ durable reservations/effects
+
+implementacion/platform
+ └─ Linux/macOS/Windows/WSL adapters
+6.2 Propiedad de cada componente
+Función	Propietario recomendado
+Agent loop	OpenCode
+Session/history	OpenCode
+Model resolution	OpenCode
+Provider auth	OpenCode
+Native tools	OpenCode
+Permission evaluation	OpenCode
+Skills registry	OpenCode
+MCP lifecycle	OpenCode
+Code Mode interpreter	OpenCode
+Subagent jobs	OpenCode
+TUI renderer	OpenCode
+CLI_OPEN policy	CLI_OPEN
+Durable budget	CLI_OPEN
+Context/memory envelope	CLI_OPEN
+Evidence receipts	CLI_OPEN
+OS resource boundary	CLI_OPEN + native environment
+Reviewed publication	CLI_OPEN
+Pair status scope	CLI_OPEN, reutilizando pairing nativo
+7. Plugins, hooks, middleware o modificaciones upstream
+Plugins nativos
+Recomendados para
+- contexto;
+- memoria;
+- identidad;
+- settings;
+- footer/status;
+- observación de modelos;
+- selección de Skills;
+- metadatos;
+- métricas;
+- model resolve;
+- retry policy;
+- eventos.
+Ventajas
+- menor divergencia;
+- recarga nativa;
+- preservación de TUI;
+- mejor compatibilidad futura.
+Hooks nativos
+Recomendados para
+- context;
+- compaction;
+- generate;
+- model.resolve;
+- model.request;
+- http.request;
+- http.response;
+- retry;
+- idle;
+- tool.execute.before.
+Limitación
+Los hooks actuales no parecen proporcionar una transacción completa de:
+reserve → dispatch → settle
+con una operación fallable antes de cada petición de modelo.
+Middleware/adaptador
+Recomendado para
+- ledger;
+- validación de request;
+- identidad de modelo;
+- límites de bytes;
+- replay;
+- correlación;
+- cancelación;
+- receipts.
+El adaptador debe residir en el host nativo, no en la TUI.
+Modificaciones directas upstream
+Deben ser el último recurso.
+La modificación mínima probablemente sería añadir un contrato de dispatch al motor de sesión:
+interface DispatchPolicy {
+  before(input: {
+    sessionID: Session.ID
+    agent: Agent.ID
+    model: Model.Ref
+    kind: SessionRequestKind
+    requestBytes?: number
+  }): Effect<void, DispatchDenied>
+
+  after(input: {
+    sessionID: Session.ID
+    model: Model.Ref
+    kind: SessionRequestKind
+    outcome: "complete" | "failed" | "cancelled" | "uncertain"
+    usage?: TokenUsage.Info
+  }): Effect<void>
+}
+Debe conectarse en:
+- packages/core/src/session/model-request.ts;
+- packages/core/src/session/execution.ts;
+- posiblemente packages/core/src/session/runner/retry.ts.
+No debe implementarse en:
+- packages/tui;
+- el provider individual;
+- el gateway externo;
+- un segundo server.
+8. Contratos de integración
+8.1 Identidad
+Native model identity
+  providerID
+  modelID
+  variant
+
+CLI_OPEN binding
+  sessionID
+  workspaceID
+  providerID
+  modelID
+  variant
+  policyDigest
+Toda petición debe coincidir exactamente.
+8.2 Scope
+Scope =
+  workspace
+  selected files
+  selected skills
+  allowed tools
+  provider destination
+  model
+  agent
+  consent
+  expiry
+No debe poder ampliarse desde el prompt del modelo.
+8.3 Ledger
+Estados mínimos:
+reserved
+dispatching
+complete
+failed
+cancelled
+uncertain
+Reglas:
+- reservar antes del dispatch;
+- no liberar una reserva incierta;
+- no reintentar automáticamente después de incertidumbre;
+- liquidar solo con respuesta terminal validada;
+- contar compaction, retry, worker y subagent;
+- asociar siempre session/model/provider/workspace.
+8.4 Contexto
+native context
+ ├─ system instructions
+ ├─ history
+ ├─ tools
+ ├─ memory envelope CLI_OPEN
+ └─ evidence metadata
+La memoria nunca debe convertirse en autoridad.
+8.5 Permisos
+effective =
+  evaluateNativePermission(
+    action,
+    resource,
+    session,
+    agent
+  )
+  AND
+  cliOpenScopeAllows(action, resource)
+  AND
+  budgetAllows(action)
+9. Flujo de ejecución propuesto
+Turno normal
+Usuario
+  │
+  ▼
+TUI nativa
+  │
+  ▼
+Session.prompt
+  │
+  ├─ Permission/agent/session checks
+  ├─ CLI_OPEN prompt admission
+  │    ├─ session/model/provider binding
+  │    ├─ durable budget reservation
+  │    ├─ workspace/resource admission
+  │    └─ consent
+  │
+  ├─ SessionContext.select
+  ├─ context hook
+  │    └─ memory/context optimization
+  ├─ model.resolve hook
+  │    └─ optional variant adaptation
+  ├─ Tool.snapshot
+  ├─ model request construction
+  ├─ before dispatch policy
+  ├─ provider transport
+  ├─ native tool execution
+  │    └─ CLI_OPEN effect admission
+  ├─ native session events
+  ├─ usage/terminal validation
+  ├─ ledger settlement
+  └─ TUI update
+Delegación
+Subagent native tool
+  ├─ native permission
+  ├─ depth limit
+  ├─ Job.Service
+  ├─ child Session
+  ├─ shared CLI_OPEN budget
+  ├─ shared workspace policy
+  ├─ cancellation propagation
+  └─ bounded report to parent
+Corrección
+Native proposal
+  │
+  ▼
+CLI_OPEN review policy
+  ├─ source digest
+  ├─ candidate worktree
+  ├─ fixed validation command
+  ├─ bounded feedback
+  ├─ explicit approval for another model turn
+  └─ no automatic publication
+10. Plan de implementación para otro desarrollador
+Fase 0 — Congelar la referencia
+Objetivo
+Eliminar la ambigüedad de versiones.
+Acciones
+1. Obtener fuente exacta del binario objetivo.
+2. Confirmar versión objetivo: v2.3.2 o v2.4.3.
+3. Verificar lockfile, SDK, Bun y binario.
+4. Comparar exactos:
+- packages/plugin/src/effect/session.ts;
+- packages/core/src/session/model-request.ts;
+- packages/core/src/session/execution.ts;
+- packages/core/src/tool.ts;
+- packages/core/src/permission.ts;
+- packages/sdk/src/effect/opencode.ts;
+- packages/tui/src/plugin/api.tsx;
+- packages/cli/src/commands/handlers/pair.ts.
+5. Registrar el resultado en docs/DECISIONES.md.
+Criterio
+Una sola SHA verificable para fuente, SDK, Bun, binario y pruebas.
+Fase 1 — Adaptador nativo
+Archivos candidatos
+- implementacion/supervisor/task_sdk.ts.
+- implementacion/supervisor/native_interactive.ts.
+- nuevo adaptador interno dentro de implementacion/, si el cambio es autorizado.
+- implementacion/supervisor/runtime_integrity.py.
+Objetivo
+Concentrar imports privados en una frontera única.
+Contrato
+NativeCompatibilityBoundary
+ ├─ createHost
+ ├─ getSession
+ ├─ getToolSnapshot
+ ├─ evaluatePermission
+ ├─ registerPolicyPlugin
+ ├─ awaitIdle
+ ├─ interrupt
+ └─ readNativeUsage
+Criterio
+Ningún módulo de tarea importa directamente @opencode/core salvo el adaptador.
+Fase 2 — PolicyPlugin nativo
+Puntos
+- SessionHooks.context.
+- SessionHooks.compaction.
+- SessionHooks.generate.
+- SessionHooks.experimental.model.resolve.
+- SessionHooks.retry.
+- SessionHooks.experimental.idle.
+- hooks de herramientas y permisos.
+Base
+packages/core/src/plugin/identity.ts:19-29 es el modelo de integración.
+Objetivo
+Mover al flujo nativo:
+- identidad;
+- memoria;
+- contexto;
+- razonamiento adaptativo;
+- métricas;
+- retry policy.
+Criterio
+Una única sesión nativa produce un request que contiene exactamente una política CLI_OPEN.
+Fase 3 — Presupuesto de dispatch
+Punto probable
+- packages/core/src/session/model-request.ts.
+- packages/core/src/session/execution.ts.
+- packages/core/src/session/runner/retry.ts.
+Pregunta de diseño
+Determinar si los hooks existentes pueden rechazar un dispatch antes de que el provider sea llamado.
+Si no pueden, crear un hook upstream mínimo y estable.
+Pruebas
+- reserva antes de request;
+- cero request tras rechazo;
+- cancelación;
+- timeout;
+- retry;
+- compaction;
+- subagent;
+- incertidumbre;
+- recuperación.
+Criterio
+No existe ruta nativa que pueda enviar una petición sin pasar por el ledger cuando la política CLI_OPEN está activa.
+Fase 4 — Herramientas y Code Mode
+Archivos
+- packages/core/src/tool.ts.
+- packages/core/src/codemode/tool.ts.
+- packages/core/src/codemode/catalog.ts.
+- packages/core/src/permission.ts.
+- implementacion/supervisor/task_code_mode.ts.
+- implementacion/supervisor/responses_tool_guard.mjs.
+Objetivo
+Usar execute nativo y Tool.check.
+Criterio
+- no existe segundo intérprete;
+- catálogo anunciado = catálogo callable;
+- herramientas no autorizadas no llegan al provider;
+- Tool.check y ledger comparten la misma operación;
+- fetch/shell/write se deniegan cuando el perfil lo exige.
+Fase 5 — Memoria y contexto
+Archivos
+- implementacion/memoria/__main__.py.
+- implementacion/supervisor/context.py.
+- implementacion/context_policy.py.
+- plugin nativo de contexto.
+- packages/core/src/session/context.ts.
+- packages/core/src/session/compaction.ts.
+Criterio
+- memoria opt-in;
+- no se copia el transcript;
+- no se conceden permisos desde memoria;
+- compaction respeta el presupuesto;
+- no se retienen secretos;
+- se registra digest y tamaño, no contenido privado.
+Fase 6 — Delegación y jobs
+Archivos
+- implementacion/supervisor/task_delegation.ts.
+- packages/core/src/tool/plugin/subagent.ts.
+- packages/core/src/session/subagent-job.ts.
+- packages/core/src/job.ts.
+- packages/core/src/automation.ts.
+Objetivo
+Usar SubagentJob y Job.Service.
+Criterio
+- presupuesto agregado;
+- profundidad limitada;
+- cancelación padre-hijo;
+- no wake inesperado;
+- no replay incierto;
+- observaciones limitadas;
+- mismo workspace y permisos.
+Fase 7 — Autocorrección y worktrees
+Archivos
+- implementacion/supervisor/development_flow.py.
+- workspace_validation.py.
+- workspace_git.py.
+- candidate_validation.py.
+- packages/core/src/worktree.ts.
+- packages/core/src/environment/driver.ts.
+- packages/core/src/formatter.ts.
+- packages/core/src/vcs.ts.
+Criterio
+- ningún write en repositorio principal;
+- comandos fijos;
+- validación aislada;
+- digest exacto;
+- feedback no confiable;
+- segunda inferencia solo después de fallo definido y aprobación;
+- publicación separada.
+Fase 8 — TUI y Settings
+Archivos
+- implementacion/tui/tui.ts.
+- implementacion/tui/panel.mjs.
+- implementacion/tui/interactive_status.tsx.
+- implementacion/tui/conversation.tsx.
+- packages/tui/src/plugin/api.tsx.
+- packages/tui/src/feature-plugins/prompt/footer.tsx.
+Objetivo
+Mantener la TUI nativa y añadir:
+- settings;
+- status;
+- presupuesto;
+- consentimiento;
+- memoria;
+- modalidad;
+- Pair status.
+Criterio
+- ningún comando nativo sobrescrito;
+- /models, /auth, /pair, /sessions intactos;
+- errores nativos visibles;
+- métricas opcionales ocultas por defecto;
+- no se inicia inferencia al abrir Settings.
+Fase 9 — Pair Device
+Archivos
+- packages/cli/src/commands/handlers/pair.ts.
+- packages/tui/src/component/dialog-pair.tsx.
+- implementacion/supervisor/native_interactive.ts.
+Objetivo
+Reutilizar pairing nativo y añadir scope/status.
+Criterio
+- un solo código de pairing;
+- expiración;
+- revoke;
+- sin bearer del provider;
+- sin shell;
+- sin túnel remoto implícito;
+- pruebas de dispositivo real autorizadas.
+Fase 10 — ChatGPT opcional
+Archivos
+- packages/core/src/plugin/provider/chatgpt.ts.
+- chatgpt_text.py.
+- chatgpt_text.ts.
+- chatgpt_text_transport.mjs.
+- account_conversation.mjs.
+- native_interactive.ts.
+Orden
+ 1. texto sin herramientas;
+ 2. sesión nativa fresca;
+ 3. consentimiento;
+ 4. modelo exacto;
+ 5. ledger;
+ 6. cancelación;
+ 7. uso;
+ 8. después herramientas nativas;
+ 9. después workers;
+10. nunca activar fallback automático.
+Criterio
+La modalidad ChatGPT es opcional, pero utiliza la misma Session y el mismo motor de herramientas que cualquier otro provider.
+11. Pruebas necesarias
+Unitarias
+- digest de policy;
+- binding provider/model/variant;
+- memoria no confiable;
+- deduplicación;
+- expiración;
+- límites de bytes;
+- ledger;
+- reservas;
+- estados inciertos;
+- permisos interseccionados;
+- variantes;
+- selección de herramientas;
+- cancelación;
+- Pair scope;
+- configuración aditiva.
+Integración nativa
+- provider local OpenAI-compatible;
+- Ollama;
+- LM Studio;
+- vLLM;
+- OpenRouter o 9Router en modo no facturable/autorizado;
+- ChatGPT OAuth únicamente con autorización separada;
+- modelos con y sin herramientas;
+- modelos con y sin reasoning;
+- respuestas truncadas;
+- tool calls;
+- compaction;
+- subagents;
+- MCP;
+- Skills;
+- Code Mode.
+Pruebas negativas
+- provider cambiado por el modelo;
+- model ID incorrecto;
+- variant no soportada;
+- herramienta no anunciada;
+- herramienta anunciada pero no autorizada;
+- memoria que intenta conceder permisos;
+- path fuera del workspace;
+- retry después de incertidumbre;
+- doble dispatch;
+- cancelación tardía;
+- historial contaminado;
+- Pair token reutilizado;
+- config plugin duplicado;
+- sesión de otro workspace;
+- ledger manipulado;
+- credencial heredada a sandbox.
+Plataformas
+Plataforma	Pruebas obligatorias
+Linux	Bubblewrap, namespaces, cgroups, rlimits, cancelación
+Windows	Job Objects, ACL, procesos hijos, cancelación
+macOS	aislamiento disponible, procesos, filesystem, cancelación
+WSL	detección, red, namespaces, filesystem, fallback fail-closed
+12. Criterios de aceptación globales
+La integración solo debe declararse completa si:
+ 1. OpenCode conserva todos sus proveedores y modelos.
+ 2. 9Router sigue visible y seleccionable.
+ 3. /auth, /models, /pair, /sessions, plugins, Skills y MCP siguen funcionando.
+ 4. La TUI nativa sigue siendo el único renderer.
+ 5. Existe una sola Session engine.
+ 6. Existe un único Agent loop.
+ 7. Existe un único Tool registry.
+ 8. Existe un único Code Mode executor.
+ 9. El presupuesto CLI_OPEN intercepta todos los dispatches admitidos.
+10. Ningún provider puede saltarse el ledger.
+11. La memoria nunca concede autoridad.
+12. La delegación usa Job/Subagent nativos.
+13. La corrección no publica automáticamente.
+14. El Pair Device no expone credenciales.
+15. Los límites se comprueban en el provider request real.
+16. Las estimaciones se distinguen de tokens reportados y facturación.
+17. Cada proveedor se cualifica por separado.
+18. Los errores inciertos no se reintentan automáticamente.
+19. La versión fuente, SDK, lockfile y binario coinciden.
+20. Los tests positivos y negativos pasan en la SHA exacta.
+13. Revisión crítica
+Riesgos arquitectónicos
+1. Hooks insuficientes para presupuesto
+El hook model.request permite modificar request metadata, pero no demuestra una transacción de reserva antes del dispatch. Si no puede fallar de forma segura, será necesario un cambio pequeño en el núcleo de sesión.
+2. Dependencia de APIs privadas
+task_sdk.ts y native_interactive.ts utilizan módulos internos. Un upgrade puede romper:
+- EmbeddedHost;
+- Session.Service;
+- SessionRestart;
+- Tool.Service;
+- pairing;
+- tipos de OpenCode.create.
+Debe existir un adaptador único y una prueba de contrato.
+3. Doble historial
+account_conversation.mjs mantiene su propia historia. Si se integra en sesiones nativas, esa historia debe eliminarse o limitarse a una proyección privada que no sustituya a Session.message.
+4. Doble sistema de delegación
+task_delegation.ts coordina manualmente sesiones, mientras OpenCode ya tiene SubagentJob y Job.Service. Mantener ambos produciría carreras, wake duplicado y presupuestos inconsistentes.
+5. Doble sistema de herramientas
+run_read_batch, responses_tool_guard y Tool.check deben compartir una sola admisión. Si no, una herramienta puede ser autorizada en una capa y denegada en otra.
+6. Pair Device duplicado
+native_interactive.ts implementa rutas propias sobre pairing nativo. Debe evitarse que el proyecto termine con dos protocolos de pairing incompatibles.
+7. Confusión entre versiones
+No es posible certificar compatibilidad con v2.4.3 mientras el código fuente revisado corresponde a un pin v2.3.2 y el checkout local es dev.
+8. Falsa compatibilidad de proveedores
+Que un modelo aparezca en el catálogo no prueba:
+- autenticación;
+- tools;
+- reasoning;
+- contexto;
+- billing;
+- cancelación;
+- stream;
+- recuperación.
+Cada proveedor requiere cualificación específica.
+9. Límites de recursos no equivalentes
+resource_limits.py declara expresamente que algunas observaciones son muestreadas y que no existe garantía de CPU agregado exacto. No debe presentarse como aislamiento duro universal.
+10. Autocorrección aún supervisada
+El flujo de desarrollo actual depende de chatgpt_text.py y de una coordinación externa. Para ser realmente nativo, debe convertirse en workflow de sesión/job nativo, conservando la política de revisión.
+14. Decisión arquitectónica recomendada
+Adoptar
+- OpenCode como único motor.
+- Plugins nativos para UI, contexto, Skills y observación.
+- Hooks de sesión para contexto, modelos, retry y eventos.
+- Tool.Service y Permission.Service nativos.
+- Job.Service y SubagentJob nativos.
+- Session e historial nativos.
+- CLI_OPEN como Policy/Evidence/Budget Boundary.
+- Adaptador único para imports privados.
+- Ledger durable de CLI_OPEN.
+- Worktrees y drivers nativos cuando exista paridad.
+Conservar temporalmente
+- validación independiente;
+- ledger;
+- aislamiento Linux;
+- transporte estricto;
+- receipts MCP;
+- memoria selectiva;
+- validación de snapshots;
+- barreras de ChatGPT.
+Deben conservarse hasta probar equivalencia nativa, no porque deban permanecer como segundo runtime permanente.
+No adoptar
+- segundo agente loop;
+- segundo scheduler;
+- segundo TUI;
+- segundo registry de herramientas;
+- segundo cliente MCP;
+- proveedor alternativo oculto;
+- fallback automático;
+- modificación global de permisos;
+- memoria como historial paralelo;
+- reemplazo completo del núcleo upstream.
+Resultado esperado
+La arquitectura final debe ser:
+OpenCode =
+  motor de sesiones
+  + motor de agentes
+  + proveedores/modelos
+  + herramientas/permisos
+  + Skills/MCP/Code Mode
+  + TUI/Pair Device
+
+CLI_OPEN =
+  policy
+  + consent
+  + durable budgets
+  + resource boundary
+  + selective memory
+  + evidence
+  + reviewed development
+La conversión completa es técnicamente viable, pero requiere primero resolver la referencia de versión y añadir, si los hooks actuales no bastan, un único punto nativo y explícito de admisión de dispatch. Sin esa barrera, cualquier integración seguiría siendo una envoltura supervisada y no una incorporación completa al motor nativo.

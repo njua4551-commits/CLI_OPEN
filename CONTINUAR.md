@@ -1,4 +1,32 @@
-# Continue from the current R9 checkpoint
+# Continue CLI_OPEN — native integration handoff
+
+## Start here in a new chat
+
+The user wants complete OpenCode plus CLI_OPEN improvements, integrated in its ordinary native engine, not a second CLI or a reduced OpenCode. The workflow is incremental: inspect current main, implement the next authorized component, document the precise code integrated and remaining gaps, publish to main without force when authorized, and reserve the comprehensive functional audit for the end. No external model inference is needed for these repository edits.
+
+Read in this order:
+1. [ESTADO.md](ESTADO.md) — checkpoints; verify actual HEAD and CI, not just this text.
+2. [Mandatory native integration N01–N18 and implementation register](docs/INTEGRACION_NATIVA.md) — current requirements and status.
+3. [Original technical integration report](docs/history/INFORME_INTEGRACION_NATIVA_06915aa.txt) — user's historical research from 06915aa, with detailed native symbols, architecture, contracts, implementation plan and tests. Read targeted sections for the next subsystem.
+4. [AGENTS.md](AGENTS.md) and relevant F7/decision/test registers — safeguards and implementation conventions.
+5. [Final audit prompt](docs/PROMPT_AUDITORIA_FINAL.md) — use only after implementation, from the normal TUI, read-only.
+
+## Current handoff at a6233e4
+
+- Native launcher restored; runtime reference established at 9885e15. Keep pinned OpenCode v2.3.2 (c0ad18b402eb2827fc1ee71c171b1177b3fc02d1) unless separately reviewed and approved. The global v2.4.3 and the historical dev checkout are not evidence about the pinned launcher.
+- N03 increment (a27cb29): explicit native session selection/resume and native cache observation integrated in code, not fully qualified. Supervised persistence/cancellation/recovery and N09 still pending.
+- N04 increment (a6233e4): explicit local memory retrieval/save/forget via native Settings integrated in code; manual draft disclosure only. Automatic, provider/destination-bound context injection remains pending.
+- N12 candidate (5adb9a5): progressive MCP Code Mode patch and synthetic 2,500-tool test exist; not compiled or activated. MCP is a required optimization inspired by Cloudflare, not just native registration. Earlier CI failed a whitespace check; inspect exact current runs.
+- Next authorized development when the user requests continuation: N05 context and compaction. Use report sections 2.4–2.5, 3.1–3.2, 7–9 and phase 5; inspect the exact pin and actual engine. Preserve native instructions/history/compaction, use bounded untrusted context with explicit scoped consent, avoid duplicate transcripts and do not bypass permissions or dispatch safeguards. N04 automatic memory and N09 admission remain prerequisites for claiming full integration. Do not claim the next step is completed merely because a UI setting or a patch exists.
+- Later: N06–N18 and unresolved N01–N04 gates as listed in the contract; dependencies may require N09 before other features can be fully activated. Preserve all existing providers (including 9Router), sessions, TUI, plugins, Skills, MCP and Pair Device. Keep the specialized supervised route isolated until equivalent protections are qualified.
+
+Status language: `integrated in code — unverified` is not `functional` or `complete`. The final audit must explicitly distinguish native/supervised paths, synthetic/real-provider tests, and estimates/billing.
+
+The archived report is a historical proposal, not a replacement for current evidence or requirements. The newer decisions in INTEGRACION_NATIVA.md and DECISIONES.md take precedence. Do not run the final audit or initiate external inference just to continue editing.
+
+---
+
+## Earlier operator instructions (historical)
 
 Read [ESTADO.md](ESTADO.md) first. The baseline `c07583c` passed all three CI profiles; the current stabilization changes need their own exact-head CI. No live ChatGPT inference was performed by the update.
 
