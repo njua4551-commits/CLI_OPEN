@@ -1,5 +1,10 @@
 # Integración nativa CLI_OPEN — plan y auditoría
 
+## N09 dispatch scope checkpoint — partial
+
+Commits be54425, 02d80a9 and dad5ed5 add trusted Python dispatch/effect scopes, fail-closed missing or duplicate terminal evidence, immutable validated usage counters and ancestry type validation. Commit 2bd2e9d adds offline mock-ledger regression fixtures (`python3 -m unittest discover -s tests -p test_native_dispatch_scope.py`). Tests not executed by editor; no native transport wiring or activation. N09 remains the next blocking implementation task: connect pinned native HTTP/WebSocket/AISDK and Tool.Service admission, verified ancestry, terminal usage and cancellation; preserve providers and permissions. N10 feedback commit ed04021 is partial and retries remain blocked. No inference, credential or pin changes.
+
+
 Estado: candidato parcial, no calificado para producción. Base CLI_OPEN 9885e15; OpenCode fuente fijada c0ad18b402eb2827fc1ee71c171b1177b3fc02d1 (artefacto v2.3.2). Mantener main, catálogo, configuración, credenciales, sesiones, permisos, TUI, Skills, MCP y Pair Device originales. No actualizar el binario global ni usarlo como evidencia de la versión fijada.
 
 ## Referencia técnica y continuidad
