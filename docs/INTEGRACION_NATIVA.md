@@ -1,5 +1,9 @@
 # Integración nativa CLI_OPEN — plan y auditoría
 
+## N09 final wire fan-out admission
+
+The native budget projects the output cap from the final serialized request, not just catalog defaults. A per-candidate cap is not an aggregate cap: the host projection now refuses multi-candidate `n`, `best_of`, candidateCount (including generationConfig), candidate_count, num_return_sequences and num_generations overrides, as well as non-integer/synthetic one-values. The existing model and output-cap identity checks remain in force. Added a focused offline native projection regression to the existing N09 AI SDK CI suite, covering valid single-candidate bodies, fan-out rejection, conflicting or oversized caps and mismatched wire models. No new inference or pin change. This is a targeted admission hardening, not universal provider protocol coverage; exact-head CI and remaining N09 qualification gates remain pending.
+
 ## N09 CI repair — native compaction API
 
 Run 46828615980 passed Portable and Linux but failed OpenCode in both newly registered compaction fixtures: the pinned `LLMClient` facade exposes `stream` and `generate`, not `compact`. The pinned public Effect API `ai.compact` delegates to the same native service `compactRequest`; both fixtures now use that API. The negative test additionally requires a typed InvalidRequest, exactly one reservation attempt, and zero transport dispatches, rather than accepting any typed failure. The bounded trigger fixture retains its wire cap, checkpoint, terminal usage and order assertions. No tests skipped, no runtime policy weakened, no pin or credentials changed. Exact-head CI not yet observed; N09 remains incomplete pending the documented platform, transport and host coverage and interactive TUI qualification. No N10 work or live inference.

@@ -141,7 +141,7 @@ diff --git a/packages/core/src/session/native-wire-budget.ts b/packages/core/src
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/session/native-wire-budget.ts
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,108 @@
 +// Host binding only; no prompt or credential data crosses the owner protocol.
 +import { AIError, InvalidRequestError, type LLMRequest } from "@opencode/ai/effect"
 +import type { StreamOptions } from "@opencode/ai/route"
@@ -182,7 +182,11 @@ new file mode 100644
 +  if (!counter(request.maxTokens) || request.maxTokens === 0 || caps.length !== 1 ||
 +      !counter(caps[0]) || caps[0] === 0 || caps[0] > request.maxTokens)
 +    throw new Error("output cap")
-+  if (body.n !== undefined && body.n !== 1) throw new Error("multiple choices")
++  // A per-candidate cap is not an aggregate cap. Reject fan-out on final
++  // wire bodies, including provider/SDK overlays that bypass catalog defaults.
++  const fanout = [body.n, body.best_of, body.candidateCount, body.candidate_count,
++    record(body.generationConfig)?.candidateCount, body.num_return_sequences, body.num_generations]
++  if (fanout.some((value) => value !== undefined && value !== 1)) throw new Error("multiple choices")
 +  return { destination: Hash.sha256(url.href), tokens: caps[0], size: bytes.byteLength }
 +}
 +

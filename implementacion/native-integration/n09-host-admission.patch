@@ -3476,7 +3476,7 @@ diff --git a/packages/core/src/session/title.ts b/packages/core/src/session/titl
 diff --git a/packages/core/test/aisdk.test.ts b/packages/core/test/aisdk.test.ts
 --- a/packages/core/test/aisdk.test.ts
 +++ b/packages/core/test/aisdk.test.ts
-@@ -1271,3 +1271,55 @@
+@@ -1271,3 +1271,81 @@
      expect(error.message).toBe("Provider request failed with HTTP 502")
    }),
  )
@@ -3532,6 +3532,32 @@ diff --git a/packages/core/test/aisdk.test.ts b/packages/core/test/aisdk.test.ts
 +  }),
 +)
 +
++
++it.effect("N09 final wire projection rejects per-candidate budget multiplication", () =>
++  Effect.gen(function* () {
++    const resolved = yield* compatibleModel(Object.assign(async () => {
++      throw new Error("wire projection must not dispatch")
++    }, { preconnect: fetch.preconnect }))
++    const { projectWire } = yield* Effect.promise(() => import("@opencode/core/session/native-wire-budget"))
++    const request = ai.request({ model: resolved, prompt: "Hello", maxTokens: 8 })
++    const url = "https://example.test/v1/chat/completions"
++    const project = (body: Record<string, unknown>) =>
++      projectWire(request, url, new TextEncoder().encode(JSON.stringify(body)))
++    const base = { model: "api-model", max_tokens: 8 }
++    expect(project(base).tokens).toBe(8)
++    expect(project({ ...base, n: 1 }).tokens).toBe(8)
++    for (const overlay of [
++      { n: 2 }, { best_of: 2 }, { candidateCount: 2 }, { candidate_count: 2 },
++      { generationConfig: { candidateCount: 2 } }, { num_return_sequences: 2 },
++      { num_generations: 2 }, { n: "1" }, { n: null }, { n: 0 },
++    ]) expect(() => project({ ...base, ...overlay })).toThrow("multiple choices")
++    expect(() => project({ ...base, max_tokens: 9 })).toThrow("output cap")
++    expect(() => project({ ...base, max_output_tokens: 8 })).toThrow("output cap")
++    expect(() => project({ ...base, model: "other" })).toThrow("model")
++    expect(project({ model: "api-model", generationConfig: { maxOutputTokens: 8, candidateCount: 1 } }).tokens).toBe(8)
++    expect(() => project({ model: "api-model", generationConfig: { maxOutputTokens: 8, candidateCount: 2 } })).toThrow("multiple choices")
++  }),
++)
 diff --git a/packages/ai/test/n09-compaction.test.ts b/packages/ai/test/n09-compaction.test.ts
 new file mode 100644
 --- /dev/null
