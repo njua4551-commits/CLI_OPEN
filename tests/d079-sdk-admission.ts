@@ -481,3 +481,69 @@ try {
   assert.equal(result.cleanup,"complete")
   console.log("PASS native synthetic read with guarded OAuth-shaped projection; zero account inference")
 } finally { rmSync(probeHome,{recursive:true,force:true}) }
+
+// N14: actual pinned native Session with a synthetic Responses provider.
+// The wire is intercepted in-process, never sent to a real account.
+const n14Home=mkdtempSync("/tmp/cli-open-n14-text-fixture-")
+try {
+  const {createAccountConversation}=await import("../implementacion/supervisor/account_conversation.mjs")
+  let sends=0
+  const reservations:number[]=[], settlements:number[]=[]
+  const gate=createAccountConversation({model:"fixture",deadline:Date.now()+30000,requestLimit:2,outputLimit:4096,
+    spoolDirectory:n14Home,requireNativeConfirmation:true,
+    reserve:(round:number)=>reservations.push(round),record:(round:number)=>settlements.push(round),
+    send:async(url:string,init:RequestInit)=>{
+      assert.equal(url,"https://api.openai.com/v1/responses")
+      const body=JSON.parse(String(init.body))
+      assert.equal(body.model,"fixture");assert.equal(body.store,false)
+      assert(!body.tools?.length);assert.equal(init.redirect,"error")
+      const n=++sends
+      assert(n<=2)
+      assert.equal(body.input.at(-1).content,n===1?"First synthetic question.":"Second synthetic question.")
+      if(n===2)assert.equal(body.input[1].content,"fixture answer 1")
+      const identity={id:"resp_"+n,model:"fixture",output:[]}
+      const answer="fixture answer "+n
+      const item={type:"message",id:"msg_"+n,role:"assistant",content:[{type:"output_text",text:answer,annotations:[]}]}
+      const events=[{type:"response.created",response:identity},
+        {type:"response.output_item.added",output_index:0,item:{...item,content:[]}},
+        {type:"response.output_text.delta",item_id:item.id,output_index:0,content_index:0,delta:answer},
+        {type:"response.output_item.done",output_index:0,item},
+        {type:"response.completed",response:{...identity,status:"completed",output:[item],usage:{input_tokens:13,output_tokens:7,total_tokens:20}}}]
+      return new Response(events.map(e=>"data: "+JSON.stringify(e)+"\n\n").join(""),{headers:{"content-type":"text/event-stream"}})
+    }})
+  try {
+    await Effect.runPromise(Effect.scoped(Effect.gen(function*(){
+      const workspaceID=Workspace.ID.make("wrk_n14fixture")
+      const permissions=[{action:"*",resource:"*",effect:"deny" as const}]
+      const host=yield* createTaskHost({
+        database:{path:join(n14Home,"native.sqlite")},
+        config:{directory:n14Home,project:false,claude:false,content:JSON.stringify({
+          model:"supervised/fixture",permissions,providers:{supervised:{package:"@opencode/ai/providers/openai",
+            settings:{baseURL:"https://api.openai.com/v1",transport:"http",apiKey:"synthetic-fixture"},
+            models:{fixture:{capabilities:{tools:false},limit:{context:16000,output:512},settings:{store:false}}}}}
+        })},
+        models:{fetch:false},fs:{filewatcher:false,fff:false},log:{level:"fatal",emit:()=>{}},
+        fetch:(input,init)=>gate.fetch(input,init),
+      },"n14-memory",driver,()=>Effect.void,false,[supervisedCompactionOverride()])
+      yield* host.workspace.create({id:workspaceID,provider:"n14-memory"})
+      const location=Location.Ref.make({directory:AbsolutePath.make(n14Home),workspaceID})
+      const model=Model.Ref.make({providerID:Provider.ID.make("supervised"),id:Model.ID.make("fixture")})
+      const session=yield* host.sessions.create({location,model})
+      for(const prompt of ["First synthetic question.","Second synthetic question."]){
+        gate.admit(prompt)
+        yield* host.sessions.prompt({sessionID:session.id,model,text:prompt})
+        yield* host.experimental.session.wait({sessionID:session.id})
+        const current=yield* host.sessions.get({sessionID:session.id})
+        const history=yield* host.message.list({sessionID:session.id,order:"desc"})
+        gate.confirmNative(current.outcome,history.data)
+      }
+      const status=gate.close()
+      assert.equal(status.blocked,false);assert.equal(status.nativeConfirmedTurns,2)
+      assert.deepEqual(reservations,[1,2]);assert.deepEqual(settlements,[1,2])
+      yield* host.sessions.remove({sessionID:session.id})
+      yield* host.workspace.destroy({workspaceID})
+    })))
+    assert.equal(sends,2)
+    console.log("PASS N14 native text Session and verified replay reconciliation; zero real account inference")
+  }finally{gate.close()}
+}finally{rmSync(n14Home,{recursive:true,force:true})}

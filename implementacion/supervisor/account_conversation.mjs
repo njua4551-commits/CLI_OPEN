@@ -14,10 +14,12 @@ const verified=gate=>gate?.state.completed===true&&gate.state.metrics.replay==="
   Number.isSafeInteger(gate.state.usage?.output)&&gate.state.usage.output>=0&&
   Number.isSafeInteger(gate.state.usage?.input)&&gate.state.usage.input>=0
 export function createAccountConversation({model,deadline,requestLimit,outputLimit,delegate=false,reserve,record,
-    spoolDirectory,scope={files:[],skills:[]},contextFor,saveNote,send=globalThis.fetch}) {
+    spoolDirectory,scope={files:[],skills:[]},contextFor,saveNote,send=globalThis.fetch,
+    requireNativeConfirmation=false}) {
   if(!Number.isSafeInteger(requestLimit)||requestLimit<1||requestLimit>16||
      !Number.isSafeInteger(outputLimit)||outputLimit<512||outputLimit>32768||
-     !Number.isFinite(deadline)||typeof reserve!=="function"||typeof record!=="function") deny()
+     !Number.isFinite(deadline)||typeof reserve!=="function"||typeof record!=="function"||
+     (requireNativeConfirmation&&(delegate||toolNames(scope).length))) deny()
   const history=[]
   let current,requests=0,settledRequests=0,output=0,input=0,workers=0,toolCalls=0,failed=false,closed=false,busy=false
   function status(){
@@ -27,7 +29,10 @@ export function createAccountConversation({model,deadline,requestLimit,outputLim
     return {requests,settledRequests,requestLimit,outputReported:output+(pendingUsage?.output??0),
       outputLimit,inputReported:input+(pendingUsage?.input??0),verifiedPending:Boolean(pendingUsage),
       workers,turns:history.length,tools:toolNames(scope),toolCalls,blocked:failed,
-      pending:Boolean(current&&!current.settled),closed,strict_output_token_cap:false}
+      pending:Boolean(current&&!current.settled),closed,strict_output_token_cap:false,
+      nativeConfirmationRequired:requireNativeConfirmation,
+      nativeConfirmedTurns:requireNativeConfirmation?history.length:0,
+      nativeConfirmationPending:Boolean(requireNativeConfirmation&&current&&!current.settled&&!current.nativeConfirmed)}
   }
   function remaining(slots=1){return requests+slots<=requestLimit&&output<outputLimit&&Date.now()<deadline&&!failed&&!closed}
   const boundedSend=kind=>async(url,init)=>{
@@ -39,12 +44,35 @@ export function createAccountConversation({model,deadline,requestLimit,outputLim
   function settle(gate,kind){
     if(!verified(gate)) {failed=true;deny()}
     output+=gate.state.usage.output;input+=gate.state.usage.input
-    record(requests,{kind,input:gate.state.usage.input,output:gate.state.usage.output,verified:true})
+    record(requests,{kind,input:gate.state.usage.input,output:gate.state.usage.output,verified:true,
+      ...(requireNativeConfirmation&&kind==="primary"?{nativeConfirmed:true}:{})})
     settledRequests++
     if(kind==="worker")workers++
   }
+  // Verified replay is necessary but not sufficient for the text-only
+  // native candidate. Reconcile actual native outcome and newest turn.
+  function confirmNative(outcome,messages){
+    if(!requireNativeConfirmation||!current||current.settled)return
+    if(failed||busy||outcome!=="succeeded"||!verified(current.gate)||!Array.isArray(messages)){
+      failed=true;deny()
+    }
+    const turn=[]
+    let user
+    for(const item of messages){
+      if(item?.type==="user"){user=item;break}
+      if(item?.type==="assistant")turn.push(item)
+    }
+    const content=turn[0]?.content
+    if(user?.text!==current.prompt||turn.length!==1||!Array.isArray(content)||
+       content.some(part=>!["text","reasoning"].includes(part?.type))||
+       content.filter(part=>part.type==="text").map(part=>part.text).join("")!==current.gate.state.answer){
+      failed=true;deny()
+    }
+    current.nativeConfirmed=true
+  }
   function finish(){
     if(!current||current.settled)return
+    if(requireNativeConfirmation&&!current.nativeConfirmed){failed=true;deny()}
     if(current.toolTurn){
       const state=current.toolTurn.status()
       if(!state.complete||state.failed||state.replay!=="complete"){failed=true;deny()}
@@ -149,5 +177,5 @@ export function createAccountConversation({model,deadline,requestLimit,outputLim
     closed=true;current?.gate?.close();current?.toolTurn?.close()
     return status()
   }
-  return {admit,fetch,status,close}
+  return {admit,fetch,status,close,confirmNative}
 }

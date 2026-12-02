@@ -326,6 +326,21 @@ def launch(root, binary, home, workspace, reports, binding, options, ui_environm
             return tui.returncode
 
 
+def validate_account_completion(report, *, require_native):
+    """An existing private receipt is not automatically proof of a clean turn."""
+    if (not isinstance(report, dict) or report.get("scope") != "account-text"
+            or report.get("closed") is not True or report.get("blocked") is not False
+            or report.get("pending") is not False
+            or type(report.get("requests")) is not int or report["requests"] < 0
+            or type(report.get("settledRequests")) is not int
+            or report["requests"] != report["settledRequests"]
+            or type(report.get("turns")) is not int or report["turns"] < 0
+            or report.get("nativeConfirmationRequired") is not require_native
+            or (require_native and (report.get("nativeConfirmedTurns") != report["turns"]
+                                   or report.get("nativeConfirmationPending") is not False))):
+        raise ValueError("Account turn completion not verified; inspect the private report. No automatic retry.")
+
+
 def launch_account_read(root, binary, home, workspace, reports, profile, options, ui_environment):
     """One-turn account qualification; reuse the native host and bounded OAuth read gate."""
     account = runpy.run_path(str(HERE / "chatgpt_text.py"))
@@ -387,7 +402,7 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
                 (stage/"node_modules"/name).symlink_to(target)
             for name in ("native_interactive.ts","task_sdk.ts","oauth_read_probe.ts","oauth_read_probe.mjs",
                          "chatgpt_text_transport.mjs","responses_tool_guard.mjs","task_request_policy.mjs","sse_frames.mjs",
-                         "task_skills.ts","task_code_mode.ts","account_conversation.mjs","account_tool_turn.mjs","mobile_pair.mjs","pair_scope.mjs"):
+                         "task_skills.ts","task_code_mode.ts","account_conversation.mjs","account_tool_turn.mjs","mobile_pair.mjs","pair_scope.mjs","account_native_binding.mjs"):
                 shutil.copyfile(HERE/name,stage/name)
             scope_env = {}
             if conversation:
@@ -457,7 +472,14 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
             print("Native account fixture cleanup: "+cleanup,file=sys.stderr)
             if cleanup != "verified-absent":
                 raise ValueError("Account fixture cleanup not verified; inspect the private report before another test.")
-            if not status.is_file() or (not conversation and json.loads(status.read_text()).get("verified") is not True):
+            if not status.is_file():
+                raise ValueError("Native account qualification receipt missing; inspect private reports. No automatic retry.")
+            receipt = json.loads(status.read_text())
+            if conversation:
+                validate_account_completion(receipt, require_native=not (
+                    getattr(options,"native_account_include",[]) or getattr(options,"native_account_skill",[])
+                    or getattr(options,"native_account_delegate",False)))
+            elif receipt.get("verified") is not True:
                 raise ValueError("Native account tool qualification not verified; inspect the private report. No automatic retry.")
             return result
         finally:

@@ -52,6 +52,8 @@ const equal = (actual:string|null,expected:string) => {
 const deny = () => Effect.die(new Error("Interactive native session policy denied this operation"))
 const probe = accountTest ? await import("./oauth_read_probe.mjs") : undefined
 const probeOwner = accountMode ? await import("./oauth_read_probe") : undefined
+const bindingModule=accountMode?await import("./account_native_binding.mjs"):undefined
+let accountConnection:string|undefined
 const probeReports = accountMode ? required("CLI_OPEN_INTERACTIVE_ACCOUNT_REPORTS") : ""
 const probeSeconds = accountMode ? Number(required("CLI_OPEN_INTERACTIVE_ACCOUNT_SECONDS")) : 0
 if (accountMode && (!Number.isSafeInteger(probeSeconds) || probeSeconds < 1 || probeSeconds > 300))
@@ -71,6 +73,8 @@ const skillModule=(accountTest&&fixtureKind==="skill"||accountChat&&authorized.s
 const batchModule=(accountTest&&fixtureKind==="batch"||accountChat&&authorized.files.length)?await import("./task_code_mode"):undefined
 let accountGate:ReturnType<NonNullable<typeof probe>["createReadProbeGate"]>|undefined
 const conversationModule=accountChat?await import("./account_conversation.mjs"):undefined
+const accountTextOnly=accountChat&&!authorized.files.length&&!authorized.skills.length&&
+  process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_DELEGATE!=="1"
 function localContext(operation:string,prompt:string){
   const result=spawnSync("/usr/bin/python3",["-I","-B",required("CLI_OPEN_ACCOUNT_CONTEXT_BRIDGE"),operation],
     {input:prompt,encoding:"utf8",timeout:8000,maxBuffer:8192,stdio:["pipe","pipe","ignore"]})
@@ -82,6 +86,7 @@ const conversation=conversationModule?.createAccountConversation({
   requestLimit:Number(process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_REQUESTS),
   outputLimit:Number(process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_OUTPUT_LIMIT),
   delegate:process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_DELEGATE==="1",spoolDirectory:probeReports,
+  requireNativeConfirmation:accountTextOnly,
   scope:{files:authorized.files.map((f:any)=>f.path),skills:authorized.skills.map((s:any)=>s.id)},
   contextFor:(prompt:string)=>localContext("context",prompt),
   saveNote:(prompt:string)=>/^\s*(?:recuerda|remember):/i.test(prompt)?localContext("save",prompt):undefined,
@@ -118,6 +123,12 @@ const sessionOverride = NativeSession.node.replace(NativeSession.node.mapLayer(n
               owner.location.workspaceID!==workspaceID || owner.location.directory!==directory ||
               (yield* native.active).has(sessionID) || (yield* native.inbox(sessionID)).length!==0)
             return yield* deny()
+          if(accountMode){
+            try{
+              yield* Effect.promise(checkAccountBinding)
+              if(accountTextOnly&&admitted)yield* Effect.promise(confirmAccountTurn)
+            }catch{return yield* deny()}
+          }
           if (input.id) ids.add(input.id)
           if (accountTest) {
             if (!probe || !probeOwner) return yield* deny()
@@ -191,6 +202,28 @@ const driver = {
 // adapter is intentionally tied to the pin and must be requalified on upgrade.
 const {EmbeddedHost} = await import(pathToFileURL(join(sdk,"src/internal/host.ts")).href)
 let host:any
+async function checkAccountBinding(){
+  accountConnection=await bindingModule!.readAccountBinding(
+    (request:Request)=>host.fetch(request),
+    {directory,model:modelID,upstream:required("CLI_OPEN_INTERACTIVE_ACCOUNT_UPSTREAM"),expected:accountConnection})
+}
+async function confirmAccountTurn(){
+  if(!accountTextOnly||!admitted)return
+  try{
+    const owner=await host.runtime.runPromise(host.sessions.get(sessionID))
+    const active=await host.runtime.runPromise(host.sessions.active)
+    const inbox=await host.runtime.runPromise(host.sessions.inbox(sessionID))
+    if(active.has(sessionID)||inbox.length||!modelMatches(owner.model))
+      throw new Error("Native account turn not idle")
+    const response=await host.fetch(new Request("http://opencode.local/api/session/"+sessionID+"/message?order=desc&limit=20"))
+    if(!response.ok)throw new Error("Native account history unavailable")
+    const body=await response.json()
+    conversation!.confirmNative(owner.outcome,body.data)
+  }catch{
+    conversation!.confirmNative(undefined,[])
+    throw new Error("Native account turn not confirmed")
+  }
+}
 // Embedded OpenCode does not have the normal server password/session auth.
 // Reuse the pinned native single-use pairing code service, but never grant a
 // paired observer the owner's HTTP password or the model gateway credential.
@@ -273,13 +306,15 @@ try {
     fetch:async(input:RequestInfo|URL,init?:RequestInit)=>{
       const request=new Request(input,init)
       if (accountChat) {
-        if (!admitted || !conversation || !host || request.method!=="POST" || request.url!==endpoint ||
+        if (!admitted || !conversation || !host || !accountConnection || request.method!=="POST" || request.url!==endpoint ||
+            !bindingModule!.accountRequestMatches(request,sessionID) ||
             !(await host.runtime.runPromise(host.sessions.active)).has(sessionID)) throw new Error("Account conversation dispatch denied")
         try{return await conversation.fetch(request)}
         catch{return Response.json({error:{message:"Native account conversation rejected; no automatic retry"}},{status:400})}
       }
       if (accountTest) {
-        if (!admitted || !accountGate || !host || request.method!=="POST" || request.url!==endpoint ||
+        if (!admitted || !accountGate || !host || !accountConnection || request.method!=="POST" || request.url!==endpoint ||
+            !bindingModule!.accountRequestMatches(request,sessionID) ||
             !(await host.runtime.runPromise(host.sessions.active)).has(sessionID))
           throw new Error("Account qualification dispatch denied")
         try { return await accountGate.fetch(request) }
@@ -298,6 +333,8 @@ try {
   await host.runtime.runPromise(host.workspace.create({id:workspaceID,provider:"cli-open-memory"}))
   await host.runtime.runPromise(host.sessions.create({id:sessionID,model,agent:"build",
     title:accountChat?"CLI_OPEN ChatGPT":accountTest?"CLI_OPEN account synthetic read":"CLI_OPEN local text",location:Location.Ref.make({directory:AbsolutePath.make(directory),workspaceID})}))
+  // Establish native account authority before exposing the TUI or inference.
+  if(accountMode)await checkAccountBinding()
   let statusTimer:ReturnType<typeof setInterval>|undefined
   const publishAccountStatus=()=>{
     if(!accountChat||!conversation)return
@@ -409,6 +446,7 @@ try {
   if (host) {
     try {
       if (accountChat) {
+        if(accountTextOnly&&admitted)try{await confirmAccountTurn()}catch{/* blocked receipt retained below */}
         const status=conversation!.close()
         probeOwner!.persistPrivate(probeReports,"account-read-status.json",{scope:"account-text",...status})
         await host.runtime.runPromise(host.sessions.interrupt(sessionID,{resume:false})).catch(()=>{})

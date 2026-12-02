@@ -42,6 +42,8 @@ def main():
             (ROOT / "implementacion/supervisor/chatgpt_text_transport.mjs", "/stage/implementacion/supervisor/chatgpt_text_transport.mjs"),
             (ROOT / "implementacion/supervisor/responses_tool_guard.mjs", "/stage/implementacion/supervisor/responses_tool_guard.mjs"),
             (ROOT / "implementacion/supervisor/sse_frames.mjs", "/stage/implementacion/supervisor/sse_frames.mjs"),
+            (ROOT / "implementacion/supervisor/account_conversation.mjs", "/stage/implementacion/supervisor/account_conversation.mjs"),
+            (ROOT / "implementacion/supervisor/account_tool_turn.mjs", "/stage/implementacion/supervisor/account_tool_turn.mjs"),
         ]
         for _, target in mounts[3:]:
             local = stage / Path(target).relative_to("/stage")

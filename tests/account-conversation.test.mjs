@@ -65,3 +65,68 @@ test("explicit no-extra-requests instruction suppresses analysis workers",async(
  assert.equal(x.gate.close().workers,0)
  assert.equal(x.sent.length,1)
 })
+
+// N14: validated transport and native Session evidence are separate.
+import {readAccountBinding,accountRequestMatches} from "../implementacion/supervisor/account_native_binding.mjs"
+const nativePair=(prompt,answer)=>[{type:"assistant",content:[{type:"text",text:answer}]},{type:"user",text:prompt}]
+test("native text confirmation is required before settlement and next turn",async()=>{
+ const x=fixture({requireNativeConfirmation:true})
+ x.gate.admit("hello");await (await x.gate.fetch(request("hello"))).text()
+ assert.equal(x.gate.status().nativeConfirmationPending,true)
+ x.gate.confirmNative("succeeded",nativePair("hello","answer 1"))
+ x.gate.admit("follow up");await (await x.gate.fetch(request("hello","follow up"))).text()
+ x.gate.confirmNative("succeeded",nativePair("follow up","answer 2"))
+ const status=x.gate.close()
+ assert.equal(status.blocked,false);assert.equal(status.nativeConfirmedTurns,2)
+ assert.equal(status.nativeConfirmationPending,false);assert.equal(status.settledRequests,2)
+})
+test("native text confirmation denies mismatch, interruption, tools and missing evidence",async()=>{
+ for(const [outcome,messages] of [
+   ["succeeded",nativePair("hello","wrong")],
+   ["succeeded",nativePair("different","answer 1")],
+   ["interrupted",nativePair("hello","answer 1")],
+   ["succeeded",[{type:"assistant",content:[{type:"tool",name:"read"},{type:"text",text:"answer 1"}]},{type:"user",text:"hello"}]],
+   ["succeeded",[]]
+ ]){
+   const x=fixture({requireNativeConfirmation:true})
+   x.gate.admit("hello");await (await x.gate.fetch(request("hello"))).text()
+   assert.throws(()=>x.gate.confirmNative(outcome,messages))
+   assert.throws(()=>x.gate.admit("again"));assert.equal(x.sent.length,1)
+   assert.equal(x.gate.close().blocked,true);assert.equal(x.settlements.length,0)
+ }
+ const missing=fixture({requireNativeConfirmation:true})
+ missing.gate.admit("hello");await (await missing.gate.fetch(request("hello"))).text()
+ assert.equal(missing.gate.close().blocked,true);assert.equal(missing.settlements.length,0)
+ assert.throws(()=>fixture({requireNativeConfirmation:true,delegate:true}))
+})
+test("native OAuth/catalog binding accepts only the selected connection and model",async()=>{
+ const directory="/private/native",settings={directory,model:"fixture",upstream:"fixture-upstream"}
+ const connection={type:"credential",method:"oauth",id:"synthetic-connection"}
+ const integration={id:"openai",methods:[{type:"oauth",id:"chatgpt-token-sharing"}],connections:[connection]}
+ const modelInfo={providerID:"openai",id:"fixture",modelID:"fixture-upstream",enabled:true,type:"chat"}
+ function fake({models=[modelInfo],info=integration,location=directory}={}){
+   return async request=>{
+     const url=new URL(request.url)
+     assert.equal(url.origin,"http://opencode.local")
+     assert.equal(url.searchParams.get("location[directory]"),directory)
+     assert(["/api/model","/api/integration/openai"].includes(url.pathname))
+     return Response.json({location:{directory:location},data:url.pathname==="/api/model"?models:info})
+   }
+ }
+ assert.equal(await readAccountBinding(fake(),settings),connection.id)
+ for(const [fetcher,opts] of [
+   [fake({models:[{...modelInfo,modelID:"different"}]}),settings],
+   [fake({models:[{...modelInfo,enabled:false}]}),settings],
+   [fake({models:[modelInfo,modelInfo]}),settings],
+   [fake({info:{...integration,connections:[{...connection,method:"key"}]}}),settings],
+   [fake({info:{...integration,connections:[connection,connection]}}),settings],
+   [fake({info:{...integration,methods:[]}}),settings],
+   [fake({info:{...integration,connections:[{...connection,status:{status:"needs_auth"}}]}}),settings],
+   [fake({location:"/different"}),settings],
+   [fake(),{...settings,expected:"different-connection"}]
+ ])await assert.rejects(readAccountBinding(fetcher,opts))
+ const makeRequest=headers=>new Request(ENDPOINT,{headers})
+ assert.equal(accountRequestMatches(makeRequest({"thread-id":"ses_fixture","x-client-request-id":"ses_fixture"}),"ses_fixture"),true)
+ assert.equal(accountRequestMatches(makeRequest({"thread-id":"ses_other","x-client-request-id":"ses_fixture"}),"ses_fixture"),false)
+ assert.equal(accountRequestMatches(makeRequest({"thread-id":"ses_fixture"}),"ses_fixture"),false)
+})
