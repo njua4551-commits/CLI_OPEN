@@ -1,5 +1,9 @@
 # Pruebas y evidencia
 
+## N08 — native Code Mode execution candidate
+
+Checked patch hunk contexts/counts against exact pinned upstream source. Added upstream regression inside patch (17 harmless tool calls, 16 dispatched). No functional tests, build or inference run by editor. Need git apply --check, pinned Bun tests, exact artifact and native host integration before claiming operation.
+
 ## N07 — native delegation policy increment
 
 Parent `26d0925` exact-head [CI 46812484005](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46812484005) completed successfully. This does not qualify native plugin activation. Added `tests/native-delegation-policy.test.mjs` and `tests/test_native_delegation_config.py` to portable regressions for explicit intent, modes, scope/model, bounded input and local admissions. Not executed by editor. N07 native host invocation/denial, original permissions, family budget, restart/cancellation and provider qualification remain pending.

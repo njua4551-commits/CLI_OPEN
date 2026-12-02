@@ -1,0 +1,65 @@
+diff --git a/packages/core/src/codemode/tool.ts b/packages/core/src/codemode/tool.ts
+--- a/packages/core/src/codemode/tool.ts
++++ b/packages/core/src/codemode/tool.ts
+@@ -102,4 +102,7 @@
+     execute: ({ code }, context) =>
+-      Effect.gen(function* () {
+-        const callIndex = yield* Ref.make(0)
++      Effect.gen(function* () {
++        // CLI_OPEN: reject oversized source before starting the interpreter.
++        if (Buffer.byteLength(code, "utf8") > 16_384)
++          return yield* new ToolFailure({ message: "Code Mode source exceeds 16384 bytes." })
++        const callIndex = yield* Ref.make(0)
+         const files = yield* Ref.make<Array<CollectedFiles>>([])
+@@ -296,5 +299,8 @@
+     extensions: [CodeModeFetch.extension, CodeModePath.extension],
+-    hooks: runHooks,
+-  })
+-  runtimes.set(inventory, created)
++    hooks: runHooks,
++    // CLI_OPEN: limits at runtime construction, not the unused runOptions.limits.
++    // Tool-call limits count registered tools, not all extension operations.
++    limits: { maxToolCalls: 16, timeoutMs: 60_000, maxOutputBytes: 16_384 },
++  })
++  runtimes.set(inventory, created)
+   return created
+diff --git a/packages/core/test/codemode.test.ts b/packages/core/test/codemode.test.ts
+--- a/packages/core/test/codemode.test.ts
++++ b/packages/core/test/codemode.test.ts
+@@ -17,2 +17,35 @@
+-describe("CodeMode", () => {
++describe("CodeMode", () => {
++  it.effect("bounds ordinary native execute tool calls before dispatch", () =>
++    Effect.gen(function* () {
++      const tools = yield* Tool.Service
++      let dispatched = 0
++      yield* tools.transform((editor) => {
++        editor.add({
++          name: "count_fixture",
++          description: "Count harmless fixture invocations",
++          input: Schema.Struct({}),
++          output: Schema.String,
++          execute: () => Effect.sync(() => {
++            dispatched += 1
++            return { output: "ok" }
++          }),
++        })
++      })
++      const snapshot = yield* tools.snapshot()
++      const result = yield* snapshot.execute({
++        sessionID: Session.ID.make("ses_codemode_limit"),
++        agent: Agent.ID.make("build"),
++        messageID: SessionMessage.ID.create(),
++        call: {
++          type: "tool-call",
++          id: "call-execute-limit",
++          name: "execute",
++          input: { code: "for (let i = 0; i < 17; i++) { await tools.count_fixture({}) } return 'done'" },
++        },
++      })
++      expect(dispatched).toBe(16)
++      expect(JSON.stringify(result.content)).toContain("tool-call limit")
++    }).pipe(Effect.scoped, Effect.provide(toolNode)),
++  )
++
+   it.effect("owns registrations, execute, and catalog materialization", () =>

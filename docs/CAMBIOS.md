@@ -1,5 +1,9 @@
 # Cambios
 
+## N08 — native Code Mode execution candidate
+
+- Add candidate patch for existing native interpreter source and per-program limits, with synthetic dispatch-count regression. No runtime activation or new executor. Update next handoff to N09.
+
 ## N07 — native delegation policy increment
 
 - Add opt-in guard for native subagent, explicit manual intent, root/location/model validation, bounded local admissions and narrowing permission hook. Auto denied until shared N09 budget. Add read-only config generator and portable tests; no new worker engine or activation.

@@ -1,6 +1,6 @@
 # Native integration — current handoff
 
-Latest implementation checkpoint: N07 native delegation policy increment, following `26d0925`. N06 exact-head CI passed; N07 code implemented but not activated or verified. Read [CONTINUAR.md](CONTINUAR.md) for N08 and [INTEGRACION_NATIVA.md](docs/INTEGRACION_NATIVA.md) for mandatory requirements and remaining gates. Verify actual main head and CI. N03–N07 remain partially integrated.
+Latest implementation checkpoint: N08 native Code Mode execution limits candidate, following `5a21fa6`. Patch context checked against pinned source; not compiled, activated or functionally tested. Read [CONTINUAR.md](CONTINUAR.md) for N09 and [INTEGRACION_NATIVA.md](docs/INTEGRACION_NATIVA.md) for gates. Verify actual main head and CI; no full N03–N08 qualification.
 
 ---
 
@@ -44,3 +44,7 @@ Opt-in server model.resolve plugin reads the native active context, classifies u
 ## N07 — native delegation policy increment
 
 Optional native tool pre-execution guard and narrowing permission hook for existing subagent. Explicit manual task, root/location/model checks, bounded local admission count; auto blocked pending N09. No duplicate agent engine, no actual activation or inference. Native Job/Subagent semantics unchanged. Tests prepared, not executed by editor; N07 partial, no durable aggregate budget/cancellation qualification.
+
+## N08 — native Code Mode execution candidate
+
+Native interpreter construction limits and source bound in codemode-execution.patch; no new executor, no permission changes, no activation. Native regression fixture added within patch. Per-program limits are not an aggregate budget or complete output/network bounds. N09 remains blocking.

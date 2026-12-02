@@ -629,3 +629,7 @@ Use pinned packages/core/src/session/runner/model.ts and plugin session experime
 ## N07 native delegation policy increment
 
 Pinned packages/core/src/tool/plugin/subagent.ts owns native session creation, permissions, depth and SubagentJob.start; session.ts inherits parent metadata/permissions. SubagentJob uses Job.Service recovery, can resume on restart and distinguishes explicit cancel from shutdown. Use native tool.execute.before typed Tool.Error and permission.evaluate narrowing for an optional manual guard, no child creation or separate agent loop. Native Session.list parentID includes archived absent filter; the local admission counter is not a durable family ledger. Block auto in this plugin until N09; do not claim hard global limit, cancellation parity or independent consent. No activation, external inference or tests run by editor.
+
+## N08 native Code Mode execution candidate
+
+Use the pinned CodeMode.make construction limits; RunOptions.limits exists in the type but is not used by runtimeFor/program in the pin. Preserve native execute, registered tool permission checks and direct fallback. Proposed 16 calls, 60s, 16KiB retained result/logs and 16KiB source. Native limits are not aggregate budgets, extension calls or complete payload limits. Candidate patch, not active. Review and compile in separate build copy; no changes to runtime pins. See INTEGRACION_NATIVA.md.

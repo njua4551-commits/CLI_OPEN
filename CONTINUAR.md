@@ -11,7 +11,7 @@ Read in this order:
 4. [AGENTS.md](AGENTS.md) and relevant F7/decision/test registers — safeguards and implementation conventions.
 5. [Final audit prompt](docs/PROMPT_AUDITORIA_FINAL.md) — use only after implementation, from the normal TUI, read-only.
 
-## Current handoff — after N07 increment
+## Current handoff — after N08 increment
 
 - Native launcher restored; runtime reference established at 9885e15. Keep pinned OpenCode v2.3.2 (c0ad18b402eb2827fc1ee71c171b1177b3fc02d1) unless separately reviewed and approved. The global v2.4.3 and the historical dev checkout are not evidence about the pinned launcher.
 - N03 increment (a27cb29): explicit native session selection/resume and native cache observation integrated in code, not fully qualified. Supervised persistence/cancellation/recovery and N09 still pending.
@@ -20,8 +20,9 @@ Read in this order:
 - N05 increment: native server plugin context-policy registers context/compaction/generate hooks, conservative adjacent plain system-part deduplication, numeric metrics, and read-only native-context-config fragment generator. Plugin activation and actual host tests remain pending; optional economy-compaction disables background summary precomputation only. No automatic memory injection or N09 enforcement.
 - N06 increment: optional native server adaptive-reasoning plugin and config generator, exact model opt-in and effort cap, native declared variants, local heuristic, no extra inference. Not activated or tested; N09 and N17 remain pending.
 - N07 increment: opt-in native subagent guard (manual explicit user task, root/location/model validation, bounded local admissions), off/auto deny; no worker loop or permission grants. Activation, tests and durable family ledger N09 pending; do not enable auto until budget/cancellation gates are qualified.
-- Next authorized development when the user requests continuation: N08 Code Mode. Read original report section 3.5 and the N12 candidate. Inspect pinned CodeModeCatalog, Tool.Service/check, permissions, native interpreter and existing task_code_mode.ts. Preserve native direct fallback and MCP connections; do not add a second executor or widen shell/network access. Integrate conservative policy and measurements without claiming N09 enforcement or that the existing N12 patch is active. Revisit unresolved N03–N07 before closure.
-- Later: N08–N18 and unresolved N01–N04 gates as listed in the contract; dependencies may require N09 before other features can be fully activated. Preserve all existing providers (including 9Router), sessions, TUI, plugins, Skills, MCP and Pair Device. Keep the specialized supervised route isolated until equivalent protections are qualified.
+- N08 increment: codemode-execution.patch candidate for native interpreter construction limits and input size, with upstream harmless fixture. Patch text checked, not compiled or active; existing direct mode, Tool.check and permissions unchanged. N12 catalog patch separate.
+- Next authorized development when the user requests continuation: N09 durable budgets. Read report section 3.9 and architecture/dispatch sections, inspect actual ledger, native model transport and tool dispatch, reservations, settlement, retries, auxiliary calls and descendants. Session hooks lack typed admission failure; require explicit fallible native dispatch gate, do not use optional observation as enforcement. Do not enable automatic delegation or migrate supervised paths before equivalent budget and recovery controls are qualified.
+- Later: N09–N18 and unresolved N01–N04 gates as listed in the contract; dependencies may require N09 before other features can be fully activated. Preserve all existing providers (including 9Router), sessions, TUI, plugins, Skills, MCP and Pair Device. Keep the specialized supervised route isolated until equivalent protections are qualified.
 
 Status language: `integrated in code — unverified` is not `functional` or `complete`. The final audit must explicitly distinguish native/supervised paths, synthetic/real-provider tests, and estimates/billing.
 
