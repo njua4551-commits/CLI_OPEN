@@ -81,6 +81,7 @@ def launch(options, check_runtime):
             or any(getattr(options, flag, None) is not None for flag in
                    ("native_context_tokens", "native_generation_tokens"))
             or getattr(options, "native_reasoning", "off") != "off"
+            or getattr(options, "native_llama_thinking", "default") != "default"
             or getattr(options, "native_provider_effort", [])
             or getattr(options, "native_pair_observer", False)) and not native_composer:
         raise ValueError("Native memory and model limits require --native-composer.")

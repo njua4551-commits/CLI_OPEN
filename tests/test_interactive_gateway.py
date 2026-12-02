@@ -163,6 +163,18 @@ class InteractiveProjection(unittest.TestCase):
             self.assertEqual(approved["reasoning_effort"], level)
             self.assertEqual(approved["max_tokens"], body["max_tokens"])
 
+    def test_llama_thinking_is_only_trusted_projection(self):
+        for text, expected in (("Define SQL", False), ("Audita la arquitectura", True)):
+            body = POLICY["project"](request([{"role":"user","content":text}]), "fixture", 512)
+            self.assertIsNone(POLICY["llama_thinking_value"](body, "default", "auto"))
+            self.assertIs(POLICY["llama_thinking_value"](body, "auto", "auto"), expected)
+            wire = json.loads(GATEWAY["serialize_request"]("fixture", body, stream=True, llama_thinking=expected))
+            self.assertEqual(wire["chat_template_kwargs"], {"enable_thinking":expected})
+            self.assertEqual(wire["max_tokens"], 512)
+            self.assertNotIn("chat_template_kwargs", json.loads(GATEWAY["serialize_request"]("fixture",body,stream=True)))
+            with self.assertRaises(ValueError):
+                GATEWAY["parse_request"](json.dumps(wire).encode())
+
     def test_canonical_duplicate_hash(self):
         self.assertEqual(POLICY["request_key"](b'{"a":1,"b":2}'),
                          POLICY["request_key"](b'{"b":2,"a":1}'))

@@ -243,6 +243,28 @@ def with_reasoning(request, mode, efforts):
     return out
 
 
+def llama_thinking_policy():
+    value = os.environ.get("CLI_OPEN_INTERACTIVE_LLAMA_THINKING", "default")
+    if value not in ("default", "auto", "on", "off"):
+        raise ValueError("invalid llama.cpp thinking policy")
+    mode, efforts = reasoning_policy()
+    if (value == "auto" and mode == "off") or (value != "default" and efforts):
+        raise ValueError("conflicting provider reasoning controls")
+    return value
+
+def llama_thinking_value(request, value, mode):
+    if value == "default":
+        return None
+    if value in ("on", "off"):
+        return value == "on"
+    if value != "auto" or mode == "off":
+        raise ValueError("invalid adaptive thinking control")
+    messages = request["messages"]
+    if not messages or messages[-1]["role"] != "user":
+        return None
+    depth = select_depth(messages[-1]["content"]) if mode == "auto" else mode
+    return depth != "low"
+
 def request_key(payload):
     canonical = json.dumps(json.loads(payload), sort_keys=True, ensure_ascii=True,
                            allow_nan=False, separators=(",", ":")).encode("ascii")

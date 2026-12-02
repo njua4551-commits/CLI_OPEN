@@ -215,6 +215,8 @@ def main(argv=None, *, local_stage=False):
     memory_mode.add_argument("--no-native-memory", action="store_true", help="Disable retrieval and revoke saved project consent")
     tui.add_argument("--native-memory-write", action="store_true", help="Save explicit Remember:/Recuerda: statements after a validated local response")
     tui.add_argument("--native-pair-observer", action="store_true", help="Enable experimental loopback-only paired status observer; no remote tunnel or device control")
+    tui.add_argument("--native-llama-thinking", choices=("default", "auto", "on", "off"), default="default",
+                     help="Opt-in llama.cpp template thinking control; verify the local template first")
     tui.add_argument("--native-reasoning", choices=("off", "auto", "low", "medium", "high"), default="off",
                      help="Optional adaptive local response-depth guidance; no extra model requests")
     tui.add_argument("--native-provider-effort", action="append", choices=("low", "medium", "high"), default=[],
@@ -475,6 +477,12 @@ def main(argv=None, *, local_stage=False):
     run.add_argument("--admission-wait", type=int, default=15)
     run.add_argument("--startup-trace", action="store_true")
     run.set_defaults(recover=False, synthetic_mcp=None, resource_limits="enforce")
+    probe_local = commands.add_parser("provider-probe", help="Bounded loopback-only synthetic capability checks, not tool authorization")
+    probe_local.add_argument("--local-profile", type=Path, required=True)
+    probe_local.add_argument("--approve-local", action="store_true", required=True)
+    probe_local.add_argument("--llama-thinking", action="store_true", help="Also compare the llama.cpp template thinking switch")
+    probe_local.add_argument("--output-tokens", type=int, default=1024)
+    probe_local.add_argument("--seconds", type=int, default=120, help="Per-request timeout; no retries")
     find = commands.add_parser("find-skills", help="Discover skills in Vercel's public catalog")
     find.add_argument("query", nargs="?", help="Public topic to send to skills.sh")
     inject = commands.add_parser("inject-context", help="Incorporar sobre de memoria como datos no confiables")
@@ -523,6 +531,13 @@ def main(argv=None, *, local_stage=False):
                           "source": "profile-template",
                           "note": "Not a live native inventory. Successful supervised tasks report native_capabilities with registry and provider exposure; no execution grant."},
                          indent=2))
+    elif options.command == "provider-probe":
+        try:
+            module = runpy.run_path(str(Path(__file__).with_name("provider_probe.py")))
+            print(json.dumps(module["run"](options), indent=2))
+        except (ValueError, OSError) as error:
+            print("Local provider probe rejected: " + str(error), file=sys.stderr)
+            return 1
     elif options.command == "find-skills":
         catalog = runpy.run_path(str(Path(__file__).with_name("skill_catalog.py")))
         try:

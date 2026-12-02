@@ -210,6 +210,14 @@ def open_session(root, home, workspace, reports, binding, options, *, project=No
         raise ValueError("Invalid native reasoning policy.")
     if efforts and reasoning == "off":
         raise ValueError("Provider effort declaration requires native reasoning.")
+    thinking = getattr(options, "native_llama_thinking", "default")
+    if thinking not in ("default", "auto", "on", "off"):
+        raise ValueError("Invalid llama.cpp thinking policy.")
+    if thinking == "auto" and reasoning == "off":
+        raise ValueError("Adaptive llama.cpp thinking requires a native reasoning mode.")
+    if thinking != "default" and efforts:
+        raise ValueError("Use one provider reasoning control at a time.")
+    gateway_env["CLI_OPEN_INTERACTIVE_LLAMA_THINKING"] = thinking
     gateway_env["CLI_OPEN_INTERACTIVE_REASONING"] = reasoning
     gateway_env["CLI_OPEN_INTERACTIVE_PROVIDER_EFFORTS"] = ",".join(sorted(set(efforts)))
     if project is not None:

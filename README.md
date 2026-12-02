@@ -94,6 +94,23 @@ The original TUI command palette now offers `/cli-open-code-mode`, `/cli-open-sk
 
 `--native-pair-observer` opts in to a loopback-only observer proof on the supervised native host. It reuses the pinned OpenCode single-use code service; the owner issues a code, the JSON client redeems it once, and receives a separate short-lived credential permitting only a fixed status endpoint. The owner can revoke it; issuing a new code invalidates the old observer. It cannot see prompts, history, files, credentials or provider settings, submit messages, run tools or change permissions. No LAN bind, tunnel, native browser app or phone-client integration is provided. This is not full native Pair Device support; the deterministic SDK test checks its boundary without remote connectivity.
 
+### Local provider qualification (R6)
+
+`bin/cli-open provider-probe --local-profile /absolute/provider.json --approve-local --llama-thinking`
+sends only fixed synthetic loopback fixtures (at most seven requests, no retries, no real tools).
+It checks actual structured tool calls and an opaque returned marker on Chat Completions and Responses.
+A successful HTTP status or a textual tool suggestion is not a pass. The optional thinking comparison records
+only byte counts and exact-answer flags, not reasoning text. This is an explicit diagnostic outside the production
+task ledger, with a per-request timeout and requested output ceiling, not a hard upstream token guarantee.
+No successful probe automatically grants permission.
+
+For a confirmed compatible llama.cpp template, `--native-llama-thinking auto` controls
+`chat_template_kwargs.enable_thinking` in the existing supervised local composer.
+It requires a native reasoning mode and is mutually exclusive with declared provider effort values.
+Default behavior is unchanged; the model cannot supply arbitrary template parameters.
+Verify the switch on the installed server first. See the upstream llama.cpp server documentation for template
+and tool parsing requirements. Unsupported tool calling remains blocked; no text-to-command fallback.
+
 ### Guided local task (experimental)
 
 The control center offers **Inspect capabilities** (deterministic profile template, no inference) and **Guided local task (preview)**. The latter requests approval for one local informational planning dispatch, validates a fixed profile recommendation, asks before continuing and requires the existing explicit selected-file and budget approval for read tasks. Model text never supplies command arguments or permissions. Each dispatch has a fresh state; there is no in-session activation or persistent grant. A malformed recommendation fails closed; use the manual menu. Only existing read-only local profiles are eligible. No shell, arbitrary MCP, installation, privilege elevation, or native composer integration is enabled. Planning adds a separate bounded inference request and is optional.

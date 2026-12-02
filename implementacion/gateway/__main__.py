@@ -224,7 +224,7 @@ def check_stream(data, model):
     return data
 
 
-def serialize_request(model, request, *, stream, responses=False):
+def serialize_request(model, request, *, stream, responses=False, llama_thinking=None):
     if responses:
         forwarded = request
     else:
@@ -232,6 +232,10 @@ def serialize_request(model, request, *, stream, responses=False):
                      if key in request and key not in {"model", "max_completion_tokens", "max_tokens", "stream"}}
         forwarded.update(model=model, max_tokens=request.get("max_tokens", request.get("max_completion_tokens", MAX_TOKENS)),
                          stream=stream)
+    if llama_thinking is not None:
+        if responses or type(llama_thinking) is not bool:
+            raise Rejected("invalid trusted llama.cpp thinking control")
+        forwarded["chat_template_kwargs"] = {"enable_thinking": llama_thinking}
     payload = json.dumps(forwarded, allow_nan=False, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     if len(payload) > MAX_REQUEST:
         raise BudgetRejected("request_bytes")
@@ -509,6 +513,7 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
     memory = interactive["memory_reader"]() if interactive is not None else None
     save_memory = interactive["memory_writer"]() if interactive is not None else None
     reasoning = interactive["reasoning_policy"]() if interactive is not None else None
+    thinking = interactive["llama_thinking_policy"]() if interactive is not None else "default"
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -578,12 +583,14 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                                             responses=responses is not None)
                 request_key = interactive["request_key"](payload) if interactive else None
                 statement = interactive["explicit_memory_statement"](request) if save_memory else None
+                thinking_value = None
                 if reasoning is not None:
+                    thinking_value = interactive["llama_thinking_value"](request, thinking, reasoning[0])
                     request = interactive["with_reasoning"](request, *reasoning)
                 if memory is not None:
                     request = interactive["with_memory"](request, memory)
                 if interactive is not None:
-                    payload = serialize_request(model, request, stream=True)
+                    payload = serialize_request(model, request, stream=True, llama_thinking=thinking_value)
                 if task is not None:
                     try:
                         operation = task.reserve(max(len(raw), len(payload)), tokens,
