@@ -14,7 +14,7 @@ const verified=gate=>gate?.state.completed===true&&gate.state.metrics.replay==="
   Number.isSafeInteger(gate.state.usage?.output)&&gate.state.usage.output>=0&&
   Number.isSafeInteger(gate.state.usage?.input)&&gate.state.usage.input>=0
 export function createAccountConversation({model,deadline,requestLimit,outputLimit,delegate=false,reserve,record,
-    spoolDirectory,scope={files:[],skills:[]},send=globalThis.fetch}) {
+    spoolDirectory,scope={files:[],skills:[]},contextFor,saveNote,send=globalThis.fetch}) {
   if(!Number.isSafeInteger(requestLimit)||requestLimit<1||requestLimit>16||
      !Number.isSafeInteger(outputLimit)||outputLimit<512||outputLimit>32768||
      !Number.isFinite(deadline)||typeof reserve!=="function"||typeof record!=="function") deny()
@@ -50,12 +50,15 @@ export function createAccountConversation({model,deadline,requestLimit,outputLim
       current.gate.close()
     }
     current.settled=true
+    if(saveNote)try{saveNote(current.prompt)}catch{/* local note failure never retries inference */}
   }
   function admit(prompt){
     if(busy||failed||closed||typeof prompt!=="string"||!prompt.trim()||Buffer.byteLength(prompt)>4096)deny()
     if(current&&!current.settled)finish()
     if(!remaining())deny()
-    current={prompt,dispatched:false,settled:false,gate:undefined}
+    let context
+    if(contextFor)try{context=contextFor(prompt)}catch{/* optional local context unavailable */}
+    current={prompt,context,dispatched:false,settled:false,gate:undefined}
   }
   async function readNative(request){
     if(!request.body)deny()
@@ -93,7 +96,7 @@ export function createAccountConversation({model,deadline,requestLimit,outputLim
       const observations=[]
       // Only text workers on the same selected provider. Two independent
       // bounded perspectives, no shell/file tools, no recursive delegation.
-      if(delegate&&shouldDelegate(prompt)&&requestLimit-requests>=3&&outputLimit-output>=1536){
+      if(delegate&&shouldDelegate(prompt)&&!/(?:no (?:deleges|realices|uses|hagas)|sin (?:delegar|llamadas adicionales)|no additional calls)/iu.test(prompt)&&requestLimit-requests>=3&&outputLimit-output>=1536){
         for(const role of ["Analyze requirements and a feasible approach.","Independently inspect assumptions, tradeoffs and edge cases."]){
           if(!remaining()||requestLimit-requests<2)deny()
           const question="Independent analysis of the user's task. "+role+
@@ -110,7 +113,7 @@ export function createAccountConversation({model,deadline,requestLimit,outputLim
       }
       if(!remaining())deny()
       if(toolNames(scope).length){
-        current.toolTurn=createAccountToolTurn({model,prompt,history,observations,scope,deadline,remaining,spoolDirectory,
+        current.toolTurn=createAccountToolTurn({model,prompt,history,observations,context:current.context,scope,deadline,remaining,spoolDirectory,
           dispatch:(req,payload,signal)=>{
             const headers=new Headers(req.headers);headers.delete("content-length");headers.set("content-type","application/json");headers.set("accept","text/event-stream")
             return boundedSend("primary")(ENDPOINT,{method:"POST",headers,body:JSON.stringify(payload),redirect:"error",signal})
@@ -122,7 +125,7 @@ export function createAccountConversation({model,deadline,requestLimit,outputLim
         return await current.toolTurn.fetch(request,body)
       }
       const gate=oneShot(model,prompt,deadline,boundedSend("primary"),{spoolDirectory,answerBytes:16384,
-        conversation:{history,observations}})
+        conversation:{history,observations,context:current.context}})
       current.gate=gate
       return await gate.fetch(new Request(ENDPOINT,{method:"POST",headers:request.headers,signal:request.signal,
         body:JSON.stringify(textBody)}))

@@ -182,7 +182,11 @@ export function adviseModels(rows, contextTokens, outputTokens) {
 }
 
 export function registerPanel(context, execute = startSupervisor, readInterview = runtime =>
-  readFileSync(join(absolute(runtime), "docs", "ENTREVISTA_MODELOS_V1.txt"), "utf8"), registerDirect) {
+  readFileSync(join(absolute(runtime), "docs", "ENTREVISTA_MODELOS_V1.txt"), "utf8"), registerDirect, handoff = (config,data,context) => {
+    const path=join(privateDirectory(config.reports),"account-launch.json")
+    writeFileSync(path,JSON.stringify(data),{flag:"wx",mode:0o600})
+    context.keymap.dispatch("app.exit")
+  }) {
   const config = context.options
   const dialog = context.ui.dialog
   let busy = false, active, disposed = false
@@ -566,6 +570,23 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     } finally { busy = false }
   }
   const actions = {
+    async accountConnect() {
+      await confirm("Connect the dedicated ChatGPT account using the official OAuth browser handoff. No inference. The TUI will reopen after authorization.")
+      handoff(config,{action:"login"},context)
+    },
+    async accountStart() {
+      const selected=await model()
+      const chosen=relativeFiles(await ask("Approved project files","Optional comma-separated relative files (up to 8); immutable read-only snapshots may be sent to ChatGPT.","",true),true)
+      const skillText=await ask("Approved local skills","Optional comma-separated absolute SKILL.md paths (up to 4). Contents may be sent to ChatGPT.","",true)
+      const skills=skillText.trim()?skillText.split(",").map(x=>absolute(x.trim())):[]
+      if(skills.length>4||new Set(skills).size!==skills.length)throw new Error("Select up to four distinct skills.")
+      const memory=await dialog.confirm({title:"Project memory",message:"Allow relevant local project memory to be sent to ChatGPT, and explicit Remember:/Recuerda: notes to be saved locally after a verified answer?"})
+      if(disposed||memory===undefined)throw cancelled
+      const delegate=await dialog.confirm({title:"Automatic analysis workers",message:"Allow two extra account requests for complex comparisons/audits, only when budget permits? Simple tasks use one request."})
+      if(disposed||delegate===undefined)throw cancelled
+      await confirm("Start native ChatGPT composer with "+selected+". Up to eight account requests; no strict upstream output cap. Selected files: "+chosen.length+", skills: "+skills.length+", memory: "+(memory?"on":"off")+", extra workers: "+(delegate?"auto":"off")+". Only those sources may be disclosed. No shell or writes.")
+      handoff(config,{action:"start",model:selected,files:chosen,skills,memory,delegate,approved:true},context)
+    },
     async providerProbe() {
       const localProfile = absolute(config.localProfile || await ask("Local provider profile","Existing loopback provider JSON profile."))
       const thinking = await dialog.confirm({title:"Compare llama.cpp thinking switch?",message:"Two additional fixed synthetic requests; no real tools or project files."})
@@ -829,6 +850,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     },
   }
   const entries = [
+    ...(config.accountLauncher?[["accountConnect","Connect ChatGPT","Official OAuth; no inference"],["accountStart","Choose model and open native ChatGPT","One approved session with optional selected files and skills"]]:[]),
     ["doctor", "Diagnostics", "Read-only readiness, platform and Pair Device boundary"],
     ["interview", "Model diagnosis (local first)", "Same nine questions; one authorized text request; no tools"],
     ["modelAdvice", "Model capacity guidance", "Native catalog limits and variants; no automatic model switch"],
@@ -865,9 +887,16 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
   }
   context.keymap.layer(() => ({
     mode: "global",
+    ...(config.accountLauncher?{priority:100}:{}),
     commands: [
       { id: "cli-open.control", title: "CLI_OPEN control center", group: "CLI_OPEN", palette: true,
         slash: { name: "cli-open" }, run: open },
+      ...(config.accountLauncher?[
+        {id:"cli-open.account-connect",title:"CLI_OPEN connect ChatGPT",group:"CLI_OPEN",palette:true,suggested:true,
+          slash:{name:"connect",aliases:["cli-open-connect"]},run:()=>diagnosticTurn("accountConnect")},
+        {id:"cli-open.account-models",title:"CLI_OPEN choose ChatGPT model",group:"CLI_OPEN",palette:true,suggested:true,
+          slash:{name:"models",aliases:["cli-open-models"]},run:()=>diagnosticTurn("accountStart")}
+      ]:[]),
       { id: "cli-open.cancel", title: "CLI_OPEN cancel", group: "CLI_OPEN", palette: true,
         slash: { name: "cli-open-cancel" }, enabled: () => Boolean(active), run: () => active?.cancel() },
       { id: "cli-open.local-chat", title: "CLI_OPEN supervised conversation", group: "CLI_OPEN", palette: true,
@@ -909,6 +938,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     ],
   }))
   if (directView) directView.open()
+  else if (config.accountLauncher) notify("Connect ChatGPT with /connect (CLI_OPEN connect ChatGPT in the palette), then choose a model with /models. No inference until a session is approved.")
   else if (config.nativeSession) notify("Native supervised text session. If the home screen appears, use /cli-open-session. No new session or scope is granted.")
   else notify(config.localModel ? "Supervised local model: " + clean(config.localModel) +
     ". Type /cli-open-ask followed by a message. Plain native chat is not supervised." :

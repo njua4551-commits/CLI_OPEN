@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd -P)
+if [[ $# -eq 0 ]]; then
+    set -- tui --account-menu
+fi
 exec /usr/bin/python3 -I -B "$root/implementacion/supervisor" "$@"

@@ -2,6 +2,7 @@
 // No second agent loop. Only the native session engine may submit model work.
 import { join, resolve } from "node:path"
 import { readFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
 import { pathToFileURL } from "node:url"
 import { timingSafeEqual, randomBytes } from "node:crypto"
 import { AbsolutePath, EnvironmentFiles, Location, Model, Provider, Session, Workspace } from "@opencode/sdk/effect"
@@ -70,12 +71,20 @@ const skillModule=(accountTest&&fixtureKind==="skill"||accountChat&&authorized.s
 const batchModule=(accountTest&&fixtureKind==="batch"||accountChat&&authorized.files.length)?await import("./task_code_mode"):undefined
 let accountGate:ReturnType<NonNullable<typeof probe>["createReadProbeGate"]>|undefined
 const conversationModule=accountChat?await import("./account_conversation.mjs"):undefined
+function localContext(operation:string,prompt:string){
+  const result=spawnSync("/usr/bin/python3",["-I","-B",required("CLI_OPEN_ACCOUNT_CONTEXT_BRIDGE"),operation],
+    {input:prompt,encoding:"utf8",timeout:8000,maxBuffer:8192,stdio:["pipe","pipe","ignore"]})
+  if(result.status!==0||typeof result.stdout!=="string")return undefined
+  try{return JSON.parse(result.stdout)}catch{return undefined}
+}
 const conversation=conversationModule?.createAccountConversation({
   model:required("CLI_OPEN_INTERACTIVE_ACCOUNT_UPSTREAM"),deadline:probeDeadline,
   requestLimit:Number(process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_REQUESTS),
   outputLimit:Number(process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_OUTPUT_LIMIT),
   delegate:process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_DELEGATE==="1",spoolDirectory:probeReports,
   scope:{files:authorized.files.map((f:any)=>f.path),skills:authorized.skills.map((s:any)=>s.id)},
+  contextFor:(prompt:string)=>localContext("context",prompt),
+  saveNote:(prompt:string)=>/^\s*(?:recuerda|remember):/i.test(prompt)?localContext("save",prompt):undefined,
   reserve:(round:number,metadata:object)=>probeOwner!.persistPrivate(probeReports,"dispatch-"+round+".json",{round,reserved:true,...metadata}),
   record:(round:number,metadata:object)=>probeOwner!.persistPrivate(probeReports,"settlement-"+round+".json",{round,...metadata}),
 })

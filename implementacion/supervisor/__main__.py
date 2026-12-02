@@ -206,12 +206,16 @@ def main(argv=None, *, local_stage=False):
     tui_mode = tui.add_mutually_exclusive_group()
     tui_mode.add_argument("--preview-chat-page", action="store_true", help="Opt in to the experimental local conversation page; original OpenCode UI is the default")
     tui_mode.add_argument("--native-composer", action="store_true", help="Experimental guarded native text composer; requires a fixed local profile")
+    tui_mode.add_argument("--account-menu", action="store_true",
+                          help="Open the original TUI with supervised account connection and model selection")
     tui_mode.add_argument("--native-account-composer", action="store_true",
                           help="Experimental ordinary multi-turn ChatGPT text composer")
     tui_mode.add_argument("--native-account-read-test", action="store_true",
                           help="One-turn native ChatGPT composer qualification with a synthetic read")
     tui.add_argument("--native-account-include", action="append", default=[], metavar="RELATIVE_FILE")
     tui.add_argument("--native-account-skill", action="append", default=[], type=Path, metavar="SKILL.md")
+    tui.add_argument("--native-account-memory", action="store_true",
+                     help="Authorize selective project memory disclosure to the account provider for this session")
     tui.add_argument("--approve-account-context", action="store_true",
                      help="Authorize disclosure of specifically selected immutable file and skill snapshots")
     tui.add_argument("--native-account-delegate", action="store_true",

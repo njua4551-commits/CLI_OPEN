@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { registerPanel, formatRequestMeasurement, formatLocalPromptMeasurement, adviseModels } from "../implementacion/tui/panel.mjs"
 
 function fixture(action, prompts = [], selections = [], approvals = [], recommendation = "ok", resultData = undefined, displayOptions = {}) {
-  const calls = [], alerts = [], toasts = []
+  const calls = [], alerts = [], toasts = [], handoffs = []
   let commands
   const context = {
     options: { runtime: "/runtime", project: "/project", reports: "/reports",
@@ -27,8 +27,9 @@ function fixture(action, prompts = [], selections = [], approvals = [], recommen
   }
   let direct, opened = 0, cleared = 0
   const dispose = registerPanel(context, execute, () => "Fixed neutral interview", displayOptions.directFixture ?
-    api => { direct=api; return {open(){opened++},clear(){cleared++},dispose(){}} } : undefined)
-  return { calls, alerts, toasts, commands, dispose, direct, opened, cleared, open: () => commands[0].run() }
+    api => { direct=api; return {open(){opened++},clear(){cleared++},dispose(){}} } : undefined,
+    (_config,data)=>handoffs.push(data))
+  return { calls, alerts, toasts, commands, dispose, direct, opened, cleared, handoffs, open: () => commands[0].run() }
 }
 
 test("native menu registration dispatches no commands until selected", async () => {
@@ -592,4 +593,16 @@ test("native account probe authorizes only a synthetic read", async () => {
   const no=fixture([],[],["fixture"],[false])
   await no.commands.find(value=>value.slash?.name==="cli-open-chatgpt-probe").run()
   assert.equal(no.calls.length,1)
+})
+
+test("account menu opens OAuth only after operator approval, without inference",async()=>{
+  const x=fixture([],[],[],[true],"ok",undefined,{accountLauncher:true,localProfile:null})
+  await x.commands.find(c=>c.id==="cli-open.account-connect").run()
+  assert.deepEqual(x.handoffs,[{action:"login"}]);assert.equal(x.calls.length,0)
+})
+test("account model menu selects explicit scope and starts one native session",async()=>{
+  const x=fixture([],["sample.txt","/skills/inventory/SKILL.md"],["fixture"],[true,false,true],"ok",undefined,{accountLauncher:true,localProfile:null})
+  await x.commands.find(c=>c.id==="cli-open.account-models").run()
+  assert.equal(x.calls.length,1);assert.equal(x.calls[0].argv[0],"chatgpt-models")
+  assert.deepEqual(x.handoffs,[{action:"start",model:"fixture",files:["sample.txt"],skills:["/skills/inventory/SKILL.md"],memory:true,delegate:false,approved:true}])
 })

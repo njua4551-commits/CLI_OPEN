@@ -288,7 +288,7 @@ def open_session(root, home, workspace, reports, binding, options, *, project=No
                         "CLI_OPEN_INTERACTIVE_CONTEXT": str(budget["context_tokens"]),
                         "CLI_OPEN_INTERACTIVE_PAIR_OBSERVER": "1" if getattr(options, "native_pair_observer", False) else "0",
                         "CLI_OPEN_INTERACTIVE_PAIR_SECONDS": str(seconds),
-                        **scope_env, **mobile_environment(options,stage)}
+                        **mobile_environment(options,stage)}
             with managed([str(bun), "--no-install", str(stage / "native_interactive.ts")],
                          graceful=True, env=host_env, cwd=workspace, stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, umask=0o077) as host:
@@ -414,7 +414,14 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
                    "CLI_OPEN_INTERACTIVE_WORKSPACE":placement,"CLI_OPEN_INTERACTIVE_PASSWORD":password,
                    "CLI_OPEN_INTERACTIVE_OUTPUT":"512","CLI_OPEN_INTERACTIVE_CONTEXT":"16000",
                    "CLI_OPEN_INTERACTIVE_PAIR_SECONDS":str(seconds),
-                   **mobile_environment(options,stage)}
+                   **scope_env, **mobile_environment(options,stage)}
+            if conversation:
+                env["CLI_OPEN_ACCOUNT_CONTEXT_BRIDGE"]=str(HERE/"account_memory.py")
+                if getattr(options,"native_account_memory",False):
+                    state=Path(os.environ.get("XDG_STATE_HOME") or Path.home()/".local/state").resolve()
+                    env.update(CLI_OPEN_INTERACTIVE_MEMORY_PROJECT=str(Path(options.project).resolve(strict=True)),
+                               CLI_OPEN_INTERACTIVE_MEMORY_STORE=str(state/"cli-open/memoria"),
+                               CLI_OPEN_INTERACTIVE_MEMORY_WRITE="1")
             until = time.monotonic()+seconds
             managed = owner["managed"]
             with managed([str(bun),"--no-install",str(stage/"native_interactive.ts")], graceful=True,

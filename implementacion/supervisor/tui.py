@@ -16,7 +16,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def launch_config(root, project, home, reports, profile, local_profile, environ, *, show_context_metrics=False, local_binding=None, preview_chat_page=False, native_session=None):
+def launch_config(root, project, home, reports, profile, local_profile, environ, *, show_context_metrics=False, local_binding=None, preview_chat_page=False, native_session=None, account_launcher=False):
     """Use explicit paths and a private native UI configuration."""
     options = {
         "runtime": str(root), "project": str(project),
@@ -30,6 +30,10 @@ def launch_config(root, project, home, reports, profile, local_profile, environ,
         "localModel": local_binding[1] if local_binding else None,
         "previewChatPage": preview_chat_page is True,
     }
+    if account_launcher:
+        if not profile or local_profile or native_session or preview_chat_page:
+            raise ValueError("Account launcher requires a dedicated OAuth profile.")
+        options["accountLauncher"] = True
     if native_session is not None:
         if set(native_session) != {"session", "model", "scope", "status"}:
             raise ValueError("Invalid native session display metadata.")
@@ -77,6 +81,11 @@ def launch(options, check_runtime):
     if not project.is_dir():
         raise ValueError("Select an existing project directory.")
     profile = options.profile.expanduser().resolve() if options.profile else None
+    account_launcher = getattr(options,"account_menu",False)
+    if account_launcher:
+        if options.local_profile:
+            raise ValueError("Account menu is separate from local provider mode.")
+        profile = profile or (Path.home()/".cli-open-chatgpt").resolve()
     local_profile = options.local_profile.expanduser().resolve(strict=True) if options.local_profile else None
     if local_profile is not None and not local_profile.is_file():
         raise ValueError("Select a local provider profile JSON file.")
@@ -95,7 +104,8 @@ def launch(options, check_runtime):
     if mobile and getattr(options,"native_pair_observer",False):
         raise ValueError("Select one pairing scope at a time.")
     if (getattr(options,"native_account_include",[]) or getattr(options,"native_account_skill",[]) or
-            getattr(options,"approve_account_context",False)) and not account_chat:
+            getattr(options,"approve_account_context",False) or
+            getattr(options,"native_account_memory",False)) and not account_chat:
         raise ValueError("Account context selection requires ordinary account composer.")
     if getattr(options,"native_account_delegate",False) and not account_chat:
         raise ValueError("Automatic account delegation requires --native-account-composer.")
@@ -170,6 +180,8 @@ def launch(options, check_runtime):
                     lambda session: launch_config(ROOT, project, home, reports, profile, local_profile, os.environ,
                         show_context_metrics=getattr(options, "show_context_metrics", False),
                         local_binding=local_binding, native_session=session), project=project)
+            if account_launcher:
+                return account_menu(options,check_runtime,binary,project,profile,home,workspace,reports)
             env = launch_config(ROOT, project, home, reports, profile, local_profile, os.environ,
                                 show_context_metrics=getattr(options, "show_context_metrics", False),
                                 local_binding=local_binding, preview_chat_page=preview_chat_page)
@@ -177,3 +189,67 @@ def launch(options, check_runtime):
                                   check=False).returncode
     finally:
         print("CLI_OPEN reports: " + str(reports), file=sys.stderr)
+
+
+def account_menu(options,check_runtime,binary,project,profile,home,workspace,reports):
+    """An operator-only TUI handoff; OAuth stays in the existing owner."""
+    import re
+    import stat
+    from types import SimpleNamespace
+    handoff=reports/"account-launch.json"
+    auth=runpy.run_path(str(Path(__file__).with_name("chatgpt_text.py")))
+    def read_handoff():
+        try:
+            fd=os.open(handoff,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        except FileNotFoundError:
+            return None
+        with os.fdopen(fd,"rb") as source:
+            info=os.fstat(source.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid()
+                    or info.st_nlink!=1 or info.st_mode&0o077 or not 1<=info.st_size<=16384):
+                raise ValueError("Invalid account menu handoff.")
+            data=json.loads(source.read(16385))
+        handoff.unlink()
+        return data
+    # No silent login or inference. The launcher may reopen after explicit
+    # login; a normal TUI exit exits the supervisor.
+    for _ in range(4):
+        env=launch_config(ROOT,project,home,reports,profile,None,os.environ,account_launcher=True)
+        result=subprocess.run([str(binary),"--standalone"],cwd=workspace,env=env,check=False)
+        if result.returncode:
+            return result.returncode
+        data=read_handoff()
+        if data is None:
+            return 0
+        if data=={"action":"login"}:
+            try:
+                auth["invoke"](SimpleNamespace(command="chatgpt-login",profile=profile,seconds=300))
+            except (ValueError,OSError) as error:
+                print(str(error),file=sys.stderr)
+            continue
+        if (not isinstance(data,dict) or set(data)!={"action","model","files","skills","memory","delegate","approved"}
+                or data["action"]!="start" or data["approved"] is not True or
+                not isinstance(data["model"],str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",data["model"])
+                or not isinstance(data["files"],list) or len(data["files"])>8
+                or any(not isinstance(x,str) or len(x)>240 for x in data["files"])
+                or not isinstance(data["skills"],list) or len(data["skills"])>4
+                or any(not isinstance(x,str) or len(x)>4096 or not Path(x).is_absolute() for x in data["skills"])
+                or type(data["memory"]) is not bool or type(data["delegate"]) is not bool):
+            raise ValueError("Invalid account model/scope selection.")
+        # The native launcher independently checks model catalog, private
+        # profile, source paths and resources before admitting any request.
+        selected=SimpleNamespace(**vars(options))
+        selected.account_menu=False
+        selected.native_account_composer=True
+        selected.native_account_model=data["model"]
+        selected.profile=profile
+        selected.native_account_include=data["files"]
+        selected.native_account_skill=[Path(x) for x in data["skills"]]
+        selected.native_account_memory=data["memory"]
+        selected.native_account_delegate=data["delegate"]
+        selected.approve_account_context=bool(data["files"] or data["skills"])
+        selected.approve_chatgpt=True
+        selected.accept_plan_output=True
+        selected.native_session_requests=min(options.native_session_requests,8)
+        return launch(selected,check_runtime)
+    raise ValueError("Account menu restart limit reached.")
