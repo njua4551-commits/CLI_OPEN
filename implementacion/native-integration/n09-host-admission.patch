@@ -520,7 +520,7 @@ new file mode 100644
 +  const module = await import(pathToFileURL(client).href)
 +  if (typeof module.openNativeOwner !== "function") throw invalid()
 +  const owner = await module.openNativeOwner({ python, script, state, profile })
-+  if (["checkScope", "checkTarget", "reserveEffect", "settleEffect", "reserveRequest", "settleRequest", "close", "abort"].some(
++  if (["checkScope", "checkTarget", "reserveEffect", "settleEffect", "reserveRequest", "settleRequest", "admitChild", "cancelFamily", "close", "abort"].some(
 +      (name) => typeof owner?.[name] !== "function")) {
 +    if (typeof owner?.abort === "function") owner.abort()
 +    throw invalid()
@@ -1328,7 +1328,7 @@ diff --git a/packages/core/src/generate.ts b/packages/core/src/generate.ts
 diff --git a/packages/core/src/session.ts b/packages/core/src/session.ts
 --- a/packages/core/src/session.ts
 +++ b/packages/core/src/session.ts
-@@ -28,546 +28,565 @@
+@@ -28,546 +28,585 @@
  import path from "path"
  import { SessionRunner } from "./session/runner/index.js"
  import { SessionStore } from "./session/store.js"
@@ -2395,14 +2395,34 @@ diff --git a/packages/core/src/session.ts b/packages/core/src/session.ts
 +      resume: (sessionID) => sessions.forSession(sessionID).resume(),
 +      synthetic: (input) => sessions.forSession(input.sessionID).synthetic(input),
 +      interrupt: (sessionID, options) => Effect.gen(function* () {
++        // Stop future automatic family admissions before interrupting jobs.
++        // Existing receipts may still settle; an unavailable owner is aborted.
++        if (budgetHost?.owner.automaticDelegationRoot === sessionID) {
++          const owner = budgetHost.owner
++          yield* Effect.gen(function* () {
++            const scope = yield* NativeBudget.resolveScope(budgetHost, sessionID)
++            if (!owner.cancelFamily) return yield* Effect.fail(new Error("N07 cancellation unavailable"))
++            yield* Effect.tryPromise(() => owner.cancelFamily!(scope))
++          }).pipe(Effect.catch(() => Effect.sync(() => owner.abort?.())))
++        }
 +        const interrupted = yield* sessions.forSession(sessionID).interrupt(options)
 +        if (!budgetHost) return interrupted
-+        // Keep durable Job cancellation records. cancelSession removes them.
-+        const children = (yield* jobs.runningBackground).filter(
-+          (job) => job.kind === "subagent" && job.parentSessionID === sessionID,
-+        )
-+        const cancelled = yield* Effect.forEach(children, (job) =>
++        // Retain durable Job cancellation records and cancel descendants only.
++        const running = yield* jobs.runningBackground
++        const members = new Set<string>([sessionID])
++        const descendants: typeof running[number][] = []
++        for (let depth = 0; depth < 8; depth++) {
++          const next = running.filter(job => job.kind === "subagent" &&
++            members.has(job.parentSessionID) && !members.has(job.childSessionID))
++          if (!next.length) break
++          for (const job of next) if (job.kind === "subagent" && !members.has(job.childSessionID)) {
++            members.add(job.childSessionID)
++            descendants.push(job)
++          }
++        }
++        const cancelled = yield* Effect.forEach(descendants.reverse(), (job) =>
 +          job.kind === "subagent" ? jobs.cancel(job.childSessionID) : Effect.succeed(undefined),
++          { concurrency: 1 },
 +        )
 +        return interrupted || cancelled.some((job) => job !== undefined)
 +      }),
@@ -6954,7 +6974,7 @@ diff --git a/packages/core/test/n07-guarded-cancellation.test.ts b/packages/core
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/test/n07-guarded-cancellation.test.ts
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,69 @@
 +import { expect } from "bun:test"
 +import { Bus } from "@opencode/core/bus"
 +import { Database } from "@opencode/core/database/database"
@@ -7006,11 +7026,17 @@ new file mode 100644
 +    return child
 +  })
 +  const child = yield* spawn(parent.id)
++  const sibling = yield* spawn(parent.id)
++  const grandchild = yield* spawn(child.id)
 +  const other = yield* spawn(unrelated.id)
 +  expect(yield* sessions.interrupt(parent.id)).toBe(guarded)
 +  expect((yield* jobs.get(child.id))?.status).toBe(guarded ? "cancelled" : "running")
 +  expect((yield* jobs.get(other.id))?.status).toBe("running")
 +  expect(stopped.has(child.id)).toBe(guarded)
++  for (const member of [sibling, grandchild]) {
++    expect((yield* jobs.get(member.id))?.status).toBe(guarded ? "cancelled" : "running")
++    expect(stopped.has(member.id)).toBe(guarded)
++  }
 +  expect(stopped.has(other.id)).toBe(false)
 +  expect((yield* jobs.pendingBackground).find((job) => job.id === child.id)?.status)
 +    .toBe(guarded ? "cancelled" : "running")

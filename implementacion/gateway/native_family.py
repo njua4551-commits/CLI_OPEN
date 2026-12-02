@@ -24,7 +24,7 @@ class NativeFamily:
     @classmethod
     @contextmanager
     def open(cls, path, *, root, location_digest, targets, requests, input_bytes,
-             output_tokens, effects, seconds, create=False, max_inflight=1):
+             output_tokens, effects, seconds, create=False, max_inflight=1, max_children=0):
         if (not isinstance(root, str) or not SESSION.fullmatch(root)
                 or not isinstance(location_digest, str) or not DIGEST.fullmatch(location_digest)
                 or not isinstance(targets, (tuple, list)) or not 1 <= len(targets) <= 32
@@ -41,23 +41,39 @@ class NativeFamily:
                 raise ValueError("invalid native family budget")
         if type(max_inflight) is not int or not 1 <= max_inflight <= 32:
             raise ValueError("invalid native inflight limit")
+        if type(max_children) is not int or not 0 <= max_children <= 2:
+            raise ValueError("invalid native child limit")
+        if max_children and (max_inflight < 3 or len(allowed) != 1):
+            raise ValueError("automatic delegation requires a single exact target and at least three inflight slots")
         identity = [root, location_digest, sorted(allowed), effects]
         if max_inflight != 1:
             identity.append(max_inflight)
+        if max_children:
+            # A different opt-in policy cannot reopen the old manual ledger.
+            identity.append({"automatic_children": max_children})
         fingerprint = digest(identity)
         mode = "native-family:" + fingerprint
         if max_inflight != 1:
             mode += ":" + str(max_inflight)
         settings = (requests, input_bytes, output_tokens, mode, 0)
         with Ledger.open(path, fingerprint, settings, seconds, create=create) as ledger:
-            yield cls(ledger, root, location_digest, allowed, effects)
+            if max_children:
+                with ledger.connection() as db:
+                    if create:
+                        db.execute("""CREATE TABLE native_family_child (
+                            child_id TEXT PRIMARY KEY, admission_key TEXT NOT NULL UNIQUE
+                        )""")
+                    elif db.execute("SELECT name FROM sqlite_schema WHERE type='table' AND name='native_family_child'").fetchone() is None:
+                        raise ValueError("native delegation ledger schema missing")
+            yield cls(ledger, root, location_digest, allowed, effects, max_children)
 
-    def __init__(self, ledger, root, location_digest, targets, effects):
+    def __init__(self, ledger, root, location_digest, targets, effects, max_children=0):
         self.ledger = ledger
         self.root = root
         self.location_digest = location_digest
         self.targets = targets
         self.effects = effects
+        self.max_children = max_children
 
     def member(self, ancestry, location_digest):
         # Root-to-leaf chain must be resolved from native storage by the host,
@@ -67,7 +83,44 @@ class NativeFamily:
                 or ancestry[0] != self.root or len(set(ancestry)) != len(ancestry)
                 or location_digest != self.location_digest):
             raise ValueError("native family scope mismatch")
+        if self.max_children and len(ancestry) > 1:
+            if len(ancestry) != 2:
+                raise ValueError("automatic delegation depth exceeded")
+            with self.ledger.connection() as db:
+                if not db.execute("SELECT 1 FROM native_family_child WHERE child_id=?", (ancestry[-1],)).fetchone():
+                    raise ValueError("unregistered native child")
         return ancestry[-1]
+
+    def admit_child(self, ancestry, location_digest, key, child_id):
+        """Durable lifetime admission, before native creation or prompt.
+
+        Failed/abandoned launches consume their slot; no restart refund.
+        The existing native effect and wire reservations still apply.
+        """
+        if (not self.max_children or self.member(ancestry, location_digest) != self.root
+                or not isinstance(key, str) or not DIGEST.fullmatch(key)
+                or not isinstance(child_id, str) or not SESSION.fullmatch(child_id)
+                or child_id == self.root):
+            raise ValueError("automatic delegation scope denied")
+        with self.ledger.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self.ledger.native_check(db)
+            if any(used >= cap for used, cap in zip(self.ledger.reserved(db),
+                   (self.ledger.requests, self.ledger.input_bytes, self.ledger.output_tokens))):
+                raise ValueError("native family budget exhausted")
+            if db.execute("SELECT count(*) FROM native_family_child").fetchone()[0] >= self.max_children:
+                raise ValueError("native child limit exhausted")
+            if db.execute("INSERT OR IGNORE INTO native_family_child VALUES(?,?)",
+                          (child_id, key)).rowcount != 1:
+                raise ValueError("duplicate native child admission")
+
+    def cancel_family(self, ancestry, location_digest):
+        """Close new admissions even when an existing receipt is uncertain."""
+        if not self.max_children or self.member(ancestry, location_digest) != self.root:
+            raise ValueError("native family cancellation scope denied")
+        with self.ledger.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("UPDATE task SET closed=1")
 
     def authorize(self, ancestry, location_digest, target=None):
         """Read-only preflight; dispatch still needs a separate durable reservation."""

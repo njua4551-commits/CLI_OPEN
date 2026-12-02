@@ -538,7 +538,7 @@ diff --git a/packages/core/src/session/model-transport.ts b/packages/core/src/se
 diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/session/model-request.ts
 --- a/packages/core/src/session/model-request.ts
 +++ b/packages/core/src/session/model-request.ts
-@@ -39,442 +39,512 @@
+@@ -39,442 +39,517 @@
  import { PluginHooks } from "../plugin/hooks.js"
  import { QuestionTool } from "../tool/plugin/question.js"
  import { Tool } from "../tool.js"
@@ -1276,7 +1276,12 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +      const hooked = new Map(
 +        Object.entries(shaped.tools ?? {}).flatMap(([name, d]) => {
 +          const t = given.get(d) ?? byName.get(name)
-+          return t ? [[name, { ...t, description: d.description, inputSchema: d.input }] as const] : []
++          if (!t) return []
++          const auto = nativeBudget?.owner.automaticDelegationRoot
++          if (auto && session.parentID && !NativeBudget.automaticChildTool(t.name)) return []
++          const description = auto === session.id && kind === "primary" && t.name === "subagent"
++            ? d.description + "\nThe operator has authorized bounded automatic Explore delegation under the shared family budget. Use it for independent read-only investigation when materially useful; otherwise work directly. No model override or child continuation. Do not duplicate work." : d.description
++          return [[name, { ...t, description, inputSchema: d.input }] as const]
 +        }),
 +      )
 +      const entries = Object.entries(shaped.options)

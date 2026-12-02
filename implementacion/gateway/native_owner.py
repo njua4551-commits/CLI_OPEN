@@ -80,6 +80,21 @@ def serve(family, source, output):
                     reply(output, seq, ok=False, error="admission_denied")
                 else:
                     reply(output, seq, ok=True)
+            elif op in ("admit_child", "cancel_family"):
+                expected = {"ancestry", "location_digest"}
+                if op == "admit_child":
+                    expected |= {"admission_key", "child_id"}
+                fields(message, expected)
+                try:
+                    if op == "admit_child":
+                        family.admit_child(message["ancestry"], message["location_digest"],
+                                           message["admission_key"], message["child_id"])
+                    else:
+                        family.cancel_family(message["ancestry"], message["location_digest"])
+                except ValueError:
+                    reply(output, seq, ok=False, error="admission_denied")
+                else:
+                    reply(output, seq, ok=True)
             elif op == "reserve_request":
                 fields(message, {"ancestry", "location_digest", "target", "kind",
                                  "attempt_key", "size", "tokens"})
@@ -161,7 +176,8 @@ def run(state, source, output):
     profile = message["profile"]
     if (type(message["seq"]) is not int or message["seq"] != 0
             or message["op"] != "open" or not isinstance(profile, dict)
-            or set(profile) not in (PROFILE, PROFILE | {"max_inflight"}) or type(profile["create"]) is not bool):
+            or not PROFILE <= set(profile) <= PROFILE | {"max_inflight", "max_children"}
+            or type(profile["create"]) is not bool):
         raise ProtocolError("invalid open")
     with NativeFamily.open(state, **profile) as family:
         reply(output, 0, ok=True)

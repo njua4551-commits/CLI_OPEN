@@ -1,5 +1,10 @@
 # CLI_OPEN — current checkpoint
 
+## Block 3 — guarded family candidate (base 6e1010a)
+
+N07 automatic native Explore delegation is implemented as an explicit private N09 profile opt-in (`max_children: 1` or `2`, single target, `max_inflight >= 3`). A durable child admission precedes creation, root model and native permission checks remain, child tool projection/execution is read-only, and root interrupt closes new family admission while cancelling descendant native jobs. Previous manual profiles retain their original semantics; no ordinary TUI or strict OAuth expansion. New offline regressions are prepared; exact-head CI and actual TUI/provider verification remain required. No release or automatic default claim.
+
+
 ## Block 2 — N06/N16 source-candidate implementation (base 28ad8af)
 
 The ordinary source TUI can save and explicitly apply an exact-provider/model automatic effort ceiling, or select it with `--native-adaptive-reasoning PROVIDER MODEL MAX_EFFORT`. The launcher adds the existing native server plugin through virtual config; the native model resolver and variants remain authoritative. No extra classifier call, provider switch, permission change or strict N09 activation. N16 records bounded complete native component projection, encoded transport, terminal usage and elapsed time; original compaction and budgets remain. Local/CI plugin activation, actual request lowering and matched real workloads are not yet qualified. Block 1 exact-head CI was queued at inspection. No release claim.

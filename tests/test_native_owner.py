@@ -154,6 +154,32 @@ class NativeOwnerTest(unittest.TestCase):
         reopened = self.start(create=False)
         self.assertFalse(self.call(reopened, 1, "reserve_effect", **effect)["ok"])
 
+    def test_automatic_children_share_owner_and_cancellation_closes_admission(self):
+        self.profile.update(max_inflight=3, max_children=2, effects=4)
+        child = self.start()
+        scope = dict(ancestry=["ses_root"], location_digest=SCOPE)
+        self.assertFalse(self.reserve(child, 1, ancestry=["ses_root", "ses_unregistered"])["ok"])
+        for seq, key, name in ((2, "a", "ses_a"), (3, "b", "ses_b")):
+            self.assertTrue(self.call(child, seq, "admit_child", **scope,
+                                      admission_key=key * 64, child_id=name)["ok"])
+        self.assertFalse(self.call(child, 4, "admit_child", **scope,
+                                   admission_key="c" * 64, child_id="ses_c")["ok"])
+        self.assertEqual(self.reserve(child, 5, key="d", ancestry=["ses_root", "ses_a"])["receipt"], 5)
+        self.assertEqual(self.reserve(child, 6, key="e", ancestry=["ses_root", "ses_b"])["receipt"], 6)
+        self.assertTrue(self.call(child, 7, "cancel_family", **scope)["ok"])
+        self.assertFalse(self.reserve(child, 8, key="f")["ok"])
+        self.assertTrue(self.call(child, 9, "settle_request", receipt=6, usage=[2, 1])["ok"])
+        self.assertTrue(self.call(child, 10, "settle_request", receipt=5, usage=[2, 1])["ok"])
+        self.assertTrue(self.call(child, 11, "close")["ok"])
+        self.assertEqual(child.wait(timeout=5), 0)
+        reopened = subprocess.run([sys.executable, "-I", "-B", str(OWNER),
+                                   "--state", str(self.state)],
+                                  input=(json.dumps(dict(seq=0, op="open",
+                                         profile=dict(self.profile, create=False))) + "\n").encode(),
+                                  capture_output=True, timeout=5)
+        self.assertNotEqual(reopened.returncode, 0)
+        self.assertEqual(reopened.stdout, b"")
+
     def test_parallel_eof_holds_every_receipt(self):
         self.profile.update(max_inflight=3, effects=2)
         child = self.start()

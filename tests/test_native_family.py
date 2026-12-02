@@ -85,6 +85,46 @@ class NativeFamilyTest(unittest.TestCase):
                 with NativeFamily.open(path, **dict(profile, effects=3)):
                     pass
 
+    def test_automatic_child_admission_is_durable_and_scope_bound(self):
+        scope = "a" * 64
+        target = ("fixture", "chat", "b" * 64)
+        profile = dict(root="ses_root", location_digest=scope, targets=[target],
+                       requests=4, input_bytes=100, output_tokens=40, effects=4,
+                       seconds=60, max_inflight=3, max_children=2)
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "task.db"
+            with NativeFamily.open(state, **profile, create=True) as family:
+                with self.assertRaisesRegex(ValueError, "unregistered"):
+                    family.authorize(["ses_root", "ses_unregistered"], scope)
+                family.admit_child(["ses_root"], scope, "c" * 64, "ses_first")
+                family.authorize(["ses_root", "ses_first"], scope)
+                with self.assertRaisesRegex(ValueError, "scope"):
+                    family.admit_child(["ses_root", "ses_first"], scope, "d" * 64, "ses_nested")
+                with self.assertRaisesRegex(ValueError, "duplicate"):
+                    family.admit_child(["ses_root"], scope, "c" * 64, "ses_second")
+                with self.assertRaisesRegex(ValueError, "depth"):
+                    family.authorize(["ses_root", "ses_first", "ses_nested"], scope)
+            with self.assertRaisesRegex(ValueError, "profile mismatch"):
+                with NativeFamily.open(state, **dict(profile, max_children=1)):
+                    pass
+            with NativeFamily.open(state, **profile) as family:
+                family.admit_child(["ses_root"], scope, "d" * 64, "ses_second")
+                with self.assertRaisesRegex(ValueError, "child limit"):
+                    family.admit_child(["ses_root"], scope, "e" * 64, "ses_third")
+                def reserve(child, key):
+                    return family.reserve(["ses_root", child], scope, target=target,
+                                          kind="primary", attempt_key=key * 64, size=30, tokens=10)
+                first = reserve("ses_first", "e")
+                second = reserve("ses_second", "f")
+                family.cancel_family(["ses_root"], scope)
+                with self.assertRaisesRegex(ValueError, "closed"):
+                    family.authorize(["ses_root"], scope)
+                self.assertTrue(family.settle(second, validated_usage=(3, 2)))
+                self.assertTrue(family.settle(first, validated_usage=(4, 2)))
+            with self.assertRaisesRegex(ValueError, "closed"):
+                with NativeFamily.open(state, **profile):
+                    pass
+
     def test_invalid_usage_holds_reservation(self):
         scope = "a" * 64
         target = ("fixture", "chat", "b" * 64)

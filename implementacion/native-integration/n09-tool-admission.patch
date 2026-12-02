@@ -2,7 +2,7 @@ diff --git a/packages/core/src/native-budget.ts b/packages/core/src/native-budge
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/native-budget.ts
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,115 @@
 +// CLI_OPEN N09 candidate. No default activation; trusted host supplies the owner and native store.
 +import { Tool } from "@opencode/schema/tool"
 +import { Hash } from "@opencode/util/hash"
@@ -16,6 +16,10 @@ new file mode 100644
 +  readonly locationDigest: string
 +}
 +export interface Owner {
++  readonly automaticDelegationRoot?: string
++  readonly admitChild?: (scope: Scope, key: string, childID: string) => Promise<void>
++  readonly cancelFamily?: (scope: Scope) => Promise<void>
++  readonly abort?: () => void
 +  readonly checkScope?: (scope: Scope) => Promise<void>
 +  readonly checkTarget?: (scope: Scope, target: readonly [string, string, string]) => Promise<void>
 +  readonly reserveEffect: (scope: Scope, key: string) => Promise<number>
@@ -74,6 +78,20 @@ new file mode 100644
 +    yield* Effect.tryPromise({ try: () => binding.owner.checkScope!(scope), catch: denied })
 +  })
 +
++// Only the trusted private profile can enable automatic family work.
++// These are real native tool names, not labels or model-controlled aliases.
++export const automaticChildTool = (name: string) => ["read", "glob", "grep"].includes(name)
++
++export const admitChild = (binding: Binding, context: Pick<Tool.Context, "sessionID" | "messageID" | "id">,
++  childID: SessionSchema.ID) => Effect.gen(function* () {
++    if (!binding.owner.admitChild || binding.owner.automaticDelegationRoot !== context.sessionID)
++      return yield* denied()
++    const scope = yield* resolveScope(binding, context.sessionID)
++    if (scope.ancestry.length !== 1) return yield* denied()
++    const key = Hash.sha256(JSON.stringify([context.sessionID, context.messageID, context.id, "subagent-child"]))
++    yield* Effect.tryPromise({ try: () => binding.owner.admitChild!(scope, key, childID), catch: denied })
++  })
++
 +export const effect = <A, E, R>(context: Pick<Tool.Context, "sessionID" | "messageID" | "id">, name: string, run: Effect.Effect<A, E, R>, host?: Binding) =>
 +  Effect.gen(function* () {
 +    const binding = host ?? (yield* Current)
@@ -81,6 +99,8 @@ new file mode 100644
 +    // Outer orchestration and nested calls each retain a separate bounded receipt.
 +    // A serial profile safely denies nested admission; concurrent profiles hold the full caps.
 +    const scope = yield* resolveScope(binding, context.sessionID)
++    if (binding.owner.automaticDelegationRoot && scope.ancestry.length > 1 &&
++        !automaticChildTool(name)) return yield* denied()
 +    const key = Hash.sha256(JSON.stringify([context.sessionID, context.messageID, context.id, name]))
 +    return yield* Effect.uninterruptibleMask((restore) =>
 +      Effect.gen(function* () {
@@ -1001,7 +1021,7 @@ diff --git a/packages/core/test/tool-registry.test.ts b/packages/core/test/tool-
  import type { Info } from "@opencode/schema/tool"
  import { LayerNode } from "@opencode/util/effect/layer-node"
  import { codeModeListings, executeTool, toolDefinitions, toolNodeReplacements } from "./lib/tool"
-@@ -1379,3 +1382,147 @@
+@@ -1379,3 +1382,183 @@
      }),
    )
  })
@@ -1149,3 +1169,251 @@ diff --git a/packages/core/test/tool-registry.test.ts b/packages/core/test/tool-
 +    expect(Exit.isFailure(yield* NativeBudget.resolveScope(binding, leaf).pipe(Effect.exit))).toBe(true)
 +  }),
 +)
++
++it.effect("N07 automatic child policy admits only the root and blocks non-read effects before execution", () =>
++  Effect.gen(function* () {
++    const root = Session.ID.make("ses_root_auto")
++    const child = Session.ID.make("ses_child_auto")
++    const info = (id: SessionSchema.ID, parentID?: SessionSchema.ID) =>
++      ({ id, parentID, projectID: "fixture", location: { directory: "/fixture" } }) as unknown as SessionSchema.Info
++    const rows = new Map([[root, info(root)], [child, info(child, root)]])
++    const events: string[] = []
++    const binding = {
++      lookup: (id: SessionSchema.ID) => Effect.succeed(rows.get(id)),
++      owner: {
++        automaticDelegationRoot: root,
++        admitChild: async (scope: NativeBudget.Scope, key: string, id: string) => {
++          expect(scope.ancestry).toEqual([root])
++          expect(key).toMatch(/^[a-f0-9]{64}$/)
++          expect(id).toBe(child)
++          events.push("child")
++        },
++        reserveEffect: async () => { events.push("reserve"); return 1 },
++        settleEffect: async () => { events.push("settle") },
++      },
++    }
++    const context = { sessionID: root, messageID: "msg_fixture", id: "call_fixture" } as
++      Parameters<typeof NativeBudget.admitChild>[1]
++    yield* NativeBudget.admitChild(binding, context, child)
++    const nested = { ...context, sessionID: child }
++    expect(Exit.isFailure(yield* NativeBudget.admitChild(binding, nested, root).pipe(Effect.exit))).toBe(true)
++    const action = Effect.sync(() => { events.push("run") })
++    for (const name of ["shell", "write", "subagent", "execute", "user-shell"])
++      expect(Exit.isFailure(yield* NativeBudget.effect(nested, name, action, binding).pipe(Effect.exit))).toBe(true)
++    expect(events).toEqual(["child"])
++    yield* NativeBudget.effect(nested, "read", action, binding)
++    expect(events).toEqual(["child", "reserve", "run", "settle"])
++  }),
++)
+diff --git a/packages/core/src/tool/plugin/subagent.ts b/packages/core/src/tool/plugin/subagent.ts
+--- a/packages/core/src/tool/plugin/subagent.ts
++++ b/packages/core/src/tool/plugin/subagent.ts
+@@ -8,181 +8,208 @@
+ import { Config } from "../../config.js"
+ import { Job } from "../../job.js"
+ import { Model } from "../../model.js"
++import * as NativeBudget from "../../native-budget.js"
+ import { Permission } from "../../permission.js"
+ import { Session } from "../../session.js"
+ import { SessionSchema } from "../../session/schema.js"
+ import { SubagentDepth } from "../../session/subagent-depth.js"
+ import { SubagentJob } from "../../session/subagent-job.js"
+
+ export const name = "subagent"
+
+ const backgroundResult = (sessionID: SessionSchema.ID) => ({
+   sessionID,
+   status: "running" as const,
+   output: [
+     `The subagent is working in the background (sessionID: ${sessionID}). You will receive a <subagent> message when it goes idle, and again after each later round of work.`,
+     "DO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.",
+     "Work on non-overlapping tasks, or briefly tell the user what you launched and end your response.",
+     "To send it follow-ups or change its instructions while it runs, call subagent again with this sessionID.",
+   ].join("\n"),
+ })
+
+ export const Input = Schema.Struct({
+   agent: Schema.String.annotate({
+     description:
+       "The type of specialized agent to use for this task. If the user asks for a subagent by a name that is not one of the available subagents, they most likely mean a model: pick a suitable agent and pass the name through the model parameter instead.",
+   }),
+   description: Schema.String.annotate({ description: "A short 3-5 word label for the task, displayed to the user" }),
+   prompt: Schema.String.annotate({ description: "The task for the subagent to perform" }),
+   model: Schema.optionalKey(Schema.String).annotate({
+     description:
+       'NEVER set this unless the user explicitly asks for a particular model or variant. It must be a chat model; image and decision models can\'t run subagents. The value is written as "providerID/modelID", or "providerID/modelID#variant" to include a variant. Do not guess the ID: look the model up with the models tool, filtering to your own provider first.',
+   }),
+   sessionID: Schema.optionalKey(SessionSchema.ID).annotate({
+     description: "Send a follow-up to an existing subagent, running or finished. Omit to start a new one.",
+   }),
+ })
+
+ export const Output = Schema.Struct({
+   sessionID: SessionSchema.ID,
+   status: Schema.Literal("running"),
+   output: Schema.String,
+ })
+ export const description = [
+   "Spawns an agent in a child session to work on the specified task.",
+   "Subagents always run in the background: the call returns immediately with a sessionID, and you receive a `<subagent>` message each time the child goes idle, including after later work.",
+   "Keep working on non-overlapping tasks, or briefly tell the user what you launched and end your response. Do not sleep, poll, or proactively check on the child's progress.",
+   "New child sessions start with fresh context, so include all relevant context and instructions when you don't pass a sessionID.",
+   "Pass the returned sessionID to continue that specific child conversation. A follow-up to a running child joins its current run.",
+ ].join("\n")
+
+ export const Plugin = {
+   id: "opencode.tool.subagent",
+   effect: Effect.fn("SubagentTool.Plugin")(function* (ctx: Context) {
+     const sessions = yield* Session.Service
+     const jobs = yield* Job.Service
+     const agents = yield* Agent.Service
+     const config = yield* Config.Service
+     const permission = yield* Permission.Service
+     const models = yield* Model.Service
+     const subagents = yield* SubagentJob.Service
+
+     const resolveModel = Effect.fn("SubagentTool.resolveModel")(function* (input: string) {
+       const ref = yield* Effect.try({
+         try: () => Model.Ref.parse(input),
+         catch: () =>
+           new ToolFailure({
+             message: `Invalid model "${input}". Use "providerID/modelID" or "providerID/modelID#variant".`,
+           }),
+       })
+       const model = (yield* models.available()).find(
+         (model) => model.providerID === ref.providerID && model.id === ref.id,
+       )
+       if (model === undefined) {
+         const other = (yield* models.available(["image", "decision"])).find(
+           (model) => model.providerID === ref.providerID && model.id === ref.id,
+         )
+         return yield* new ToolFailure({
+           message: other
+             ? `Model "${ref.providerID}/${ref.id}" is ${other.type === "image" ? "an image" : "a decision"} model; subagents need a chat model. Use the models tool to find one.`
+             : `Model "${ref.providerID}/${ref.id}" is not available. Use the models tool to see what is available.`,
+         })
+       }
+       if (ref.variant !== undefined && !model.variants.some((variant) => variant.id === ref.variant))
+         return yield* new ToolFailure({
+           message:
+             model.variants.length === 0
+               ? `Model "${ref.providerID}/${ref.id}" has no variants. Omit the variant.`
+               : `Variant "${ref.variant}" is not available for "${ref.providerID}/${ref.id}". Available: ${model.variants.map((variant) => variant.id).join(", ")}.`,
+         })
+       return ref
+     })
+
+     yield* ctx.tool
+       .transform((editor) =>
+         editor.add({
+           name,
+           options: { codemode: false },
+           description,
+           input: Input,
+           output: Output,
+           execute: (input, context) =>
+             Effect.gen(function* () {
+               const parent = yield* sessions
+                 .get(context.sessionID)
+                 .pipe(
+                   Effect.mapError(
+                     (error) => new ToolFailure({ message: `Parent session not found: ${context.sessionID}`, error }),
+                   ),
+                 )
+               const limit = yield* SubagentDepth.reached(parent, sessions, config).pipe(
+                 Effect.mapError(
+                   (error) => new ToolFailure({ message: `Parent session not found: ${error.sessionID}`, error }),
+                 ),
+               )
+               if (limit !== undefined)
+                 return yield* new ToolFailure({
+                   message: `Subagent depth limit reached (${limit}). Increase "experimental.subagent_depth" to allow nested subagents.`,
+                 })
+               const agent = yield* agents.resolve(input.agent)
+               if (agent === undefined) return yield* new ToolFailure({ message: `Unknown agent: ${input.agent}` })
+               if (agent.mode === "primary")
+                 return yield* new ToolFailure({ message: `Agent ${input.agent} cannot run as a subagent` })
+               yield* permission
+                 .assert({
+                   action: name,
+                   resources: [agent.id],
+                   save: [agent.id],
+                   ...Permission.invocation(context),
+                 })
+                 .pipe(Effect.mapError((error) => new ToolFailure({ message: `Subagent denied: ${agent.id}`, error })))
+
++              const guarded = yield* NativeBudget.Current
++              if (guarded?.owner.automaticDelegationRoot && (input.sessionID !== undefined || input.model !== undefined))
++                return yield* new ToolFailure({ message: "CLI_OPEN N07: automatic family denies child continuation and model overrides." })
+               const existing =
+                 input.sessionID === undefined
+                   ? undefined
+                   : yield* sessions
+                       .get(input.sessionID)
+                       .pipe(
+                         Effect.mapError(
+                           (error) =>
+                             new ToolFailure({ message: `Subagent session not found: ${input.sessionID}`, error }),
+                         ),
+                       )
+               if (existing !== undefined && existing.parentID !== context.sessionID)
+                 return yield* new ToolFailure({
+                   message: `Session ${existing.id} is not a child of the current session`,
+                 })
+               const override = input.model === undefined ? undefined : yield* resolveModel(input.model)
+               // Continuing with a different agent switches the child, mirroring create semantics
+               // where an explicit model wins over the agent's configured model, which wins over the inherited one.
+               if (existing !== undefined) {
+                 const switched = existing.agent !== agent.id
+                 const model = override ?? (switched ? agent.model : undefined)
+                 yield* Effect.all([
+                   switched ? sessions.switchAgent({ sessionID: existing.id, agent: agent.id }) : Effect.void,
+                   model === undefined ? Effect.void : sessions.switchModel({ sessionID: existing.id, model }),
+                 ]).pipe(
+                   Effect.mapError(
+                     (error) => new ToolFailure({ message: `Failed to switch subagent session: ${existing.id}`, error }),
+                   ),
+                 )
+               }
+
+               const model = override ?? agent.model ?? parent.model
++              const budget = yield* NativeBudget.Current
++              const automatic = budget?.owner.automaticDelegationRoot !== undefined
++              let childID: SessionSchema.ID | undefined
++              if (automatic) {
++                // No nested jobs, follow-ups, model overrides or arbitrary workers.
++                // Native permission.assert above remains authoritative.
++                if (!budget || budget.owner.automaticDelegationRoot !== parent.id || parent.parentID ||
++                    existing || input.model !== undefined || agent.hidden || agent.id.toLowerCase() !== "explore" ||
++                    !parent.model || !model || model.providerID !== parent.model.providerID ||
++                    model.id !== parent.model.id || model.variant !== parent.model.variant ||
++                    !input.prompt.trim() || Buffer.byteLength(input.prompt, "utf8") > 2048 ||
++                    !input.description.trim() || Buffer.byteLength(input.description, "utf8") > 256)
++                  return yield* new ToolFailure({ message: "CLI_OPEN N07: automatic delegation only permits bounded new Explore work on the root model." })
++                childID = SessionSchema.ID.create()
++                yield* NativeBudget.admitChild(budget, context, childID).pipe(
++                  Effect.mapError((error) => new ToolFailure({ message: "CLI_OPEN N07: shared child admission denied", error })),
++                )
++              }
+               const child =
+                 existing ??
+                 (yield* sessions
+                   .create({
++                    ...(childID === undefined ? {} : { id: childID }),
+                     parentID: context.sessionID,
+                     title: input.description,
+                     agent: agent.id,
+                     model,
+                   })
+                   .pipe(
+                     Effect.mapError(
+                       (error) => new ToolFailure({ message: `Parent session not found: ${context.sessionID}`, error }),
+                     ),
+                   ))
+
++              if (childID !== undefined && (child.id !== childID || child.parentID !== parent.id ||
++                  NativeBudget.locationDigest(child) !== NativeBudget.locationDigest(parent)))
++                return yield* new ToolFailure({ message: "CLI_OPEN N07: child identity changed; no prompt dispatched." })
++
+               // A child that is not draining yet must be admitted without waking: the job's resume
+               // owns the start, so the period cannot run before its boundary is registered.

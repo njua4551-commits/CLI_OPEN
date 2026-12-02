@@ -1,5 +1,10 @@
 # Cambios
 
+## Block 3 native family integration (base 6e1010a)
+
+Add optional private durable child limit and owner protocol, native child admission before creation, root-only Explore same-model selection, read-only child projection/execution, native descendant cancellation and explicit automatic-family closure. Existing N09 request/effect reservations and original manual path preserved. New family/owner/cancellation fixtures. No live requests, new scheduler, OS privilege or pin change. Exact-head CI pending.
+
+
 ## Block 2 source integration (base 28ad8af)
 
 N06: validated exact provider/model/effort settings and explicit launch flag; native virtual config activation, local complexity heuristic, declared minimal fallback and conservative variant settings filter. N16: bounded final native system/message/tool projection and decoder-terminal elapsed time, with matched native regression assertions. Existing native model selection, permission, transport, compaction, budgets and pin preserved. No actual provider switch or live inference. Exact-head CI and workstation validation pending.

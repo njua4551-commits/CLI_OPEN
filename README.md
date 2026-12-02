@@ -4,6 +4,9 @@ CLI_OPEN extends OpenCode's native TUI, sessions, models and tools with explicit
 
 ## Native runtime
 
+Block 3 candidate: automatic native Explore work is available only in an explicitly authorized **new private N09 budget profile**. Add `max_children: 1` or `2` inside its `profile` object, with exactly one authorized target and `max_inflight` at least 3. Retain existing exact root/location/target and aggregate request/byte/output/effect/time caps. Use the existing guarded `--native-budget-profile` and exact `--session` launch. Native permission decisions remain; automatic children are direct, same-model, bounded read-only research and consume lifetime slots. Root cancellation closes further admission in this ledger. Never reset an uncertain/exhausted ledger or enable automatic work in ordinary mode. The original manual path is unchanged. See [tests](docs/PRUEBAS.md) for qualification.
+
+
 Block 2 candidate: in `/cli-open-settings` select **Adaptive reasoning**, enter the exact native provider/model IDs and maximum automatic effort, then **Apply native runtime preferences**. Alternatively add `--native-adaptive-reasoning PROVIDER MODEL medium` to the prepared source TUI launch. Only compatible declared native variants are selected for primary requests without a manual variant; no provider/model switching, additional classifier call, or config file modification. `--native-token-metrics` now also observes bounded final prepared system/message/tool bytes and terminal elapsed time. Compare actual provider usage separately from estimates. Scope is ordinary source TUI; strict N09 is not automatically enabled. See [tests](docs/PRUEBAS.md) for qualification.
 
 
