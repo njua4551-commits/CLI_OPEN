@@ -142,6 +142,30 @@ class NativeReviewTests(unittest.TestCase):
         self.assertFalse((self.worktree / "candidate.txt").exists())
         self.assertEqual(self.git(self.primary, "show-ref"), before)
 
+    def test_correction_scope_duplicate_and_disclosure(self):
+        worker = runpy.run_path(str(ROOT / "implementacion/native-integration/n10/job.py"))
+        initial = {"edits": [{"operation": "create", "path": "candidate.py", "text": "old\n"}]}
+        corrected = {"edits": [{"operation": "create", "path": "candidate.py", "text": "new\n"}]}
+        raw = lambda value: json.dumps(value).encode()
+        self.assertEqual(worker["parse_correction"](raw(corrected), initial), corrected)
+        with self.assertRaisesRegex(ValueError, "repeated candidate"):
+            worker["parse_correction"](raw(initial), initial)
+        for edit in ({"operation": "create", "path": "other.py", "text": "new\n"},
+                     {"operation": "replace", "path": "candidate.py", "text": "new\n"}):
+            with self.assertRaisesRegex(ValueError, "scope"):
+                worker["parse_correction"](raw({"edits": [edit]}), initial)
+        plan = {"proposal": initial}
+        failed = {"outcome": "failed", "feedback_withheld": False, "feedback": '{"exit_code":1}'}
+        self.assertIn("untrusted evidence", worker["correction_prompt"](plan, failed))
+        self.assertIsNone(worker["correction_prompt"](plan, {**failed, "feedback_withheld": True}))
+        self.assertIsNone(worker["correction_prompt"](plan, {**failed, "outcome": "uncertain"}))
+        self.assertIsNone(worker["correction_prompt"](plan, {**failed, "feedback": "x" * 17000}))
+        first = ("db", 1, 2, "project", "directory", 3, None, None)
+        self.assertEqual(worker["stable_identity"](first), worker["stable_identity"](
+            (*first[:5], 4, *first[6:])))
+        self.assertNotEqual(worker["stable_identity"](first), worker["stable_identity"](
+            (*first[:6], 5, 6)))
+
     def test_exit_classification_and_uncertain_evidence(self):
         classify = MODULE["classify_exit"]
         for code, outcome in [(0, "passed"), (1, "failed"), (124, "failed"),

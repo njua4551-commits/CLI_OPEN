@@ -256,7 +256,8 @@ def launch(options, project):
                 raise ValueError("N10 evidence must remain outside project and runtime")
             try:
                 review_host = review["prepare_host"](options.native_review_plan, project, root, database,
-                                                     Path(directory), reports / "review.json")
+                                                     Path(directory), reports / "review.json",
+                                                     budget_profile=value["profile"])
             except BaseException:
                 reports.rmdir()
                 raise

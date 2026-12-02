@@ -1,5 +1,9 @@
 # CLI_OPEN — current checkpoint
 
+## Block 4 — guarded evidence-driven correction (base 1e1a926)
+
+N10 now supports an explicit opt-in private review plan with one correction after a definite failed validation. Existing native Session.generate is admitted by the same N09 owner; no extra unguarded transport. The second isolated candidate must retain exact paths/operations, original base and command; duplicates and withheld evidence stop. Manual behavior and non-publication remain. Candidate code and regression fixtures are prepared; exact-head CI, real workstation TUI and provider qualification remain. No automatic mode in ordinary TUI.
+
 ## Block 3 — guarded family candidate (base 6e1010a)
 
 N07 automatic native Explore delegation is implemented as an explicit private N09 profile opt-in (`max_children: 1` or `2`, single target, `max_inflight >= 3`). A durable child admission precedes creation, root model and native permission checks remain, child tool projection/execution is read-only, and root interrupt closes new family admission while cancelling descendant native jobs. Previous manual profiles retain their original semantics; no ordinary TUI or strict OAuth expansion. New offline regressions are prepared; exact-head CI and actual TUI/provider verification remain required. No release or automatic default claim.

@@ -15,7 +15,7 @@ Read [AGENTS.md](AGENTS.md), [ESTADO.md](ESTADO.md), [MEJORAS.md](MEJORAS.md) an
 1. N04/N05/B09: ordinary source implementation candidate prepared; qualify exact-head CI and workstation (consent/revoke, path hints, context headroom, native compaction, original history, matched economy). Unsupported routes remain memory-off; do not broaden without qualification.
 2. N06/N16 source implementation candidate prepared: qualify exact-head CI, native plugin load and ordinary TUI setting, exact model variant lowering/manual precedence, unchanged provider and matched economy/usage/latency. No automatic provider switch; strict N09 reasoning remains excluded.
 3. N09/N07 guarded automatic family candidate implemented, explicitly opt-in through a new private profile; qualify concurrent native Explore, aggregate caps, denial, cancellation and reopen/no replay. No default enablement.
-4. N10 bounded evidence-driven correction, auto remains disabled until qualified.
+4. N10 guarded correction candidate implemented: qualify one opt-in native generate and separate isolated validation, cancellation, scope and repeated candidate denial. Default remains manual.
 5. N15/B16 measurable Linux resources; no claims of hard aggregate CPU limits or non-Linux parity.
 6. B07/B11 native repository research and coordination; no duplicate agent/search engine.
 7. N17 effective persistent Settings. Proposed (not active): two concurrent agents by default, three only for explicitly budgeted audits.
@@ -26,7 +26,7 @@ The existing mandatory N01–N18 gates remain. Do not bypass budgets or permissi
 ### Existing qualification gates (retain; schedule alongside the sequence)
 
 1. **N09 interactive guarded TUI:** approved compatible provider, turn, interruption and reopen without replay. Reuse successful OpenRouter private-server settlement, manual family settlement and restart evidence; no ledger rewrite. Keep strict cap and target authorization, ChatGPT OAuth denial until qualified.
-2. **N10 interactive manual review:** exercise /n10-review using approved plan, same saved session and registered linked worktree; inspect private evidence. Real proposal + native command + isolated worker already passed. Keep auto correction disabled until its gates pass.
+2. **N10 interactive manual review:** exercise /n10-review using approved plan, same saved session and registered linked worktree; inspect private evidence. Real proposal + native command + isolated worker already passed. Automatic correction remains opt-in and requires controlled qualification; keep ordinary/default mode manual.
 3. **N07 automatic delegation qualification:** manual real parent/child completion, cancellation, no replay and uncertain settlement repair already passed. New durable child admission, read-only direct-child limits and cancellation gate require exact-head CI and explicit controlled qualification. Do not broaden default or routes.
 4. **Other N01–N18 residuals:** use [MEJORAS.md](MEJORAS.md). Preserve connections including 9Router, resolve MCP startup, qualify memory/context/reasoning/Skills/Settings in ordinary TUI, Pair Device real, Linux aggregate resources, token comparison and authorized providers. Non-Linux supervised backends remain unqualified. Automatic N10 correction is a separate gated residual.
 5. **Final audit and distribution:** [canonical read-only audit](docs/PROMPT_AUDITORIA_FINAL.md) with exact-SHA evidence. F8/F9 and updater proposals remain outside active stabilization scope absent separate approval. GO only when all mandatory gates pass.

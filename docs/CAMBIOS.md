@@ -1,5 +1,9 @@
 # Cambios
 
+## Block 4 candidate (base 1e1a926)
+
+Added explicit two-attempt review plan, bounded correction evidence, native same-profile generation, separate admitted corrected validation, unchanged edit scope and command, duplicate/tree checks, exclusive correction marker and private second report. Added regression fixtures for scope, withheld evidence and one-shot gate. No live inference or local workstation run; exact-head CI pending.
+
 ## Block 3 native family integration (base 6e1010a)
 
 Add optional private durable child limit and owner protocol, native child admission before creation, root-only Explore same-model selection, read-only child projection/execution, native descendant cancellation and explicit automatic-family closure. Existing N09 request/effect reservations and original manual path preserved. New family/owner/cancellation fixtures. No live requests, new scheduler, OS privilege or pin change. Exact-head CI pending.

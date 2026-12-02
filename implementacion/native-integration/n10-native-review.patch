@@ -8,7 +8,7 @@ diff --git a/packages/server/src/handlers/session.ts b/packages/server/src/handl
 +import * as NativeBudget from "@opencode/core/native-budget"
 +import { REVIEW, CANCEL, loadHost, makeGate } from "../native-review-host"
  import { Session } from "@opencode/core/session"
-@@ -38,3 +41,8 @@
+@@ -38,3 +41,10 @@
    Effect.gen(function* () {
 -    const session = yield* Session.Service
 +    const session = yield* Session.Service
@@ -16,9 +16,11 @@ diff --git a/packages/server/src/handlers/session.ts b/packages/server/src/handl
 +    const reviewBinding = yield* NativeBudget.hostBinding
 +    const reviewPath = process.env.CLI_OPEN_N10_HOST
 +    delete process.env.CLI_OPEN_N10_HOST
-+    const review = reviewPath && reviewBinding ? makeGate(loadHost(reviewPath), jobs, reviewBinding) : undefined
++    const review = reviewPath && reviewBinding ? makeGate(loadHost(reviewPath), jobs, reviewBinding, undefined,
++      (sessionID, prompt) => session.generate({ sessionID, prompt }).pipe(Effect.map(result => result.text),
++        Effect.mapError(() => new Error("N10 correction generation rejected or uncertain")))) : undefined
      const transfer = yield* SessionTransfer.Service
-@@ -326,5 +334,18 @@
+@@ -326,5 +336,18 @@
        .handle(
 -        "session.command",
 -        Effect.fn(function* (ctx) {
@@ -48,7 +50,7 @@ diff --git a/packages/tui/src/routes/session/index.tsx b/packages/tui/src/routes
 -import { mkdir, writeFile } from "node:fs/promises"
 +import { mkdir, readFile, writeFile } from "node:fs/promises"
  import { useRoute, useRouteData } from "../../context/route"
-@@ -1319,5 +1319,44 @@
+@@ -1319,5 +1319,48 @@
      },
 -    {
 -      title: "Copy session ID",
@@ -66,11 +68,15 @@ diff --git a/packages/tui/src/routes/session/index.tsx b/packages/tui/src/routes
 +          const sessionID = route.sessionID
 +          toast.show({ message: "N10: approved validation running", variant: "info" })
 +          await client.api.session.command({ sessionID, name: "__cli_open_n10_review_v1", text: host.token })
-+          const report = JSON.parse(await readFile(host.report, "utf8"))
++          let report = JSON.parse(await readFile(host.report, "utf8"))
++          if (host.correction === true && report.outcome === "failed") {
++            try { report = JSON.parse(await readFile(host.report + ".correction.json", "utf8")) }
++            catch { /* first evidence remains authoritative when no correction was produced */ }
++          }
 +          if (report.session_id !== sessionID || !["passed", "failed"].includes(report.outcome) ||
 +              report.published !== false || report.retry_allowed !== false) throw new Error("Invalid evidence")
 +          toast.show({ message: report.outcome === "passed" ? "N10: validation passed; nothing published" :
-+            "N10: validation failed; no automatic correction", variant: report.outcome === "passed" ? "success" : "error" })
++            "N10: validation failed; no further automatic correction", variant: report.outcome === "passed" ? "success" : "error" })
 +        } catch {
 +          toast.show({ message: "N10: review rejected, cancelled or uncertain; no automatic retry", variant: "error" })
 +        }
@@ -100,7 +106,7 @@ diff --git a/packages/server/src/native-review-host.ts b/packages/server/src/nat
 new file mode 100644
 --- /dev/null
 +++ b/packages/server/src/native-review-host.ts
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,145 @@
 +// CLI_OPEN N10: one operator-approved local review, no inference or publication.
 +import { Job } from "@opencode/core/job"
 +import * as NativeBudget from "@opencode/core/native-budget"
@@ -115,7 +121,7 @@ new file mode 100644
 +export const CANCEL = "__cli_open_n10_cancel_v1"
 +export type Host = {
 +  session: string; directory: string; token: string; python: string; worker: string
-+  plan: string; report: string; seconds: number; path: string
++  plan: string; report: string; seconds: number; path: string; correction?: true
 +}
 +const denied = () => new Error("N10 review unavailable, rejected or uncertain")
 +const hex = /^[a-f0-9]{64}$/
@@ -132,7 +138,9 @@ new file mode 100644
 +        info.nlink !== 1 || info.size < 2 || info.size > 16384) throw denied()
 +    value = JSON.parse(readFileSync(fd, "utf8"))
 +  } finally { closeSync(fd) }
-+  if (!value || Object.keys(value).sort().join(",") !== "directory,plan,python,report,seconds,session,token,worker" ||
++  if (!value || !["directory,plan,python,report,seconds,session,token,worker",
++        "correction,directory,plan,python,report,seconds,session,token,worker"].includes(Object.keys(value).sort().join(",")) ||
++      (Object.hasOwn(value, "correction") && value.correction !== true) ||
 +      typeof value.session !== "string" || !/^ses_[A-Za-z0-9_-]{1,128}$/.test(value.session) ||
 +      typeof value.token !== "string" || !hex.test(value.token) ||
 +      !Number.isInteger(value.seconds) || value.seconds < 1 || value.seconds > 300 ||
@@ -144,9 +152,12 @@ new file mode 100644
 +  return { ...value, path }
 +}
 +
-+export const runWorker = (host: Host) => Effect.tryPromise({
++export const runWorker = (host: Host, answer?: string) => Effect.tryPromise({
 +  try: (signal) => new Promise<"passed" | "failed">((resolve, reject) => {
-+    execFile(host.python, ["-I", "-B", host.worker, host.path], {
++    if (answer !== undefined && (typeof answer !== "string" || Buffer.byteLength(answer, "utf8") > 262144)) {
++      reject(denied()); return
++    }
++    const child = execFile(host.python, ["-I", "-B", host.worker, host.path, ...(answer === undefined ? [] : ["--correction"])], {
 +      cwd: host.directory, env: { PATH: "/usr/bin:/bin", PYTHONIOENCODING: "utf-8" },
 +      encoding: "utf8", signal, maxBuffer: 4096, timeout: (host.seconds + 20) * 1000,
 +    }, (error, stdout) => {
@@ -154,12 +165,36 @@ new file mode 100644
 +      if (error || (result !== "passed" && result !== "failed")) reject(denied())
 +      else resolve(result)
 +    })
++    child.stdin?.on("error", () => {})
++    child.stdin?.end(answer)
 +  }),
 +  catch: denied,
 +})
 +
++// Read only the bounded, owner-private evidence produced by the trusted worker.
++// Never expose the plan, token, raw report or arbitrary file paths to a model.
++export function correctionPrompt(host: Host): string | undefined {
++  const fd = openSync(host.report, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
++  try {
++    const info = fstatSync(fd)
++    if (!info.isFile() || info.uid !== process.getuid?.() || (info.mode & 0o777) !== 0o600 ||
++        info.nlink !== 1 || info.size < 2 || info.size > 65536) throw denied()
++    const raw = readFileSync(fd, "utf8")
++    if (Buffer.byteLength(raw, "utf8") !== info.size) throw denied()
++    const report = JSON.parse(raw)
++    if (report.session_id !== host.session || report.outcome !== "failed" ||
++        report.attempt !== 1 || report.published !== false || report.retry_allowed !== false) throw denied()
++    if (report.correction_prompt === null) return
++    if (typeof report.correction_prompt !== "string" || !report.correction_prompt ||
++        Buffer.byteLength(report.correction_prompt, "utf8") > 16384) throw denied()
++    return report.correction_prompt
++  } finally { closeSync(fd) }
++}
++
 +export function makeGate(host: Host, jobs: Job.Interface, binding: NativeBudget.Binding,
-+                         execute = runWorker) {
++                         execute = runWorker,
++                         generate?: (sessionID: Session.ID, prompt: string) => Effect.Effect<string, Error>,
++                         readPrompt = correctionPrompt) {
 +  let used = false
 +  let active = false
 +  const id = "cli_open_n10_" + createHash("sha256").update(host.token).digest("hex")
@@ -175,12 +210,12 @@ new file mode 100644
 +    const scope = yield* NativeBudget.resolveScope(binding, sessionID)
 +    if (!binding.owner.checkScope) return yield* Effect.fail(denied())
 +    yield* Effect.tryPromise({ try: () => binding.owner.checkScope!(scope), catch: denied })
-+    const run = Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
++    const admitted = (key: string, answer?: string) => Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
 +      const receipt = yield* Effect.tryPromise({
-+        try: () => binding.owner.reserveEffect(scope, createHash("sha256").update(id).digest("hex")),
++        try: () => binding.owner.reserveEffect(scope, createHash("sha256").update(key).digest("hex")),
 +        catch: denied,
 +      })
-+      const outcome = yield* restore(execute(host)).pipe(Effect.exit)
++      const outcome = yield* restore(execute(host, answer)).pipe(Effect.exit)
 +      yield* Effect.tryPromise({
 +        try: () => binding.owner.settleEffect(receipt, Exit.isSuccess(outcome)),
 +        catch: denied,
@@ -188,6 +223,17 @@ new file mode 100644
 +      if (Exit.isFailure(outcome)) return yield* Effect.failCause(outcome.cause)
 +      return outcome.value
 +    }))
++    const run = Effect.gen(function* () {
++      const result = yield* admitted(id)
++      if (result !== "failed" || host.correction !== true || !generate) return result
++      const prompt = yield* Effect.try({ try: () => readPrompt(host), catch: denied })
++      if (!prompt) return result
++      // One native generation, no standalone transport, no unguarded retry.
++      // N09 admits the exact provider target and charges the shared family.
++      const answer = yield* generate(sessionID, prompt)
++      if (!answer.trim() || Buffer.byteLength(answer, "utf8") > 262144) return yield* Effect.fail(denied())
++      return yield* admitted(id + ":correction", answer)
++    })
 +    // No recovery descriptor or synthetic message: restart never replays validation.
 +    active = true
 +    return yield* Effect.uninterruptibleMask((restore) =>
@@ -210,7 +256,7 @@ diff --git a/packages/server/test/n10-review.test.ts b/packages/server/test/n10-
 new file mode 100644
 --- /dev/null
 +++ b/packages/server/test/n10-review.test.ts
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,104 @@
 +import { describe, expect, test } from "bun:test"
 +import { Database } from "@opencode/core/database/database"
 +import { Job } from "@opencode/core/job"
@@ -256,6 +302,35 @@ new file mode 100644
 +      expect(calls).toEqual(["scope", "reserve", "worker", "settle:true"])
 +      expect(yield* gate.start(sessionID, host.token).pipe(Effect.flip)).toBeInstanceOf(Error)
 +      expect(calls).toHaveLength(4)
++    }).pipe(Effect.provide(layer)))
++  })
++  test("opt-in definite failure generates once and reserves separate corrected validation", async () => {
++    await Effect.runPromise(Effect.gen(function* () {
++      const jobs = yield* Job.Service
++      const { binding, calls } = fixture()
++      const gate = makeGate({ ...host, correction: true }, jobs, binding, (_host, answer) => Effect.sync(() => {
++        calls.push(answer === undefined ? "initial" : "corrected")
++        return answer === undefined ? "failed" as const : "passed" as const
++      }), (_id, prompt) => Effect.sync(() => {
++        expect(prompt).toBe("fixture evidence")
++        calls.push("generate")
++        return "fixture correction"
++      }), () => "fixture evidence")
++      expect(yield* gate.start(sessionID, host.token)).toBe("passed")
++      expect(calls).toEqual(["scope", "reserve", "initial", "settle:true", "generate",
++        "reserve", "corrected", "settle:true"])
++      expect(yield* gate.start(sessionID, host.token).pipe(Effect.flip)).toBeInstanceOf(Error)
++    }).pipe(Effect.provide(layer)))
++  })
++  test("withheld evidence never dispatches correction generation", async () => {
++    await Effect.runPromise(Effect.gen(function* () {
++      const jobs = yield* Job.Service
++      const { binding, calls } = fixture()
++      const gate = makeGate({ ...host, correction: true }, jobs, binding,
++        () => Effect.succeed("failed" as const),
++        () => Effect.sync(() => { throw Error("unexpected generation") }), () => undefined)
++      expect(yield* gate.start(sessionID, host.token)).toBe("failed")
++      expect(calls).toEqual(["scope", "reserve", "settle:true"])
 +    }).pipe(Effect.provide(layer)))
 +  })
 +  test("denied effect never executes worker", async () => {
