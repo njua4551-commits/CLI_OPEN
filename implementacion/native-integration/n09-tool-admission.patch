@@ -1,0 +1,181 @@
+diff --git a/packages/core/src/native-budget.ts b/packages/core/src/native-budget.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/core/src/native-budget.ts
+@@ -0,0 +1,66 @@
++// CLI_OPEN N09 candidate. No default activation; trusted host supplies the owner and native store.
++import { Tool } from "@opencode/schema/tool"
++import { Hash } from "@opencode/util/hash"
++import { Context, Effect, Exit } from "effect"
++import type { SessionSchema } from "./session/schema.js"
++
++export interface Scope {
++  readonly ancestry: ReadonlyArray<string>
++  readonly locationDigest: string
++}
++export interface Owner {
++  readonly reserveEffect: (scope: Scope, key: string) => Promise<number>
++  readonly settleEffect: (receipt: number, completed: boolean) => Promise<unknown>
++}
++export interface Binding {
++  readonly owner: Owner
++  // Must be bound to SessionStore.get by the trusted host, never to a request field.
++  readonly lookup: (sessionID: SessionSchema.ID) => Effect.Effect<SessionSchema.Info | undefined>
++}
++export const Current = Context.Reference<Binding | undefined>("@opencode/CliOpenNativeBudget", {
++  defaultValue: () => undefined,
++})
++const denied = () => new Tool.Error({ message: "CLI_OPEN N09 admission unavailable or denied" })
++
++export const locationDigest = (session: SessionSchema.Info) =>
++  Hash.sha256(JSON.stringify([session.projectID, session.location.directory, session.location.workspaceID ?? null,
++    session.subpath ?? null]))
++
++export const resolveScope = (binding: Binding, sessionID: SessionSchema.ID) =>
++  Effect.gen(function* () {
++    const session = yield* binding.lookup(sessionID)
++    if (!session || session.id !== sessionID) return yield* denied()
++    const location = locationDigest(session)
++    if (!session.parentID) return { ancestry: [session.id], locationDigest: location } satisfies Scope
++    const parent = yield* binding.lookup(session.parentID)
++    if (!parent || parent.id !== session.parentID || parent.id === session.id || parent.parentID ||
++        locationDigest(parent) !== location) return yield* denied()
++    return { ancestry: [parent.id, session.id], locationDigest: location } satisfies Scope
++  })
++
++export const effect = <A, R>(context: Tool.Context, name: string, run: Effect.Effect<A, Tool.Error, R>) =>
++  Effect.gen(function* () {
++    const binding = yield* Current
++    if (!binding) return yield* run
++    // The current durable owner is serial. An outer orchestration reservation must not be
++    // marked complete early merely to admit nested calls. Keep these routes blocked in
++    // this candidate until a qualified nested lifecycle exists; do not activate globally.
++    if (name === "execute" || name === "subagent") return yield* denied()
++    const scope = yield* resolveScope(binding, context.sessionID)
++    const key = Hash.sha256(JSON.stringify([context.sessionID, context.messageID, context.id, name]))
++    return yield* Effect.uninterruptibleMask((restore) =>
++      Effect.gen(function* () {
++        const receipt = yield* Effect.tryPromise({
++          try: () => binding.owner.reserveEffect(scope, key),
++          catch: denied,
++        })
++        const outcome = yield* restore(run).pipe(Effect.exit)
++        yield* Effect.tryPromise({
++          try: () => binding.owner.settleEffect(receipt, Exit.isSuccess(outcome)),
++          catch: denied,
++        })
++        if (Exit.isFailure(outcome)) return yield* Effect.failCause(outcome.cause)
++        return outcome.value
++      }),
++    )
++  })
+diff --git a/packages/core/src/tool.ts b/packages/core/src/tool.ts
+--- a/packages/core/src/tool.ts
++++ b/packages/core/src/tool.ts
+@@ -12,7 +12,8 @@
+ import { CodeModeJob } from "./codemode/job.js"
+ import { CodeModeTool } from "./codemode/tool.js"
+ import { Flag } from "./flag.js"
+-import { Image } from "./image.js"
++import { Image } from "./image.js"
++import * as NativeBudget from "./native-budget.js"
+ import type { Location } from "./location.js"
+ import { Permission } from "./permission.js"
+ import { PluginHooks } from "./plugin/hooks.js"
+@@ -147,7 +148,7 @@
+         "session.id": context.sessionID,
+         "gen_ai.agent.name": context.agent,
+       })
+-      const execution = yield* execute(tool, input, context).pipe(
++      const execution = yield* NativeBudget.effect(context, name, execute(tool, input, context)).pipe(
+         Effect.map((value) => ({ value })),
+         Effect.catchTag("Tool.Error", (failure) => Effect.succeed({ failure })),
+       )
+diff --git a/packages/core/test/tool-registry.test.ts b/packages/core/test/tool-registry.test.ts
+--- a/packages/core/test/tool-registry.test.ts
++++ b/packages/core/test/tool-registry.test.ts
+@@ -9,7 +9,9 @@
+ import { Session } from "@opencode/core/session"
+ import { SessionMessage } from "@opencode/core/session/message"
+ import { State } from "@opencode/core/state"
+-import { Tool } from "@opencode/core/tool"
++import { Tool } from "@opencode/core/tool"
++import * as NativeBudget from "@opencode/core/native-budget"
++import type { SessionSchema } from "@opencode/core/session/schema"
+ import type { Info } from "@opencode/schema/tool"
+ import { LayerNode } from "@opencode/util/effect/layer-node"
+ import { codeModeListings, executeTool, toolDefinitions, toolNodeReplacements } from "./lib/tool"
+@@ -1379,3 +1381,73 @@
+     }),
+   )
+ })
++
++describe("N09 native effect admission candidate", () => {
++  it.effect("N09 reserves the final native tool before execution and denies without dispatch", () =>
++    Effect.gen(function* () {
++      const service = yield* Tool.Service
++      let executions = 0
++      const events: string[] = []
++      let allow = true
++      const session = {
++        id: sessionID, projectID: "fixture", location: { directory: "/fixture" },
++      } as unknown as SessionSchema.Info
++      const owner = {
++        reserveEffect: async (scope: NativeBudget.Scope, key: string) => {
++          expect(scope.ancestry).toEqual([sessionID])
++          expect(scope.locationDigest).toBe(NativeBudget.locationDigest(session))
++          expect(key).toMatch(/^[a-f0-9]{64}$/)
++          events.push("reserve")
++          if (!allow) throw new Error("fixture denied")
++          return 1
++        },
++        settleEffect: async (receipt: number, completed: boolean) => {
++          expect(receipt).toBe(1)
++          events.push("settle:" + completed)
++        },
++      }
++      const binding = { owner, lookup: (id: SessionSchema.ID) => Effect.succeed(id === sessionID ? session : undefined) }
++      yield* service.transform((editor) => editor.add({
++        ...make(), name: "echo", options: { codemode: false },
++        execute: ({ text }) => Effect.sync(() => {
++          executions++
++          events.push("execute")
++          return { output: { text }, content: text }
++        }),
++      }))
++      const snapshot = yield* service.snapshot()
++      const callEcho = (id: string) => snapshot.execute(call("echo", id)).pipe(
++        Effect.provideService(NativeBudget.Current, binding),
++      )
++      yield* callEcho("first")
++      expect(events).toEqual(["reserve", "execute", "settle:true"])
++      allow = false
++      const rejected = yield* callEcho("second").pipe(Effect.exit)
++      expect(Exit.isFailure(rejected)).toBe(true)
++      expect(executions).toBe(1)
++      // Without a trusted binding, ordinary native behavior remains unchanged.
++      yield* snapshot.execute(call("echo", "third"))
++      expect(executions).toBe(2)
++    }),
++  )
++  it.effect("N09 denies an absent session and never calls the owner", () =>
++    Effect.gen(function* () {
++      const service = yield* Tool.Service
++      let reservations = 0
++      yield* transform(service, { echo: make() }, { codemode: false })
++      const snapshot = yield* service.snapshot()
++      const outcome = yield* snapshot.execute(call("echo")).pipe(
++        Effect.provideService(NativeBudget.Current, {
++          lookup: () => Effect.succeed(undefined),
++          owner: {
++            reserveEffect: async () => ++reservations,
++            settleEffect: async () => undefined,
++          },
++        }),
++        Effect.exit,
++      )
++      expect(Exit.isFailure(outcome)).toBe(true)
++      expect(reservations).toBe(0)
++    }),
++  )
++})

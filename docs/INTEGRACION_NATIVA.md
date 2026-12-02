@@ -1,5 +1,11 @@
 # Integración nativa CLI_OPEN — plan y auditoría
 
+## N09 private owner and native tool admission candidate — partial
+
+Added a private bounded stdio owner for the existing POSIX SQLite NativeFamily ledger and a trusted host client with explicit paths, minimal environment, no shell, bounded queue, response framing and deadlines. Incomplete operations remain uncertain. The exact-pin candidate patch connects Tool.Service's final resolved tool to reserve/settle through an interruption-safe scope with trusted native session lookup and parent/location binding. Native permissions remain authoritative; no binding leaves ordinary native behavior unchanged. The patch is not applied or activated in the production launcher. Under a test binding execute/subagent are denied rather than prematurely releasing an outer reservation.
+
+N09 remains incomplete: actual HTTP/WebSocket/AISDK/endpoint compaction dispatch and terminal evidence, native host provisioning/lifecycle, nested/concurrent effects and auxiliary requests, plugin/fetch/job coverage, cancellation/recovery, provider and platform qualification. N07 auto and N10 retry remain blocked. No pin, credentials, provider connections or existing ledger profiles changed. Rollback: revert this increment. Python/Node owner regressions and native Tool.Service fixture are registered in the suite. Hosted CI checks the patch against the exact pin and temporarily applies/reverses it in a clean disposable SDK checkout. Tests prepared, not executed by this editor; inspect exact-head CI. Local GitHub DNS and Bun unavailable. Do not mistake candidate code for production integration.
+
 ## N10 review evidence checkpoint — partial
 
 Commit 5afb449 requires a valid Git candidate tree identity and validated-candidate mode before returning review evidence. Earlier ed04021 reuses bounded secret-screened feedback for definite failures. Native Session/Job/Worktree wiring and regression execution remain pending. N09 still blocks automatic retries; no activation, inference, publication of candidate changes, credential or pin changes. N10 work authorized as an increment, not closure of N09.

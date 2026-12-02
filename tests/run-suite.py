@@ -158,6 +158,41 @@ def preflight(skip_oauth=False):
         ))
 
 
+def native_budget_candidate(bun):
+    """Check the exact pin; execute the candidate only in disposable hosted CI."""
+    sdk = ROOT / ".fase1/opencode"
+    patch = ROOT / "implementacion/native-integration/n09-tool-admission.patch"
+    if not (sdk / ".git").exists():
+        print("SKIP N09 candidate patch: Git SDK checkout unavailable", flush=True)
+        return
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=sdk,
+                                       text=True, timeout=10).strip()
+    if revision != PINS["sdk_revision"]:
+        raise SystemExit("BLOCKED: N09 candidate requires the exact SDK pin")
+    subprocess.run(["git", "apply", "--check", str(patch)], cwd=sdk, check=True, timeout=20)
+    print("PASS N09 candidate patch context at the pinned SHA", flush=True)
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        print("SKIP N09 patched native tests outside disposable hosted CI", flush=True)
+        return
+    def status():
+        return subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=normal"],
+                                       cwd=sdk, timeout=20)
+    before = status()
+    if before:
+        raise SystemExit("BLOCKED: N09 candidate needs a clean disposable SDK checkout")
+    subprocess.run(["git", "apply", str(patch)], cwd=sdk, check=True, timeout=20)
+    try:
+        with tempfile.TemporaryDirectory() as home:
+            subprocess.run([str(bun), "test", "--test-name-pattern", "N09",
+                            "test/tool-registry.test.ts"], cwd=sdk / "packages/core",
+                           env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=120)
+    finally:
+        subprocess.run(["git", "apply", "-R", str(patch)], cwd=sdk, check=True, timeout=20)
+        if status() != before:
+            raise SystemExit("BLOCKED: N09 candidate did not restore the pinned SDK checkout")
+
+
 def checkout_identity():
     """Report only the revision and cleanliness, never paths or diff content."""
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT,
@@ -211,7 +246,7 @@ def main():
         run("node", "--test", "tests/chatgpt-text-transport.test.mjs", "tests/responses-tool-guard.test.mjs",
             "tests/tui-panel.test.mjs", "tests/task-request-policy.test.mjs",
             "tests/task-request-policy-r3.test.mjs", "tests/native-context-policy.test.mjs", "tests/native-adaptive-reasoning.test.mjs", "tests/native-delegation-policy.test.mjs",
-            "tests/chat-finish.test.mjs", "tests/oauth-read-probe.test.mjs", "tests/account-conversation.test.mjs","tests/mobile-pair.test.mjs","tests/account-tool-turn.test.mjs")
+            "tests/native-owner.test.mjs", "tests/chat-finish.test.mjs", "tests/oauth-read-probe.test.mjs", "tests/account-conversation.test.mjs","tests/mobile-pair.test.mjs","tests/account-tool-turn.test.mjs")
     else:
         if platform.system() != "Linux" or platform.machine() != "x86_64":
             raise SystemExit("BLOCKED: this profile requires Linux x86_64")
@@ -230,6 +265,7 @@ def main():
                 python(f"tests/{fixture}.py")
         else:
             preflight(args.skip_oauth)
+            native_budget_candidate(ROOT / ".fase1/tools/bun-linux-x64-baseline/bun")
     print(f"PASS profile: {profile}")
 
 

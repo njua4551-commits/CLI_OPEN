@@ -1,5 +1,11 @@
 # N09 native admission integration contract
 
+## N09 private owner and native tool admission candidate — partial
+
+Added a private bounded stdio owner for the existing POSIX SQLite NativeFamily ledger and a trusted host client with explicit paths, minimal environment, no shell, bounded queue, response framing and deadlines. Incomplete operations remain uncertain. The exact-pin candidate patch connects Tool.Service's final resolved tool to reserve/settle through an interruption-safe scope with trusted native session lookup and parent/location binding. Native permissions remain authoritative; no binding leaves ordinary native behavior unchanged. The patch is not applied or activated in the production launcher. Under a test binding execute/subagent are denied rather than prematurely releasing an outer reservation.
+
+N09 remains incomplete: actual HTTP/WebSocket/AISDK/endpoint compaction dispatch and terminal evidence, native host provisioning/lifecycle, nested/concurrent effects and auxiliary requests, plugin/fetch/job coverage, cancellation/recovery, provider and platform qualification. N07 auto and N10 retry remain blocked. No pin, credentials, provider connections or existing ledger profiles changed. Rollback: revert this increment. Python/Node owner regressions and native Tool.Service fixture are registered in the suite. Hosted CI checks the patch against the exact pin and temporarily applies/reverses it in a clean disposable SDK checkout. Tests prepared, not executed by this editor; inspect exact-head CI. Local GitHub DNS and Bun unavailable. Do not mistake candidate code for production integration.
+
 The pinned native source was inspected at c0ad18b402eb2827fc1ee71c171b1177b3fc02d1.
 
 - SessionModelRequest.prepare: HTTP admission must run after the http.request hook and immediately before handler(sent), including the no-hook path. HTTP response headers are not terminal evidence.

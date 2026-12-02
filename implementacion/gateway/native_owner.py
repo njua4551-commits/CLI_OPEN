@@ -1,0 +1,167 @@
+"""Private stdio owner for the existing N09 family ledger.
+
+Only a trusted native host may start this process and supply verified scope,
+wire identity and terminal evidence. No network listener, model-facing tool,
+credentials or prompt data are accepted here. One live operation at a time.
+"""
+import argparse
+import json
+from pathlib import Path
+import runpy
+import sys
+
+NativeFamily = runpy.run_path(str(Path(__file__).with_name("native_family.py")))["NativeFamily"]
+MAX_FRAME = 16384
+PROFILE = {"root", "location_digest", "targets", "requests", "input_bytes",
+           "output_tokens", "effects", "seconds", "create"}
+
+
+class ProtocolError(Exception):
+    pass
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ProtocolError("duplicate field")
+        result[key] = value
+    return result
+
+
+def read_frame(source):
+    data = source.readline(MAX_FRAME + 1)
+    if not data:
+        return None
+    if len(data) > MAX_FRAME or not data.endswith(b"\n"):
+        raise ProtocolError("invalid frame")
+    try:
+        result = json.loads(data.decode("utf-8"), object_pairs_hook=unique_object,
+                            parse_constant=lambda _: (_ for _ in ()).throw(ProtocolError("constant")))
+    except (UnicodeError, ValueError, RecursionError) as error:
+        raise ProtocolError("invalid JSON") from error
+    if not isinstance(result, dict):
+        raise ProtocolError("invalid message")
+    return result
+
+
+def fields(message, expected):
+    if set(message) != {"seq", "op", *expected}:
+        raise ProtocolError("invalid fields")
+
+
+def reply(output, seq, **value):
+    output.write((json.dumps({"seq": seq, **value}, separators=(",", ":")) + "\n").encode())
+    output.flush()
+
+
+def serve(family, source, output):
+    seq = 1
+    active = None
+    try:
+        while True:
+            message = read_frame(source)
+            if message is None:
+                return 1 if active else 0
+            if type(message.get("seq")) is not int or message["seq"] != seq:
+                raise ProtocolError("invalid sequence")
+            op = message.get("op")
+            if op == "reserve_request":
+                fields(message, {"ancestry", "location_digest", "target", "kind",
+                                 "attempt_key", "size", "tokens"})
+                if active:
+                    reply(output, seq, ok=False, error="operation_pending")
+                else:
+                    try:
+                        receipt = family.reserve(
+                            message["ancestry"], message["location_digest"],
+                            target=message["target"], kind=message["kind"],
+                            attempt_key=message["attempt_key"], size=message["size"],
+                            tokens=message["tokens"])
+                    except ValueError:
+                        reply(output, seq, ok=False, error="admission_denied")
+                    else:
+                        active = ("request", seq, receipt)
+                        reply(output, seq, ok=True, receipt=seq)
+            elif op == "reserve_effect":
+                fields(message, {"ancestry", "location_digest", "effect_key"})
+                if active:
+                    reply(output, seq, ok=False, error="operation_pending")
+                else:
+                    try:
+                        receipt = family.reserve_effect(
+                            message["ancestry"], message["location_digest"], message["effect_key"])
+                    except ValueError:
+                        reply(output, seq, ok=False, error="admission_denied")
+                    else:
+                        active = ("effect", seq, receipt)
+                        reply(output, seq, ok=True, receipt=seq)
+            elif op in ("settle_request", "settle_effect"):
+                field = "usage" if op == "settle_request" else "completed"
+                fields(message, {"receipt", field})
+                if (not active or active[0] != op.removeprefix("settle_")
+                        or type(message["receipt"]) is not int or message["receipt"] != active[1]):
+                    raise ProtocolError("receipt mismatch")
+                if op == "settle_request":
+                    valid = family.settle(active[2], validated_usage=message["usage"])
+                else:
+                    if type(message["completed"]) is not bool:
+                        raise ProtocolError("invalid effect evidence")
+                    valid = message["completed"]
+                    family.settle_effect(active[2], completed=valid)
+                active = None
+                if valid:
+                    reply(output, seq, ok=True)
+                else:
+                    reply(output, seq, ok=False, error="uncertain")
+            elif op == "close":
+                fields(message, set())
+                if active:
+                    raise ProtocolError("operation pending on close")
+                reply(output, seq, ok=True)
+                return 0
+            else:
+                raise ProtocolError("unknown operation")
+            seq += 1
+    finally:
+        # EOF, broken pipe, malformed or mismatched evidence: hold the cap.
+        # If cleanup itself fails, reopening the existing ledger marks the
+        # still-reserved row uncertain. Never create a replacement ledger.
+        if active:
+            if active[0] == "request":
+                family.settle(active[2], validated_usage=None)
+            else:
+                family.settle_effect(active[2], completed=False)
+
+
+def run(state, source, output):
+    message = read_frame(source)
+    if message is None:
+        raise ProtocolError("missing open")
+    fields(message, {"profile"})
+    profile = message["profile"]
+    if (type(message["seq"]) is not int or message["seq"] != 0
+            or message["op"] != "open" or not isinstance(profile, dict)
+            or set(profile) != PROFILE or type(profile["create"]) is not bool):
+        raise ProtocolError("invalid open")
+    with NativeFamily.open(state, **profile) as family:
+        reply(output, 0, ok=True)
+        return serve(family, source, output)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--state", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        if not args.state.is_absolute():
+            raise ProtocolError("absolute state path required")
+        return run(args.state, sys.stdin.buffer, sys.stdout.buffer)
+    except Exception:
+        # Exceptions may carry paths or untrusted data; do not emit them.
+        print("N09 private owner stopped; admission unavailable", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
