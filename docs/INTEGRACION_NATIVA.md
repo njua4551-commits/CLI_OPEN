@@ -2,6 +2,35 @@
 
 Estado: candidato parcial, no calificado para producción. Base CLI_OPEN 9885e15; OpenCode fuente fijada c0ad18b402eb2827fc1ee71c171b1177b3fc02d1 (artefacto v2.3.2). Mantener main, catálogo, configuración, credenciales, sesiones, permisos, TUI, Skills, MCP y Pair Device originales. No actualizar el binario global ni usarlo como evidencia de la versión fijada.
 
+## Contrato obligatorio de implementación (bloqueante para el cierre)
+
+Este contrato recoge los requisitos actualizados del usuario. **No es una lista de ideas opcionales:** todas las filas deben implementarse, conectarse al flujo normal y verificarse antes de declarar completa la integración. Que una función sea configurable u opcional para el usuario no hace opcional su implementación. No sustituye las protecciones F0–F7 ni las puertas de seguridad existentes. En caso de contradicción, resolverla y documentarla antes de cambiar el motor. Las pruebas sintéticas no acreditan un proveedor real.
+
+| ID | Componente | Decisión obligatoria | Criterio de aceptación |
+| --- | --- | --- | --- |
+| N01 | TUI y comandos | Conservar OpenCode completo; extensión aditiva CLI_OPEN Settings | Enter normal, selector, comandos, menús, errores y permisos originales operativos |
+| N02 | Proveedores y conexiones | Conservar el catálogo, OAuth/API, conexiones previas (incluido 9Router), modelos y variantes | Cambiar de modelo/proveedor no pierde las mejoras compatibles ni altera credenciales |
+| N03 | Sesiones e historial | Una única autoridad nativa para sesiones, mensajes, historial y continuidad | Crear, reanudar, interrumpir y recuperar sesiones sin segundo transcript ni replay incierto |
+| N04 | Memoria selectiva persistente | Integrar nuestro almacén al contexto nativo, con consentimiento, revocación, alcance y límites | Persistencia y selección demostrables; sin secretos, autoridad ni memoria duplicada |
+| N05 | Contexto y compactación | Ampliar el mecanismo nativo, aprovechar las optimizaciones existentes, no duplicar instrucciones o resúmenes | Medición de solicitudes reales; conservar historial y contar las inferencias auxiliares |
+| N06 | Razonamiento adaptativo | Adaptar esfuerzo/variantes según tarea y capacidades declaradas del modelo | Sin llamadas clasificadoras adicionales ni cambios silenciosos de proveedor; fallback explícito si no soportado |
+| N07 | Delegación automática | Integrar la política CLI_OPEN con Job/Subagent nativos | Modo configurable; presupuesto compartido, límites de profundidad, permisos y cancelación padre-hijo |
+| N08 | Code Mode general | Reutilizar y extender el ejecutor nativo confinado, no crear otro intérprete | Composición de herramientas autorizadas, límites, cancelación y resultados verificados |
+| N09 | Presupuestos y control de consumo | Integrar nuestro ledger durable al despacho nativo y a los efectos de herramientas | Reserva previa y liquidación; cubrir reintentos, compactación, títulos, generación e hijos; denegar cuando proceda; no replay incierto |
+| N10 | Autocorrección y validación | Adaptar nuestro ciclo de validación al motor y worktrees nativos | Pruebas autorizadas, corrección con límites y evidencia; sin publicación automática |
+| N11 | Agentes, plugins y Skills | Conservar funcionalidad y registros nativos, extender alcance y selección de contexto sin duplicarlos | Carga y ejecución permitida conforme a la política original, sin regresiones ni permisos añadidos |
+| N12 | MCP Code Mode estilo Cloudflare | Implementar nuestra optimización de descubrimiento progresivo y ejecución bajo demanda sobre conexiones y ejecutor existentes | No anunciar todos los esquemas; búsqueda/ejecución de un catálogo sintético de 2.500 operaciones inocuas, acceso permitido y denegado, revocación, límites de salidas, medición inicial y total; preservar modo directo cuando corresponda |
+| N13 | Pair Device | Ampliar el original con supervisión/estado, alcance, consentimiento, expiración y revocación | Emparejamiento nativo operativo; comprobar mejoras sin duplicar servicio, exponer credenciales ni iniciar conexiones remotas implícitas |
+| N14 | ChatGPT supervisado | Mantener modalidad especializada opcional, nunca requisito para optimizaciones generales | Conservar protecciones actuales hasta cualificar paridad; misma autoridad nativa de sesión y permisos; OAuth real solo con autorización |
+| N15 | Sistema operativo y recursos | Detección automática Linux, Windows, macOS y WSL; adaptar rutas, comandos y límites al entorno | Pruebas separadas de aislamiento, límites, procesos y cancelación; capacidades no soportadas declaradas, no simuladas |
+| N16 | Optimización de tokens | Aplicar contexto compacto, descubrimiento MCP progresivo y reutilización nativa | Comparar misma tarea/modelo antes y después; separar bytes, tokens estimados, reportados, costes y llamadas adicionales |
+| N17 | Configuración de extensiones | Opciones de CLI_OPEN Settings conectadas a políticas reales del host | Activación/desactivación individual persistente cuando corresponda; estado honesto, no solo controles visuales |
+| N18 | Compatibilidad y seguridad | Una ruta principal nativa con mejoras independientes del proveedor técnicamente compatible | Pruebas con dos adaptadores/proveedores simulados distintos, modelos con/sin herramientas y razonamiento, permiso denegado, cambio de proveedor y suite de regresión; proveedores externos cualificados separadamente |
+
+**Regla de cierre:** no marcar una fila como completada por existir un parche, una opción de TUI, una prueba unitaria o una ruta supervisada separada. Registrar SHA, archivo/símbolo, evidencia de conexión al flujo ordinario, prueba positiva y negativa, limitaciones y estado en los registros existentes. Una incompatibilidad real de un modelo se declara explícitamente; no se elimina la funcionalidad original ni se falsea soporte. Los requisitos pendientes o no verificados impiden declarar integración completa. No añadir funciones ajenas a este alcance mientras falten estos requisitos.
+
+El prompt canónico de auditoría posterior es [PROMPT_AUDITORIA_FINAL.md](PROMPT_AUDITORIA_FINAL.md). Debe utilizarse al terminar la implementación, desde la TUI normal de CLI_OPEN, con un checkout limpio y la versión efectivamente lanzada. La auditoría no autoriza modificaciones ni publicación.
+
 ## MCP Code Mode estilo Cloudflare
 
 Referencia oficial: https://blog.cloudflare.com/code-mode-mcp/ (20 febrero 2026). Cloudflare documenta más de 2.500 operaciones con dos herramientas y alrededor de 1.000 tokens iniciales. Referencia, no medición de CLI_OPEN. No se requiere alojar los MCP en Cloudflare. Mantener las conexiones originales, descubrimiento progresivo, recuperar esquemas relevantes, composición en el intérprete nativo y devolver solo resultados necesarios. No incorporar eval, shell, credenciales ni red adicional. Permiso nativo y política local se aplican por operación, incluso anidada; la búsqueda no concede autoridad.
@@ -35,6 +64,6 @@ En el pin, packages/core/src/plugin/hooks.ts declara que solo tool.execute.befor
 
 ## Auditoría posterior (agente local, solo lectura)
 
-Revisar SHA exacto, pin y ruta realmente lanzada. Para cada fase identificar archivo/símbolo/llamada, comprobar ruta normal de Enter, revisar fixtures existentes; pedir permiso separado para pruebas que escriben estado temporal. Distinguir implementado, conectado, probado sintéticamente, probado con proveedor real y pendiente. Verificar que MCP carga catálogo progresivamente y no inyecta todos los esquemas; demostrar búsqueda y ejecución autorizada y denegación antes de dispatch. Comparar métricas de misma tarea. Verificar TUI, conexiones, sesiones, permisos, plugins, Skills, Pair Device y cambio de proveedor. No modificar archivos, configuración, commits ni gastar inferencias adicionales. No publicar credenciales ni contenidos privados. Citar archivos y líneas; entregar informe en chat. Si falta evidencia, marcar NO VERIFICADO.
+Ejecutar el [prompt canónico de auditoría final](PROMPT_AUDITORIA_FINAL.md) sin alterar el checkout. Registrar sus resultados en los registros existentes mediante un cambio posterior autorizado. La auditoría debe distinguir la ruta nativa normal de las rutas especializadas, y nunca declarar equivalencia a partir de documentación o pruebas aisladas.
 
 Rollback C1: revertir este commit; no altera runtime instalado ni pins. No confundir parche candidato con funcionalidad activa.

@@ -2,6 +2,10 @@
 
 CLI_OPEN adapts a pinned OpenCode engine for supervised local development. The current checkout provides isolated workspace review and Git publication, an authenticated loopback inference gateway with persistent task budgets, and selective project memory. It is a development checkout with an explicit, unqualified HTTPS read candidate. A general-purpose installable agent is still pending.
 
+## Mandatory native integration target
+
+The required end state is complete OpenCode with CLI_OPEN extensions integrated in the ordinary native execution path. See the [mandatory implementation contract (N01–N18)](docs/INTEGRACION_NATIVA.md) and the [canonical final audit prompt](docs/PROMPT_AUDITORIA_FINAL.md). MCP must include Cloudflare-inspired progressive discovery and bounded Code Mode composition while preserving existing connections and permissions. These are completion requirements, not claims of current qualification.
+
 ## Prepare on CachyOS
 
 From a trusted checkout, as a normal user:
