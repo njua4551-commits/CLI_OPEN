@@ -1,9 +1,9 @@
 // Pinned native SDK host for the experimental text-only composer.
 // No second agent loop. Only the native session engine may submit model work.
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { timingSafeEqual, randomBytes } from "node:crypto"
-import { AbsolutePath, Location, Model, Provider, Session, Workspace } from "@opencode/sdk/effect"
+import { AbsolutePath, EnvironmentFiles, Location, Model, Provider, Session, Workspace } from "@opencode/sdk/effect"
 import { Session as NativeSession } from "@opencode/core/session"
 import { SessionRestart } from "@opencode/core/session/execution/restart"
 import { makeMemoryDriver } from "@opencode/core/environment/index"
@@ -21,15 +21,16 @@ const sdk = required("CLI_OPEN_INTERACTIVE_SDK")
 const modelID = required("CLI_OPEN_INTERACTIVE_MODEL")
 const sessionID = Session.ID.make(required("CLI_OPEN_INTERACTIVE_SESSION"))
 const workspaceID = Workspace.ID.make(required("CLI_OPEN_INTERACTIVE_WORKSPACE"))
-const bearer = required("CLI_OPEN_INTERACTIVE_BEARER")
+const accountTest = process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_TEST === "1"
+const bearer = accountTest ? "" : required("CLI_OPEN_INTERACTIVE_BEARER")
 // The native catalog gets a non-authoritative placeholder. Only the trusted
 // transport injects the real gateway lease; it never enters native config.
 const providerKey = "cli-open-native-placeholder"
 const password = required("CLI_OPEN_INTERACTIVE_PASSWORD")
-const port = Number(required("CLI_OPEN_INTERACTIVE_GATEWAY"))
-if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid gateway port")
-const endpoint = "http://127.0.0.1:" + port + "/v1/chat/completions"
-const providerID = Provider.ID.make("cli-open-local")
+const port = accountTest ? 0 : Number(required("CLI_OPEN_INTERACTIVE_GATEWAY"))
+if (!accountTest && (!Number.isInteger(port) || port < 1 || port > 65535)) throw new Error("Invalid gateway port")
+const endpoint = accountTest ? "https://api.openai.com/v1/responses" : "http://127.0.0.1:" + port + "/v1/chat/completions"
+const providerID = Provider.ID.make(accountTest ? "openai" : "cli-open-local")
 const model = Model.Ref.make({providerID,id:Model.ID.make(modelID)})
 const modelMatches = (value:typeof model|undefined) => value?.providerID===model.providerID &&
   value?.id===model.id && (value?.variant??"default")==="default"
@@ -44,6 +45,21 @@ const equal = (actual:string|null,expected:string) => {
   return a.length===b.length && timingSafeEqual(a,b)
 }
 const deny = () => Effect.die(new Error("Interactive native session policy denied this operation"))
+const probe = accountTest ? await import("./oauth_read_probe.mjs") : undefined
+const probeOwner = accountTest ? await import("./oauth_read_probe") : undefined
+const probeReports = accountTest ? required("CLI_OPEN_INTERACTIVE_ACCOUNT_REPORTS") : ""
+const probeSeconds = accountTest ? Number(required("CLI_OPEN_INTERACTIVE_ACCOUNT_SECONDS")) : 0
+if (accountTest && (!Number.isSafeInteger(probeSeconds) || probeSeconds < 1 || probeSeconds > 300))
+  throw new Error("Invalid account qualification deadline")
+const probeDeadline = Date.now() + probeSeconds*1000
+const marker = accountTest ? "cli-open-probe-"+randomBytes(16).toString("hex") : ""
+const fixtureBytes = new TextEncoder().encode(marker+"\n")
+const fixtureFile = join(directory,"input.txt")
+const fixtureInfo = {type:"file" as const,size:fixtureBytes.length,mtimeMs:0}
+let fixtureReads=0
+let accountGate:ReturnType<NonNullable<typeof probe>["createReadProbeGate"]>|undefined
+const permissions = [{action:"*",resource:"*",effect:"deny" as const},
+  ...(accountTest ? [{action:"read",resource:"input.txt",effect:"allow" as const}] : [])]
 let admitted = false, accepting = false
 const ids = new Set<string>()
 const sessionOverride = NativeSession.node.replace(NativeSession.node.mapLayer(nativeLayer =>
@@ -55,7 +71,8 @@ const sessionOverride = NativeSession.node.replace(NativeSession.node.mapLayer(n
         if (accepting || input.sessionID!==sessionID || !input.text.trim() ||
             Buffer.byteLength(input.text,"utf8")>4096 || input.files?.length ||
             input.agents?.length || input.skills?.length || input.metadata!==undefined ||
-            input.resume===false || (input.id && ids.has(input.id))) return yield* deny()
+            input.resume===false || (input.id && ids.has(input.id)) ||
+            (accountTest && (admitted || input.text!==probe?.PROBE_PROMPT || Date.now()>=probeDeadline))) return yield* deny()
         accepting=true
         try {
           const owner=yield* native.get(sessionID)
@@ -64,6 +81,12 @@ const sessionOverride = NativeSession.node.replace(NativeSession.node.mapLayer(n
               (yield* native.active).has(sessionID) || (yield* native.inbox(sessionID)).length!==0)
             return yield* deny()
           if (input.id) ids.add(input.id)
+          if (accountTest) {
+            if (!probe || !probeOwner) return yield* deny()
+            accountGate = probe.createReadProbeGate({model:required("CLI_OPEN_INTERACTIVE_ACCOUNT_UPSTREAM"),
+              marker,deadline:probeDeadline,spoolDirectory:probeReports,readObserved:()=>fixtureReads,
+              reserve:(round:number)=>probeOwner.persistPrivate(probeReports,"dispatch-"+round+".json",{round,reserved:true})})
+          }
           admitted=true
           return yield* native.prompt({...input,resume:true,delivery:"queue"},onAccepted)
         } finally { accepting=false }
@@ -91,8 +114,20 @@ const driver = {
   connect:({workspaceID:requested,binding}:{workspaceID:string;binding:Record<string,unknown>})=>
     requested===workspaceID && binding.workspaceID===workspaceID ? Effect.gen(function*(){
       const memory=makeMemoryDriver()
-      yield* memory.overrides.mkdir(directory).pipe(Effect.orDie)
-      return memory
+      if (!accountTest) {
+        yield* memory.overrides.mkdir(directory).pipe(Effect.orDie)
+        return memory
+      }
+      // Exactly the same in-memory file contract as the existing OAuth probe.
+      const matches=(path:string)=>resolve(directory,path)===fixtureFile
+      const unavailable=(path:string)=>Effect.fail(new EnvironmentFiles.Failed({path,cause:"operation unavailable"}))
+      return {spawner:memory.spawner,overrides:{
+        stat:(path:string)=>matches(path)?Effect.succeed(fixtureInfo):Effect.fail(new EnvironmentFiles.NotFound({path})),
+        read:(path:string,range?:{offset:number;length:number})=>!matches(path)||fixtureReads>=8
+          ?Effect.fail(new EnvironmentFiles.NotFound({path}))
+          :Effect.sync(()=>{fixtureReads++;return {info:fixtureInfo,bytes:range?fixtureBytes.slice(range.offset,range.offset+range.length):fixtureBytes.slice()}}),
+        list:unavailable,write:unavailable,move:unavailable,remove:unavailable,mkdir:unavailable,append:unavailable,
+      }}
     }):deny(),
   suspendForIdle:()=>Effect.void,
   destroy:()=>Effect.void,
@@ -104,7 +139,7 @@ let host:any
 // Embedded OpenCode does not have the normal server password/session auth.
 // Reuse the pinned native single-use pairing code service, but never grant a
 // paired observer the owner's HTTP password or the model gateway credential.
-const pairEnabled = process.env.CLI_OPEN_INTERACTIVE_PAIR_OBSERVER === "1"
+const pairEnabled = !accountTest && process.env.CLI_OPEN_INTERACTIVE_PAIR_OBSERVER === "1"
 const pairing = pairEnabled
   ? (await import(pathToFileURL(join(sdk,"../server/src/pairing.ts")).href)).ServerPairing
   : undefined
@@ -170,7 +205,7 @@ async function pairRoute(request:Request,url:URL,owner:boolean):Promise<Response
 const blocked=()=>Response.json({error:"CLI_OPEN interactive policy denied this operation"},{status:403})
 const readRoutes = new Set(["/api/info","/api/session","/api/session/active","/api/event",
   "/api/project","/api/location","/api/model","/api/model/default","/api/provider",
-  "/api/provider/cli-open-local","/api/agent","/api/agent/build","/api/command",
+  "/api/provider/"+providerID,"/api/agent","/api/agent/build","/api/command",
   "/api/skill","/api/shell","/api/permission/request","/api/permission/saved",
   "/api/experimental/job","/api/config/shell",
   // Fixed read-only startup queries used by the pinned native TUI.
@@ -204,9 +239,9 @@ try {
     app:{name:"CLI_OPEN",version:"2.3.2"},
     database:{path:state},
     config:{directory,project:false,claude:false,content:JSON.stringify({
-      permissions:[{action:"*",resource:"*",effect:"deny"}],
+      permissions,
       snapshots:false, model:providerID+"/"+modelID,
-      providers:{[providerID]:{
+      providers:{[providerID]:accountTest ? {settings:{baseURL:endpoint.slice(0,-"/responses".length),transport:"http"}} : {
         name:"CLI_OPEN Local",package:"@opencode/ai/providers/openai-compatible",
         settings:{baseURL:"http://127.0.0.1:"+port+"/v1",apiKey:providerKey},
         models:{[modelID]:{capabilities:{tools:false},limit:{context:contextLimit,output:limit}}},
@@ -220,6 +255,13 @@ try {
       }))}],
     fetch:async(input:RequestInfo|URL,init?:RequestInit)=>{
       const request=new Request(input,init)
+      if (accountTest) {
+        if (!admitted || !accountGate || !host || request.method!=="POST" || request.url!==endpoint ||
+            !(await host.runtime.runPromise(host.sessions.active)).has(sessionID))
+          throw new Error("Account qualification dispatch denied")
+        try { return await accountGate.fetch(request) }
+        catch { return Response.json({error:{message:"Native OAuth read qualification rejected"}},{status:400}) }
+      }
       if (!admitted || !host || request.method!=="POST" || request.url!==endpoint ||
           !equal(request.headers.get("authorization"),"Bearer "+providerKey) ||
           !(await host.runtime.runPromise(host.sessions.active)).has(sessionID))
@@ -229,9 +271,10 @@ try {
       return fetch(new Request(request,{headers}),{redirect:"error"})
     },
   },{overrides:[restart,sessionOverride,supervisedCompactionOverride()]}))
+  if (accountTest) probeOwner!.persistPrivate(probeReports,"probe-owner.json",{sessionID,workspaceID})
   await host.runtime.runPromise(host.workspace.create({id:workspaceID,provider:"cli-open-memory"}))
   await host.runtime.runPromise(host.sessions.create({id:sessionID,model,agent:"build",
-    title:"CLI_OPEN local text",location:Location.Ref.make({directory:AbsolutePath.make(directory),workspaceID})}))
+    title:accountTest?"CLI_OPEN account synthetic read":"CLI_OPEN local text",location:Location.Ref.make({directory:AbsolutePath.make(directory),workspaceID})}))
   const server=Bun.serve({
     hostname:"127.0.0.1",port:0,maxRequestBodySize:131072,idleTimeout:120,
     async fetch(request) {
@@ -256,7 +299,7 @@ try {
       const headers=new Headers(request.headers)
       headers.delete("authorization")
       const response=await host.fetch(new Request(request,{headers}))
-      if (response.ok && ["/api/model","/api/provider","/api/model/default","/api/provider/cli-open-local"].includes(url.pathname)) {
+      if (response.ok && ["/api/model","/api/provider","/api/model/default","/api/provider/"+providerID].includes(url.pathname)) {
         const value=await response.json()
         const accept=(item:any)=>url.pathname.includes("/model")
           ? item?.providerID===providerID && item?.id===modelID
@@ -264,7 +307,7 @@ try {
         if (Array.isArray(value.data)) value.data=value.data.filter(accept)
         else if (!accept(value.data)) return blocked()
         // Never expose the synthetic gateway authorization in catalog data.
-        if (JSON.stringify(value).includes(bearer)) return blocked()
+        if (bearer && JSON.stringify(value).includes(bearer)) return blocked()
         return Response.json(value)
       }
       return response
@@ -279,4 +322,37 @@ try {
       process.stdin.resume()
     })
   } finally {server.stop(true)}
-} finally {if(host)await host.close()}
+} finally {
+  if (host) {
+    try {
+      if (accountTest) {
+        accountGate?.close()
+        const state=accountGate?.state
+        let outcome="unknown", nativeAnswer=false, nativeRead=false
+        try {
+          const current=await host.runtime.runPromise(host.sessions.get(sessionID))
+          outcome=current.outcome??"unknown"
+          const response=await host.fetch(new Request("http://opencode.local"+prefix+"/message"))
+          if (response.ok) {
+            const value=await response.json()
+            const history=Array.isArray(value.data)?value.data:[]
+            const parts=history.flatMap((m:any)=>m.type==="assistant"&&Array.isArray(m.content)?m.content:[])
+            const tools=parts.filter((p:any)=>p.type==="tool")
+            nativeRead=tools.length===1&&tools[0].name==="read"&&tools[0].state?.status==="completed"
+            const last=history.findLast((m:any)=>m.type==="assistant")
+            nativeAnswer=Array.isArray(last?.content)&&last.content.filter((p:any)=>p.type==="text").map((p:any)=>p.text).join("").trim()===marker
+          }
+        } catch { /* unverified evidence is not a pass */ }
+        const verified=outcome==="succeeded"&&nativeRead&&nativeAnswer&&fixtureReads>0&&
+          state?.completed===true&&state.requests===2&&state.calls===1&&state.answer===marker&&
+          state.rounds.every((r:any)=>r.validation==="complete"&&r.replay==="complete"&&r.receivedBytes===r.replayedBytes)
+        probeOwner!.persistPrivate(probeReports,"account-read-status.json",{scope:"account-read-test",
+          outcome,verified: Boolean(verified),nativeRead,nativeAnswer,fixtureReads,requests:state?.requests??0,
+          usage:state?.usage??null,stage:state?.stage??"not-started",check:state?.check??null,strict_output_token_cap:false})
+        await host.runtime.runPromise(host.sessions.interrupt(sessionID,{resume:false})).catch(()=>{})
+        await host.runtime.runPromise(host.sessions.remove(sessionID))
+        await host.runtime.runPromise(host.workspace.destroy(workspaceID))
+      }
+    } finally {await host.close()}
+  }
+}

@@ -31,10 +31,18 @@ def launch_config(root, project, home, reports, profile, local_profile, environ,
         "previewChatPage": preview_chat_page is True,
     }
     if native_session is not None:
-        if preview_chat_page or not local_binding or profile is not None or native_session.get("model") != local_binding[1]:
-            raise ValueError("Native text composer requires one fixed local profile.")
-        if set(native_session) != {"session", "model", "scope", "status"} or native_session["scope"] != "text":
+        if set(native_session) != {"session", "model", "scope", "status"}:
             raise ValueError("Invalid native session display metadata.")
+        if native_session["scope"] == "text":
+            if preview_chat_page or not local_binding or profile is not None or native_session.get("model") != local_binding[1]:
+                raise ValueError("Native text composer requires one fixed local profile.")
+        elif native_session["scope"] == "account-read-test":
+            # Only display metadata. No account DB path, local provider, or other
+            # account actions are forwarded into the UI process.
+            if preview_chat_page or local_binding or profile is not None or local_profile is not None:
+                raise ValueError("Account qualification UI requires an isolated display profile.")
+        else:
+            raise ValueError("Invalid native session display scope.")
         options["nativeSession"] = native_session
     env = {
         "PATH": "/usr/bin:/bin", "HOME": str(home),
@@ -76,6 +84,14 @@ def launch(options, check_runtime):
                      if local_profile else None)
     preview_chat_page = getattr(options, "preview_chat_page", False)
     native_composer = getattr(options, "native_composer", False)
+    account_test = getattr(options, "native_account_read_test", False)
+    if account_test:
+        if (profile is None or local_profile is not None or not getattr(options, "native_account_model", None)
+                or not getattr(options, "approve_chatgpt", False) or not getattr(options, "accept_plan_output", False)):
+            raise ValueError("Account read test requires a dedicated OAuth profile, exact model and explicit plan-use approval; no local provider.")
+    elif (getattr(options, "native_account_model", None) or getattr(options, "approve_chatgpt", False)
+          or getattr(options, "accept_plan_output", False)):
+        raise ValueError("Account test options require --native-account-read-test.")
     if (any(getattr(options, flag, False) for flag in
             ("native_memory", "native_memory_persist", "no_native_memory", "native_memory_write"))
             or any(getattr(options, flag, None) is not None for flag in
@@ -102,7 +118,9 @@ def launch(options, check_runtime):
         raise ValueError("Private report directory must be outside the project and OAuth profile.")
     print("CLI_OPEN native TUI preview. Open /cli-open or Ctrl+P > CLI_OPEN control center.",
           file=sys.stderr)
-    if native_composer:
+    if account_test:
+        print("Native ChatGPT qualification: one synthetic read, at most two account requests; no project disclosure.", file=sys.stderr)
+    elif native_composer:
         print("Experimental native composer: fixed local text model " + local_binding[1], file=sys.stderr)
         print("Native text history is stored in the private reports directory. The session is bounded; no file or remote access.", file=sys.stderr)
     elif preview_chat_page:
@@ -111,7 +129,7 @@ def launch(options, check_runtime):
         print("Original OpenCode interface. CLI_OPEN supervisor actions remain in the control center.", file=sys.stderr)
         if local_binding:
             print("Configured supervised local model: " + local_binding[1], file=sys.stderr)
-    if not native_composer:
+    if not native_composer and not account_test:
         print("The default native composer is NOT a supervised CLI_OPEN session.", file=sys.stderr)
     else:
         print("Candidate native session: not yet qualified for production. No automatic fallback.", file=sys.stderr)
@@ -122,6 +140,11 @@ def launch(options, check_runtime):
             home = Path(temp)
             workspace = home / "workspace"
             workspace.mkdir(mode=0o700)
+            if account_test:
+                native = runpy.run_path(str(Path(__file__).with_name("native_interactive.py")))
+                return native["launch_account_read"](ROOT, binary, home, workspace, reports, profile, options,
+                    lambda session: launch_config(ROOT, project, home, reports, None, None, os.environ,
+                        native_session=session))
             if native_composer:
                 native = runpy.run_path(str(Path(__file__).with_name("native_interactive.py")))
                 return native["launch"](ROOT, binary, home, workspace, reports, local_binding, options,

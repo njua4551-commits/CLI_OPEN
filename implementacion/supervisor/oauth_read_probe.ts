@@ -15,7 +15,7 @@ type Fixture = { marker:string; send:typeof fetch }
 
 // A new, private state directory is admitted by the Python owner. Persist
 // each dispatch slot BEFORE network access; a failed probe is never resumed.
-function persistPrivate(directory:string, name:string, data:object) {
+export function persistPrivate(directory:string, name:string, data:object) {
   const fd = openSync(join(directory, name), "wx", 0o600)
   try { writeFileSync(fd, JSON.stringify(data) + "\n"); fsyncSync(fd) }
   finally { closeSync(fd) }

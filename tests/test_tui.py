@@ -63,6 +63,18 @@ class NativeTuiConfig(unittest.TestCase):
         self.assertEqual(json.loads(env["OPENCODE_ROUTE"]), {"type": "session", "sessionID": "ses_fixture"})
         self.assertEqual(env["OPENCODE_PASSWORD"], "synthetic")
 
+    def test_account_read_ui_never_receives_account_profile(self):
+        metadata={"session":"ses_fixture","model":"fixture","scope":"account-read-test","status":"/reports/account-read-status.json"}
+        args=(ROOT,Path("/project"),Path("/private-ui"),Path("/reports"),None,None,
+              {"HOME":"/home/operator","OPENAI_API_KEY":"private"})
+        env=TUI["launch_config"](*args,native_session=metadata)
+        config=json.loads(env["OPENCODE_CLI_CONFIG_CONTENT"])["plugins"][0]["options"]
+        self.assertEqual(config["nativeSession"],metadata)
+        self.assertIsNone(config["profile"])
+        self.assertNotIn("OPENAI_API_KEY",env)
+        with self.assertRaises(ValueError):
+            TUI["launch_config"](*args,local_binding=(8099,"fixture"),native_session=metadata)
+
     def test_native_composer_is_explicit_and_display_only(self):
         args = (ROOT, Path("/project"), Path("/private-ui"), Path("/reports"),
                 None, Path("/local.json"), {"HOME": "/home/operator", "OPENAI_API_KEY": "private"})

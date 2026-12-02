@@ -109,7 +109,7 @@ def confirm_gateway(port, token):
         connection.close()
 
 
-def confirm_native_session(port, password, session, directory, model):
+def confirm_native_session(port, password, session, directory, model, provider="cli-open-local"):
     """Verify the exact native HTTP session before launching the terminal."""
     auth = base64.b64encode(("opencode:" + password).encode()).decode()
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
@@ -122,7 +122,7 @@ def confirm_native_session(port, password, session, directory, model):
                 raise ValueError("Native session was not visible before TUI startup.")
         info = json.loads(raw)["data"]
         if (info["id"] != session or info["location"]["directory"] != str(directory)
-                or info["model"]["providerID"] != "cli-open-local"
+                or info["model"]["providerID"] != provider
                 or info["model"]["id"] != model):
             raise ValueError("Native startup session binding mismatch.")
     finally:
@@ -280,3 +280,114 @@ def launch(root, binary, home, workspace, reports, binding, options, ui_environm
                 publish_status(lease.ledger, lease.status, lease.model, lease.session)
                 time.sleep(0.5)
             return tui.returncode
+
+
+def launch_account_read(root, binary, home, workspace, reports, profile, options, ui_environment):
+    """One-turn account qualification; reuse the native host and bounded OAuth read gate."""
+    account = runpy.run_path(str(HERE / "chatgpt_text.py"))
+    owner = runpy.run_path(str(HERE / "task_owner.py"))
+    model = options.native_account_model
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", model):
+        raise ValueError("Invalid account catalog model.")
+    seconds = options.native_session_seconds
+    if not 1 <= seconds <= 300:
+        raise ValueError("Account qualification lifetime is limited to 300 seconds.")
+    catalog_options = SimpleNamespace(command="chatgpt-models", profile=profile, seconds=30)
+    catalog = account["invoke"](catalog_options)
+    selected = next((row for row in catalog["models"] if row.get("id") == model), None)
+    if not selected or not isinstance(selected.get("upstream"), str):
+        raise ValueError("Selected account catalog model is not available.")
+    profile = account["validate_profile"](catalog_options)
+    ledger = runpy.run_path(str(HERE.parent / "gateway/task_ledger.py"))
+    ledger["validate_ancestors"](profile.parent)
+    before = owner["private_info"](profile, directory=True)
+    with _account_lock(profile, before):
+        db = profile / "native.sqlite"
+        owner["private_info"](db)
+        for suffix in ("-wal", "-shm", "-journal"):
+            try:
+                owner["private_info"](db.with_name(db.name + suffix))
+            except FileNotFoundError:
+                pass
+        # This qualification must never display another account session. Reuse
+        # a dedicated account profile, not an ordinary OpenCode session DB.
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+            if conn.execute("SELECT count(*) FROM session_v2").fetchone()[0]:
+                raise ValueError("Account qualification requires a profile with no existing native sessions; no records were removed.")
+        try:
+            governor = owner["RESOURCE_LIMITS"]["admit"](seconds, mode="enforce")
+        except owner["ResourceAdmissionError"] as exc:
+            raise ValueError("Account qualification resource admission unavailable.") from exc
+        try:
+            pins = json.loads((root / "implementacion/pins.json").read_text())
+            bun = root / ".fase1" / pins["bun"]["relative"]
+            sdk = root / ".fase1/opencode/packages/sdk"
+            stage = home / "native-account-host"
+            stage.mkdir(mode=0o700)
+            (stage / "node_modules/@opencode").mkdir(parents=True)
+            for name, target in {"@opencode/sdk":sdk, "@opencode/core":sdk.parent/"core",
+                                 "@opencode/ai":sdk.parent/"ai", "@opencode/schema":sdk.parent/"schema",
+                                 "effect":sdk/"node_modules/effect"}.items():
+                (stage/"node_modules"/name).symlink_to(target)
+            for name in ("native_interactive.ts","task_sdk.ts","oauth_read_probe.ts","oauth_read_probe.mjs",
+                         "chatgpt_text_transport.mjs","responses_tool_guard.mjs","task_request_policy.mjs","sse_frames.mjs"):
+                shutil.copyfile(HERE/name,stage/name)
+            session, placement = "ses_"+secrets.token_hex(16), "wrk_"+secrets.token_hex(16)
+            password = secrets.token_urlsafe(32)
+            status = reports/"account-read-status.json"
+            env = {"PATH":"/usr/bin:/bin","HOME":str(home),
+                   **{key:str(home/leaf) for key,leaf in (
+                       ("XDG_CONFIG_HOME","config"),("XDG_DATA_HOME","data"),
+                       ("XDG_STATE_HOME","state"),("XDG_CACHE_HOME","cache"))},
+                   "OPENCODE_CONFIG_PROJECT_DISABLE":"true","OPENCODE_DISABLE_CLAUDE_CODE":"true",
+                   "OPENCODE_DISABLE_MODELS_FETCH":"true","OPENCODE_DISABLE_FILEWATCHER":"true",
+                   "CLI_OPEN_INTERACTIVE_ACCOUNT_TEST":"1",
+                   "CLI_OPEN_INTERACTIVE_ACCOUNT_UPSTREAM":selected["upstream"],
+                   "CLI_OPEN_INTERACTIVE_ACCOUNT_SECONDS":str(seconds),
+                   "CLI_OPEN_INTERACTIVE_ACCOUNT_REPORTS":str(reports),
+                   "CLI_OPEN_INTERACTIVE_DIRECTORY":str(workspace),
+                   "CLI_OPEN_INTERACTIVE_DATABASE":str(db),"CLI_OPEN_INTERACTIVE_SDK":str(sdk),
+                   "CLI_OPEN_INTERACTIVE_MODEL":model,"CLI_OPEN_INTERACTIVE_SESSION":session,
+                   "CLI_OPEN_INTERACTIVE_WORKSPACE":placement,"CLI_OPEN_INTERACTIVE_PASSWORD":password,
+                   "CLI_OPEN_INTERACTIVE_OUTPUT":"512","CLI_OPEN_INTERACTIVE_CONTEXT":"16000"}
+            until = time.monotonic()+seconds
+            managed = owner["managed"]
+            with managed([str(bun),"--no-install",str(stage/"native_interactive.ts")], graceful=True,
+                         env=env,cwd=workspace,stdin=subprocess.PIPE,stdout=subprocess.PIPE,umask=0o077) as host:
+                host_port = wait_ready(host)
+                confirm_native_session(host_port,password,session,workspace,model,provider="openai")
+                lease = SimpleNamespace(session=session,password=password)
+                ui_env = native_ui_environment(ui_environment({"session":session,"model":model,
+                       "scope":"account-read-test","status":str(status)}),lease)
+                print("In the ordinary native composer type exactly: CLI_OPEN supervised synthetic read probe. Use read on input.txt (the only authorized file), then return its single line exactly. No other action.",file=sys.stderr)
+                with managed([str(binary),"--server",f"http://127.0.0.1:{host_port}","--session",session],
+                             graceful=True,cwd=workspace,env=ui_env,umask=0o077) as tui:
+                    while tui.poll() is None:
+                        if host.poll() is not None or time.monotonic()>=until:
+                            raise ValueError("Account qualification ended; no fallback or retry.")
+                        governor.poll()
+                        time.sleep(.25)
+                    result = tui.returncode
+            cleanup = account["verify_probe_cleanup"](db,reports)
+            print("Native account fixture cleanup: "+cleanup,file=sys.stderr)
+            if cleanup != "verified-absent":
+                raise ValueError("Account fixture cleanup not verified; inspect the private report before another test.")
+            return result
+        finally:
+            governor.close()
+
+
+@contextmanager
+def _account_lock(profile, before):
+    import fcntl
+    fd = os.open(profile, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        if not os.path.samestat(before,os.fstat(fd)):
+            raise ValueError("Account profile changed.")
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("Another account operation owns the profile.") from None
+        yield
+    finally:
+        os.close(fd)

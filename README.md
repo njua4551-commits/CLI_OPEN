@@ -122,6 +122,12 @@ This is a loopback observer test, not evidence of a mobile app or remote-control
 Autonomous tool calls inside the persistent native composer, full mobile pairing, and ordinary account composer remain blocked.
 Do not treat synthetic menu tests or provider HTTP status as end-to-end feature acceptance.
 
+### R7 native account composer qualification
+
+`bin/cli-open tui --native-account-read-test --profile /absolute/private-profile --native-account-model EXACT_CATALOG_ID --approve-chatgpt --accept-plan-output --native-session-seconds 300`
+
+This is a one-turn qualification of automatic native tool invocation, not a general account chat mode. It requires the existing dedicated OAuth profile with no native sessions, locks it, uses the same pinned SDK and original TUI, and admits only the existing synthetic read probe instruction in the ordinary composer (no slash command). It allows the native `read` tool on an in-memory marker file only. The existing OAuth read guard admits at most two account-backed requests with durable dispatch evidence and verifies the marker. No project files, shell, writes, tool delegation, pairing, arbitrary prompts or automatic retries. The profile path and credentials do not enter the UI. The report records observed native and transport results; cleanup must be independently verified. No hard upstream token cap. This candidate needs CI and independent real account qualification; other autonomous tools remain unconnected.
+
 ### Guided local task (experimental)
 
 The control center offers **Inspect capabilities** (deterministic profile template, no inference) and **Guided local task (preview)**. The latter requests approval for one local informational planning dispatch, validates a fixed profile recommendation, asks before continuing and requires the existing explicit selected-file and budget approval for read tasks. Model text never supplies command arguments or permissions. Each dispatch has a fresh state; there is no in-session activation or persistent grant. A malformed recommendation fails closed; use the manual menu. Only existing read-only local profiles are eligible. No shell, arbitrary MCP, installation, privilege elevation, or native composer integration is enabled. Planning adds a separate bounded inference request and is optional.

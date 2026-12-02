@@ -206,6 +206,11 @@ def main(argv=None, *, local_stage=False):
     tui_mode = tui.add_mutually_exclusive_group()
     tui_mode.add_argument("--preview-chat-page", action="store_true", help="Opt in to the experimental local conversation page; original OpenCode UI is the default")
     tui_mode.add_argument("--native-composer", action="store_true", help="Experimental guarded native text composer; requires a fixed local profile")
+    tui_mode.add_argument("--native-account-read-test", action="store_true",
+                          help="One-turn native ChatGPT composer qualification with a synthetic read")
+    tui.add_argument("--native-account-model", help="Exact connected ChatGPT catalog model ID")
+    tui.add_argument("--approve-chatgpt", action="store_true", help="Authorize the synthetic account tool qualification")
+    tui.add_argument("--accept-plan-output", action="store_true", help="Acknowledge no strict upstream output-token cap")
     tui.add_argument("--native-session-seconds", type=int, default=300, help="Native candidate admission lifetime (default 300, maximum 1800 seconds)")
     tui.add_argument("--native-session-requests", type=int, default=16, help="Cumulative model dispatch limit")
     tui.add_argument("--native-session-output-tokens", type=int, default=8192, help="Cumulative output budget (reported completed usage plus unresolved reservations)")
