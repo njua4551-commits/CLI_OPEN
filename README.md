@@ -111,6 +111,17 @@ Default behavior is unchanged; the model cannot supply arbitrary template parame
 Verify the switch on the installed server first. See the upstream llama.cpp server documentation for template
 and tool parsing requirements. Unsupported tool calling remains blocked; no text-to-command fallback.
 
+### R6 acceptance routes
+
+The original TUI now exposes `/cli-open-provider-probe` and `/cli-open-chatgpt-probe`.
+The second reuses the existing native OAuth synthetic read gate; it requires an explicitly supplied private account profile,
+model selection and separate consent for up to two account-backed calls. It is **not** ChatGPT in the ordinary native composer.
+Run it from the original non-composer TUI with the account profile; the local native composer still rejects account profiles.
+The pairing SDK fixture now also checks replacement and revocation of unredeemed codes.
+This is a loopback observer test, not evidence of a mobile app or remote-control integration.
+Autonomous tool calls inside the persistent native composer, full mobile pairing, and ordinary account composer remain blocked.
+Do not treat synthetic menu tests or provider HTTP status as end-to-end feature acceptance.
+
 ### Guided local task (experimental)
 
 The control center offers **Inspect capabilities** (deterministic profile template, no inference) and **Guided local task (preview)**. The latter requests approval for one local informational planning dispatch, validates a fixed profile recommendation, asks before continuing and requires the existing explicit selected-file and budget approval for read tasks. Model text never supplies command arguments or permissions. Each dispatch has a fresh state; there is no in-session activation or persistent grant. A malformed recommendation fails closed; use the manual menu. Only existing read-only local profiles are eligible. No shell, arbitrary MCP, installation, privilege elevation, or native composer integration is enabled. Planning adds a separate bounded inference request and is optional.

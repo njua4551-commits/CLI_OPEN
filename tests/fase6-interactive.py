@@ -103,6 +103,19 @@ def main():
                 assert call(lease,"POST","/api/cli-open/pair/revoke",{},viewer=token)[0]==403
                 assert call(lease,"POST","/api/cli-open/pair/revoke",{})[0]==200
                 assert call(lease,"GET","/api/cli-open/pair/status",viewer=token)[0]==403
+                # An unredeemed old code cannot survive a subsequent issue;
+                # revocation also invalidates a code before redemption.
+                code,data=call(lease,"POST","/api/pair",{})
+                assert code==200
+                old=json.loads(data)["code"]
+                code,data=call(lease,"POST","/api/pair",{})
+                assert code==200
+                fresh=json.loads(data)["code"]
+                assert old!=fresh
+                assert call(lease,"GET","/auth/connect/"+old,authorized=False)[0]==401
+                assert call(lease,"POST","/api/cli-open/pair/revoke",{})[0]==200
+                assert call(lease,"GET","/auth/connect/"+fresh,authorized=False)[0]==401
+                assert not seen
                 # Exercise the native UI bootstrap reads, not just prompt POST.
                 code,data=call(lease,"GET",route)
                 assert code==200 and json.loads(data)["data"]["id"]==lease.session,(code,data[:500])

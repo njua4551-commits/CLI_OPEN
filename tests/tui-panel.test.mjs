@@ -569,3 +569,27 @@ test("direct native slash auto delegation admits only two approved distinct inst
   await no.commands.find(value => value.slash?.name === "cli-open-delegate-auto").run("compare")
   assert.equal(no.calls.length, 0)
 })
+
+
+test("local provider probe is explicit and never selects account or files", async () => {
+  const x=fixture([],[],[],[true,true])
+  await x.commands.find(value=>value.slash?.name==="cli-open-provider-probe").run()
+  assert.deepEqual(x.calls.map(call=>call.argv),[["provider-probe","--local-profile=/local.json","--approve-local","--llama-thinking"]])
+  const no=fixture([],[],[],[false,false])
+  await no.commands.find(value=>value.slash?.name==="cli-open-provider-probe").run()
+  assert.equal(no.calls.length,0)
+})
+
+test("native account probe authorizes only a synthetic read", async () => {
+  const x=fixture([],[],["fixture"],[true])
+  await x.commands.find(value=>value.slash?.name==="cli-open-chatgpt-probe").run()
+  assert.equal(x.calls.length,2)
+  assert.equal(x.calls[0].argv[0],"chatgpt-models")
+  const argv=x.calls[1].argv
+  assert.equal(argv[0],"chatgpt-read-probe")
+  for(const flag of ["--approve-chatgpt","--accept-plan-output","--approve-native-probe","--model=fixture"]) assert(argv.includes(flag))
+  assert(!argv.some(flag=>flag.startsWith("--include")||flag.startsWith("--source")))
+  const no=fixture([],[],["fixture"],[false])
+  await no.commands.find(value=>value.slash?.name==="cli-open-chatgpt-probe").run()
+  assert.equal(no.calls.length,1)
+})

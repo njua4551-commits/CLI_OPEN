@@ -557,7 +557,31 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       if (error !== cancelled && !disposed) notify(clipped(error instanceof Error ? error.message : "Local task failed.", 1000), "error")
     } finally { busy = false }
   }
+  const diagnosticTurn = async action => {
+    if (disposed || busy || active) return
+    busy = true
+    try { await actions[action]() }
+    catch (error) {
+      if (error !== cancelled && !disposed) notify(clipped(error instanceof Error ? error.message : "Diagnostic failed.",1000),"error")
+    } finally { busy = false }
+  }
   const actions = {
+    async providerProbe() {
+      const localProfile = absolute(config.localProfile || await ask("Local provider profile","Existing loopback provider JSON profile."))
+      const thinking = await dialog.confirm({title:"Compare llama.cpp thinking switch?",message:"Two additional fixed synthetic requests; no real tools or project files."})
+      if (disposed || thinking === undefined) throw cancelled
+      await confirm("Authorize up to " + (thinking === true ? "seven" : "five") + " fixed loopback synthetic requests. No project files, account usage, actual tools or automatic retry.")
+      await show("Provider qualification — synthetic protocol only", await run(["provider-probe",
+        "--local-profile="+localProfile,"--approve-local",...(thinking === true ? ["--llama-thinking"] : [])]))
+    },
+    async accountProbe() {
+      const selected = await model()
+      await confirm("Authorize up to two ChatGPT account-backed requests using " + selected +
+        ". A native session reads only its synthetic marker file. No project files, shell, writes or automatic retry. No strict provider output-token ceiling.")
+      await show("Native ChatGPT synthetic read qualification", await run(["chatgpt-read-probe",
+        ...profileArgs(selected),...accountFlags,"--approve-native-probe","--seconds=240",
+        "--state="+join(config.reports,"oauth-probe-"+randomUUID())]))
+    },
     async settings() {
       const choice = await select("Display settings — context diagnostics (" + (showContextMetrics ? "on" : "off") + ")", [
         { title: "Hide context metrics", value: "off", description: "Clean result view (default)" },
@@ -810,6 +834,8 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     ["modelAdvice", "Model capacity guidance", "Native catalog limits and variants; no automatic model switch"],
     ["plan", "Active profile", "Current supervisor capabilities"],
     ["catalog", "ChatGPT models", "Existing private OAuth profile"],
+    ["providerProbe", "Local provider qualification", "Fixed synthetic text and tool protocol; no project disclosure"],
+    ["accountProbe", "ChatGPT native read qualification", "Explicitly approved synthetic read, at most two account requests"],
     ["ask", "ChatGPT text question", "Explicit approval; optional selected files"],
     ["guidedAccount", "ChatGPT guided task (preview)", "Answer or request selected files; explicit second approval"],
     ["chat", "ChatGPT conversation", "Bounded local continuity"],
@@ -856,6 +882,12 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         slash: { name: "cli-open-resolve" }, enabled: () => Boolean(localConversation && !localConversation.fresh), run: () => inspectConversation(true) },
       { id: "cli-open.local-no-history", title: "CLI_OPEN turn without history", group: "CLI_OPEN", palette: true,
         slash: { name: "cli-open-chat-no-history", arguments: true }, run: input => supervisedTurn(input, true) },
+      { id: "cli-open.provider-probe", title: "CLI_OPEN local provider qualification", group:"CLI_OPEN",
+        palette:true, slash:{name:"cli-open-provider-probe"}, enabled:()=>!busy && !active && Boolean(config.localProfile),
+        run:()=>diagnosticTurn("providerProbe") },
+      { id: "cli-open.account-probe", title: "CLI_OPEN ChatGPT native read qualification", group:"CLI_OPEN",
+        palette:true, slash:{name:"cli-open-chatgpt-probe"}, enabled:()=>!busy && !active && Boolean(config.profile),
+        run:()=>diagnosticTurn("accountProbe") },
       { id: "cli-open.quick-local", title: "CLI_OPEN quick local question", group: "CLI_OPEN", palette: true,
         slash: { name: "cli-open-ask", arguments: true }, run: quickTurn },
       ...[
