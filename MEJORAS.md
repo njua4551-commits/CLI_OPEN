@@ -8,6 +8,14 @@ VERIFICADO: probado en el alcance indicado; conservar y no reimplementar. PARCIA
 
 Esta es la única matriz operativa por funcionalidad; [ESTADO](ESTADO.md) resume el checkpoint y [CONTINUAR](CONTINUAR.md) ordena el trabajo residual. El [contrato N01–N18](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre), F0–F7 y [SECURITY](SECURITY.md) siguen siendo obligatorios. No cambiar requisitos, pin, autoridad de sesiones, permisos ni límites para conseguir un resultado verde. Prueba sintética, proveedor real, TUI real, facturación y CI exacto son evidencias distintas.
 
+## Integral TUI automation — startup candidate (base 4068834)
+
+| Scope | Source integration status | Remaining criterion |
+|---|---|---|
+| 1, 2, 6, 9–11, 13, 15–17 | Ordinary default selects the existing patched engine and economy/source discovery; actual native hooks, tool registry and events remain authoritative. Memory disclosure and exact-model reasoning configuration remain separately consented/selected. | Exact-head CI and real natural-language tasks, model/tool availability, context and workflow evidence. |
+| 3–5, 7, 14, 18–20 | Existing gated family, review, resource, Settings, reviewed memory, mobile and updater paths preserved; default does not mint authority. | Distinguish necessary consent from avoidable manual dispatch. Guarded review initiation, exact-model configuration, memory note persistence and scoped mobile remain operator-driven; no claim of full automation. |
+| 8, 12 | Offline matched benchmark is qualification; model routing is ordinary automatic advisory only. | Real matched benchmark; no automatic model switch without a qualified target and explicit policy. |
+
 ## Stage 2 — additional intelligence increments
 
 | Increment / native owner | Implementation | Remaining qualification / scope |

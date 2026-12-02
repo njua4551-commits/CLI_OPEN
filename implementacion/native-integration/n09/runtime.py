@@ -287,11 +287,11 @@ def add_selected_skills(options, project, directory, env):
 
 
 def launch_selected(options, project, *, settings=None):
-    """Opt-in native source TUI, independent of the N09 budget owner."""
+    """Ordinary native source TUI, independent of the N09 budget owner."""
     check_platform()
+    if not CANDIDATE.is_dir() or not (CANDIDATE / "node_modules").is_dir():
+        raise ValueError("Integrated TUI candidate is not prepared. Run bin/cli-open n09-prepare --install-dependencies once; --native-only explicitly opens the original engine.")
     verify_tree(CANDIDATE)
-    if not (CANDIDATE / "node_modules").is_dir():
-        raise ValueError("Prepare the candidate with n09-prepare --install-dependencies first")
     session_args = runpy.run_path(str(ROOT / "implementacion/supervisor/tui.py"))["native_session_arguments"]
     args = session_args(options, ordinary=True)
     print("Native source TUI: progressive Code Mode; ordinary native permissions, not an N09 budget.", file=sys.stderr)

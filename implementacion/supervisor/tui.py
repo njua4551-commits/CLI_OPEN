@@ -301,7 +301,7 @@ def launch(options, check_runtime):
         reports.rmdir()
         raise ValueError("Private report directory must be outside the project and OAuth profile.")
     if native_default:
-        print("Original OpenCode: normal providers, sessions, project and permissions. CLI_OPEN settings are optional.",file=sys.stderr)
+        print("Original OpenCode TUI: normal providers, sessions, project and permissions; integrated CLI_OPEN source by default.",file=sys.stderr)
         print("Ordinary native turns use OpenCode's own policies, not CLI_OPEN supervised budgets.",file=sys.stderr)
         try:
             return account_menu(options,check_runtime,binary,project,
@@ -502,6 +502,30 @@ def restore_native_policy(options, project, environ):
         return options
 
 
+def initial_native_policy(options, project, environ):
+    """Plain ordinary TUI starts with integrated native capabilities.
+
+    Explicit launch options and previously approved saved policy (including
+    all-off) take precedence. This selects a source candidate, not a grant.
+    Never restore or create a guarded profile, consent, credentials or plan.
+    """
+    restored = restore_native_policy(options, project, environ)
+    if restored is not options or any(native_policy_selection(options).values()):
+        return restored
+    if (any(getattr(options, flag, None) for flag in (
+            "native_only", "native_release_archive", "native_budget_profile", "native_review_plan",
+            "native_selected_skill", "native_account_composer", "native_account_read_test",
+            "native_composer", "local_profile", "profile", "account_menu", "preview_chat_page"))
+            or any(name in environ for name in ("CLI_OPEN_N09_PROFILE", "CLI_OPEN_N10_HOST",
+                                                "CLI_OPEN_N11_SNAPSHOT", "CLI_OPEN_N04_HOST"))):
+        return options
+    selected = apply_native_policy(options, {"action": "native-policy", "approved": True,
+                  "economy": True, "tokenMetrics": False, "sourceDiscovery": True})
+    selected.continue_session = getattr(options, "continue_session", False)
+    selected.session_id = getattr(options, "session_id", None)
+    return selected
+
+
 def guarded_policy_selection(options, data):
     """Translate a one-shot ordinary UI handoff into the existing N09 launch."""
     import re
@@ -584,10 +608,10 @@ def account_menu(options,check_runtime,binary,project,profile,home,workspace,rep
     # login; a normal TUI exit exits the supervisor.
     current = SimpleNamespace(**vars(options))
     if native:
-        restored = restore_native_policy(current, project, os.environ)
-        if restored is not current:
-            print("CLI_OPEN: restored explicitly applied ordinary runtime preferences.", file=sys.stderr)
-        current = restored
+        selected = initial_native_policy(current, project, os.environ)
+        if selected is not current:
+            print("CLI_OPEN: selected ordinary integrated runtime policy (defaults or approved preferences).", file=sys.stderr)
+        current = selected
     for index in range(4):
         if native:
             policy = native_policy_selection(current)

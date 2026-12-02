@@ -107,6 +107,37 @@ class NativeSettingsTest(unittest.TestCase):
             path.chmod(0o666)
             self.assertIs(restore(options, project, env), options)
 
+    def test_initial_ordinary_policy_enables_integrated_features_without_grants(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            project = root / "project"
+            project.mkdir()
+            env = {"HOME": folder, "XDG_STATE_HOME": str(root / "state")}
+            options = SimpleNamespace(session_id="ses_fixture", continue_session=False)
+            select = TUI["initial_native_policy"]
+            selected = select(options, project, env)
+            self.assertEqual(TUI["native_policy_selection"](selected),
+                             {"economy": True, "tokenMetrics": False, "sourceDiscovery": True})
+            self.assertEqual(selected.session_id, "ses_fixture")
+            for key in ("native_budget_profile", "native_review_plan", "native_selected_skill",
+                        "native_account_memory", "native_account_delegate", "native_pair_mobile"):
+                self.assertFalse(getattr(selected, key, None))
+            self.assertIsNone(selected.native_adaptive_reasoning)
+            explicit = SimpleNamespace(native_token_metrics=True)
+            self.assertIs(select(explicit, project, env), explicit)
+            for scope in ({"native_only": True}, {"native_budget_profile": Path("profile")},
+                          {"native_account_read_test": True}, {"local_profile": Path("local")}):
+                scoped = SimpleNamespace(**scope)
+                self.assertIs(select(scoped, project, env), scoped)
+            path = root / "state/opencode/latest/tui/plugin.cli-open.control-center.preferences-v1.json"
+            path.parent.mkdir(parents=True)
+            off = {"economy": False, "tokenMetrics": False, "sourceDiscovery": False}
+            path.write_text(json.dumps({"restoreOnLaunch": True, "approvedPolicy": off}))
+            restored = select(options, project, env)
+            self.assertEqual(TUI["native_policy_selection"](restored), off)
+            self.assertEqual(restored.session_id, "ses_fixture")
+            self.assertIs(select(options, project, dict(env, CLI_OPEN_N09_PROFILE="private")), options)
+
     def test_guarded_selection_does_not_restore_or_mint_authority(self):
         options = SimpleNamespace(native_token_economy=True, native_resource_governor=True)
         data = {"action": "guarded-native", "session": "ses_fixture", "budgetProfile": "/private/profile.json",
@@ -159,14 +190,15 @@ class NativeSettingsTest(unittest.TestCase):
                 data = json.loads(kwargs["env"]["OPENCODE_CLI_CONFIG_CONTENT"])
                 config = data["plugins"][-1]["options"]
                 calls.append(("original", argv[1:], config["nativePolicy"]))
-                if len(calls) == 1:
+                if len(calls) == 2:
                     handoff(request(economy=True))
                 return SimpleNamespace(returncode=0)
 
             def source(selected, project, *, settings):
                 calls.append(("source", TUI["native_session_arguments"](selected, ordinary=True), settings[2]))
                 self.assertEqual(settings[0], reports)
-                handoff(request())
+                if len(calls) == 1:
+                    handoff(request())
                 return 0
 
             def load(path):
@@ -182,9 +214,9 @@ class NativeSettingsTest(unittest.TestCase):
                     root / "opencode", root / "project", root / "profile", None, None, reports, native=True)
             self.assertEqual(result, 0)
             self.assertEqual(calls, [
-                ("original", ["--session", "ses_fixture"], {"economy": False, "tokenMetrics": False, "sourceDiscovery": False}),
-                ("source", [], {"economy": True, "tokenMetrics": False, "sourceDiscovery": False}),
+                ("source", ["--session", "ses_fixture"], {"economy": True, "tokenMetrics": False, "sourceDiscovery": True}),
                 ("original", [], {"economy": False, "tokenMetrics": False, "sourceDiscovery": False}),
+                ("source", [], {"economy": True, "tokenMetrics": False, "sourceDiscovery": False}),
             ])
             self.assertFalse(path.exists())
 

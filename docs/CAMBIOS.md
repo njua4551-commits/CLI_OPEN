@@ -1,5 +1,8 @@
 # Cambios
 
+## Integral ordinary TUI startup candidate (base 4068834)
+Default ordinary launch selects the patched native source with economy and source discovery; preserves explicit selections and native session arguments. Added offline launcher regression fixtures and missing-candidate diagnostic. Guarded authorization, pins and tools unchanged. No test execution or full integration claim.
+
 ## Stage 2 Block 20 candidate (base d2ea1a0)
 
 Added project fixed-repository exact-SHA update status and separately approved candidate preparation; integrated ordinary Settings, periodic availability notices and managed-source `/update` with existing patched native handler. Pinned ordinary overlay uses `/cli-open-update` and disables background upstream checks. Added offline policy and TUI registration fixtures. No pin change, install, active checkout mutation, provider inference or automatic activation.

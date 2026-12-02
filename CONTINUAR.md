@@ -1,5 +1,9 @@
 # Continue CLI_OPEN — current handoff
 
+## Integral TUI automation handoff
+
+Ordinary default now activates the verified source candidate and economy/source discovery without a per-task flag, after one-time explicit preparation. Review the remaining actual manual-only boundaries rather than treating this launcher change as all-block completion: exact-model N06 configuration, guarded N09 admission/N10 review initiation, consented memory persistence, advisory-only model routing and separately authorized mobile. Keep confirmations and admission boundaries; distinguish a natural-language ordinary tool flow from an operator-only action or offline benchmark. Run exact-head CI and workstation acceptance separately.
+
 ## Stage 2 Block 20 handoff
 
 Blocks 1–20 now have published implementation candidates. Do not infer qualification from publication. Next step is the operator-requested integral audit of ordinary TUI automation across all blocks, then exact-head CI and authorized workstation tests. Preserve original native capabilities, grants and pending guarded write/mobile/remote/provider/platform boundaries. B22 checks exact main/CI/pins and prepares a separate checkout on approval; no automatic install or activation. Do not begin F8/F9 or additional feature blocks without separate authorization. Use MEJORAS.md and docs/PRUEBAS.md for residuals.
@@ -8,7 +12,7 @@ Read [AGENTS.md](AGENTS.md), [ESTADO.md](ESTADO.md), [MEJORAS.md](MEJORAS.md) an
 
 ## Ready on verified workstation
 
-- Ordinary patched TUI: `bin/cli-open tui --native-token-metrics`.
+- Ordinary patched TUI: `bin/cli-open` (after one-time source preparation; explicit saved settings take precedence).
 - Pinned original runtime: `bin/cli-open tui --native-only`.
 - Reprepare only when source candidate is missing or patched tree changes. See [README](README.md#native-runtime). Strict N09 requires explicit guarded route.
 
