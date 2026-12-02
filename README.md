@@ -100,7 +100,7 @@ The original TUI command palette now offers `/cli-open-code-mode`, `/cli-open-sk
 sends only fixed synthetic loopback fixtures (at most seven requests, no retries, no real tools).
 It checks actual structured tool calls and an opaque returned marker on Chat Completions and Responses.
 A successful HTTP status or a textual tool suggestion is not a pass. The optional thinking comparison records
-only byte counts and exact-answer flags, not reasoning text. This is an explicit diagnostic outside the production
+only byte counts, finish reason, fixed model-identity diagnostics and exact-answer flags, not reasoning text. A reasoning-only length result is not a final answer; never convert reasoning into user-visible content. This is an explicit diagnostic outside the production
 task ledger, with a per-request timeout and requested output ceiling, not a hard upstream token guarantee.
 No successful probe automatically grants permission.
 
@@ -126,7 +126,7 @@ Do not treat synthetic menu tests or provider HTTP status as end-to-end feature 
 
 `bin/cli-open tui --native-account-read-test --profile /absolute/private-profile --native-account-model EXACT_CATALOG_ID --approve-chatgpt --accept-plan-output --native-session-seconds 300`
 
-This is a one-turn qualification of automatic native tool invocation, not a general account chat mode. It requires the existing dedicated OAuth profile with no native sessions, locks it, uses the same pinned SDK and original TUI, and admits only the existing synthetic read probe instruction in the ordinary composer (no slash command). It allows the native `read` tool on an in-memory marker file only. The existing OAuth read guard admits at most two account-backed requests with durable dispatch evidence and verifies the marker. No project files, shell, writes, tool delegation, pairing, arbitrary prompts or automatic retries. The profile path and credentials do not enter the UI. The report records observed native and transport results; cleanup must be independently verified. No hard upstream token cap. This candidate needs CI and independent real account qualification; other autonomous tools remain unconnected.
+This is a one-turn qualification of automatic native tool invocation, not a general account chat mode. It requires the existing dedicated OAuth profile with no native sessions, locks it, uses the same pinned SDK and original TUI, and admits only the natural fixture question `Devuelve únicamente la línea que contiene el archivo input.txt.` in the ordinary composer (no slash command and no tool name in the question). It allows the native `read` tool on an in-memory marker file only. The existing OAuth read guard admits at most two account-backed requests with durable dispatch evidence and verifies the marker. No project files, shell, writes, tool delegation, pairing, arbitrary prompts or automatic retries. The profile path and credentials do not enter the UI. The report records observed native and transport results; cleanup must be independently verified. No hard upstream token cap. This candidate needs CI and independent real account qualification; other autonomous tools remain unconnected.
 
 ### Guided local task (experimental)
 

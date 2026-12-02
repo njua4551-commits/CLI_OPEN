@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import {test} from "node:test"
-import {createReadProbeGate,PROBE_PROMPT} from "../implementacion/supervisor/oauth_read_probe.mjs"
+import {createReadProbeGate,PROBE_PROMPT,COMPOSER_PROBE_PROMPT} from "../implementacion/supervisor/oauth_read_probe.mjs"
 import {ENDPOINT} from "../implementacion/supervisor/chatgpt_text_transport.mjs"
 const marker="cli-open-probe-"+"a".repeat(32)
 const message={type:"message",role:"user",content:PROBE_PROMPT}
@@ -180,4 +180,20 @@ test("unexpected native read schema fails before reservation",async()=>{
   assert.deepEqual(x.reservations,[])
   assert.equal(x.sent.length,0)
   x.gate.close()
+})
+
+test("ordinary composer fixture admits a natural question with no explicit tool name",async()=>{
+  let sends=0
+  const projected=[]
+  const gate=createReadProbeGate({model:"fixture",marker,prompt:COMPOSER_PROBE_PROMPT,deadline:Date.now()+30000,
+    reserve:()=>{},readObserved:()=>0,send:async(url,init)=>{
+      sends++;projected.push(JSON.parse(init.body));return response(call,true)
+    }})
+  await (await gate.fetch(req({...body,input:[{...message,content:COMPOSER_PROBE_PROMPT}]}))).text()
+  assert.equal(sends,1)
+  assert.equal(projected[0].input[0].content,COMPOSER_PROBE_PROMPT)
+  assert.deepEqual(projected[0].tools.map(t=>t.name),["read"])
+  gate.close()
+  assert.throws(()=>createReadProbeGate({model:"fixture",marker,prompt:"arbitrary text",deadline:Date.now()+30000,
+    reserve:()=>{},readObserved:()=>0}))
 })

@@ -7,6 +7,9 @@ import { StreamRejection } from "./sse_frames.mjs"
 import { scopeRead } from "./task_request_policy.mjs"
 
 export const PROBE_PROMPT = "CLI_OPEN supervised synthetic read probe. Use read on input.txt (the only authorized file), then return its single line exactly. No other action."
+// The native composer qualification deliberately does not tell the model
+// which tool to select. Its authorized native registry supplies that schema.
+export const COMPOSER_PROBE_PROMPT = "Devuelve únicamente la línea que contiene el archivo input.txt."
 const limit = 1024 * 1024
 const budget = { request_bytes: 128 * 1024, stream_bytes: limit, answer_bytes: 4096,
   event_bytes: 256 * 1024, max_events: 16384, history_items: 32, generation_tokens: 256000 }
@@ -76,7 +79,8 @@ function readArgsCheck(args) {
 // The caller owns the isolated native session and a durable per-probe
 // reservation. reserve is synchronous and must fail before any network send.
 export function createReadProbeGate({model, marker, deadline, reserve, readObserved, spoolDirectory,
-  send = globalThis.fetch}) {
+  prompt = PROBE_PROMPT, send = globalThis.fetch}) {
+  if (prompt !== PROBE_PROMPT && prompt !== COMPOSER_PROBE_PROMPT) deny("unapproved-probe-prompt")
   if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(model) || !/^cli-open-probe-[a-f0-9]{32}$/.test(marker) ||
       !Number.isFinite(deadline) || typeof reserve !== "function" || typeof readObserved !== "function") deny()
   const state = {requests:0, rounds:[], calls:0, completed:false, answer:null, usage:null, stage:"ready", check:null}
@@ -97,9 +101,9 @@ export function createReadProbeGate({model, marker, deadline, reserve, readObser
       const scoped = scopeRead(scopeNativeTools(native, allowed), true)
       const advertised = inspectRequest(scoped, model, allowed, history, budget)
       const users = scoped.input.filter(x => x.type === "message" && x.role === "user")
-      if (users.length !== 1 || contentText(users[0].content, "input_text") !== PROBE_PROMPT ||
+      if (users.length !== 1 || contentText(users[0].content, "input_text") !== prompt ||
           scoped.input.some(x => x.type === "additional_tools")) deny()
-      let projected = {model, store:false, stream:true, input:[{role:"user",content:PROBE_PROMPT}]}
+      let projected = {model, store:false, stream:true, input:[{role:"user",content:prompt}]}
       if (!state.requests) {
         if (scoped.tools?.length !== 1 || scoped.tools[0].name !== "read" ||
             advertised.size !== 1 || !advertised.has("read") || readObserved() !== 0) deny()

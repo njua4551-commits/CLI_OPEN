@@ -72,7 +72,7 @@ const sessionOverride = NativeSession.node.replace(NativeSession.node.mapLayer(n
             Buffer.byteLength(input.text,"utf8")>4096 || input.files?.length ||
             input.agents?.length || input.skills?.length || input.metadata!==undefined ||
             input.resume===false || (input.id && ids.has(input.id)) ||
-            (accountTest && (admitted || input.text!==probe?.PROBE_PROMPT || Date.now()>=probeDeadline))) return yield* deny()
+            (accountTest && (admitted || input.text!==probe?.COMPOSER_PROBE_PROMPT || Date.now()>=probeDeadline))) return yield* deny()
         accepting=true
         try {
           const owner=yield* native.get(sessionID)
@@ -85,6 +85,7 @@ const sessionOverride = NativeSession.node.replace(NativeSession.node.mapLayer(n
             if (!probe || !probeOwner) return yield* deny()
             accountGate = probe.createReadProbeGate({model:required("CLI_OPEN_INTERACTIVE_ACCOUNT_UPSTREAM"),
               marker,deadline:probeDeadline,spoolDirectory:probeReports,readObserved:()=>fixtureReads,
+              prompt:probe.COMPOSER_PROBE_PROMPT,
               reserve:(round:number)=>probeOwner.persistPrivate(probeReports,"dispatch-"+round+".json",{round,reserved:true})})
           }
           admitted=true
@@ -332,7 +333,7 @@ try {
         try {
           const current=await host.runtime.runPromise(host.sessions.get(sessionID))
           outcome=current.outcome??"unknown"
-          const response=await host.fetch(new Request("http://opencode.local"+prefix+"/message"))
+          const response=await host.fetch(new Request("http://opencode.local"+prefix+"/message?order=asc"))
           if (response.ok) {
             const value=await response.json()
             const history=Array.isArray(value.data)?value.data:[]
@@ -345,7 +346,7 @@ try {
         } catch { /* unverified evidence is not a pass */ }
         const verified=outcome==="succeeded"&&nativeRead&&nativeAnswer&&fixtureReads>0&&
           state?.completed===true&&state.requests===2&&state.calls===1&&state.answer===marker&&
-          state.rounds.every((r:any)=>r.validation==="complete"&&r.replay==="complete"&&r.receivedBytes===r.replayedBytes)
+          state.rounds.length===2&&state.rounds.every((r:any)=>r.validation==="complete"&&r.replay==="complete"&&r.receivedBytes===r.replayedBytes)
         probeOwner!.persistPrivate(probeReports,"account-read-status.json",{scope:"account-read-test",
           outcome,verified: Boolean(verified),nativeRead,nativeAnswer,fixtureReads,requests:state?.requests??0,
           usage:state?.usage??null,stage:state?.stage??"not-started",check:state?.check??null,strict_output_token_cap:false})

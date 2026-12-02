@@ -44,7 +44,7 @@ class NativeTaskDeadline(TimeoutError):
 
 
 @contextmanager
-def managed(command, *, graceful=False, **options):
+def managed(command, *, graceful=False, graceful_timeout=1, **options):
     parent = os.getpid()
     libc = ctypes.CDLL(None, use_errno=True)
 
@@ -59,7 +59,7 @@ def managed(command, *, graceful=False, **options):
             if graceful and child.poll() is None:
                 child.terminate()
                 try:
-                    child.wait(timeout=1)
+                    child.wait(timeout=graceful_timeout)
                 except subprocess.TimeoutExpired:
                     pass
             if child.poll() is None:

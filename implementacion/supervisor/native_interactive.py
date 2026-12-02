@@ -312,8 +312,9 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
         # This qualification must never display another account session. Reuse
         # a dedicated account profile, not an ordinary OpenCode session DB.
         with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
-            if conn.execute("SELECT count(*) FROM session_v2").fetchone()[0]:
-                raise ValueError("Account qualification requires a profile with no existing native sessions; no records were removed.")
+            if any(conn.execute("SELECT 1 FROM " + table + " LIMIT 1").fetchone()
+                   for table in ("session_v2","workspace","job","automation")):
+                raise ValueError("Account qualification requires an empty dedicated session/workspace profile; no records were removed.")
         try:
             governor = owner["RESOURCE_LIMITS"]["admit"](seconds, mode="enforce")
         except owner["ResourceAdmissionError"] as exc:
@@ -353,13 +354,13 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
             until = time.monotonic()+seconds
             managed = owner["managed"]
             with managed([str(bun),"--no-install",str(stage/"native_interactive.ts")], graceful=True,
-                         env=env,cwd=workspace,stdin=subprocess.PIPE,stdout=subprocess.PIPE,umask=0o077) as host:
+                         graceful_timeout=8, env=env,cwd=workspace,stdin=subprocess.PIPE,stdout=subprocess.PIPE,umask=0o077) as host:
                 host_port = wait_ready(host)
                 confirm_native_session(host_port,password,session,workspace,model,provider="openai")
                 lease = SimpleNamespace(session=session,password=password)
                 ui_env = native_ui_environment(ui_environment({"session":session,"model":model,
                        "scope":"account-read-test","status":str(status)}),lease)
-                print("In the ordinary native composer type exactly: CLI_OPEN supervised synthetic read probe. Use read on input.txt (the only authorized file), then return its single line exactly. No other action.",file=sys.stderr)
+                print("In the ordinary native composer type exactly: Devuelve únicamente la línea que contiene el archivo input.txt.",file=sys.stderr)
                 with managed([str(binary),"--server",f"http://127.0.0.1:{host_port}","--session",session],
                              graceful=True,cwd=workspace,env=ui_env,umask=0o077) as tui:
                     while tui.poll() is None:
@@ -372,6 +373,8 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
             print("Native account fixture cleanup: "+cleanup,file=sys.stderr)
             if cleanup != "verified-absent":
                 raise ValueError("Account fixture cleanup not verified; inspect the private report before another test.")
+            if not status.is_file() or json.loads(status.read_text()).get("verified") is not True:
+                raise ValueError("Native account tool qualification not verified; inspect the private report. No automatic retry.")
             return result
         finally:
             governor.close()

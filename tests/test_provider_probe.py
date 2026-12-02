@@ -15,6 +15,20 @@ class ProviderProbe(unittest.TestCase):
         self.assertEqual(report["capabilities"]["responses_tool_result"]["status"],"BLOCKED")
         self.assertFalse(report["authorization_granted"])
 
+    def test_reasoning_only_and_model_mismatch_are_distinct(self):
+        def send(port,path,body,seconds):
+            return 200, {"model":"fixture","choices":[{"finish_reason":"length",
+                "message":{"role":"assistant","content":"","reasoning_content":"private reasoning"}}]}
+        report=P["inspect"](8099,"fixture",512,10,True,send)
+        obs=report["capabilities"]["text"]["observation"]
+        self.assertEqual(obs["outcome"],"reasoning-only-length")
+        self.assertEqual(obs["content_bytes"],0)
+        self.assertEqual(obs["finish_reason"],"length")
+        self.assertNotIn("private reasoning",str(report))
+        self.assertEqual(report["capabilities"]["text"]["status"],"FAIL")
+        other=P["inspect"](8099,"fixture",512,10,send=lambda *args:(200,{"model":"other","choices":[]}))
+        self.assertEqual(other["capabilities"]["text"]["contract"],"model-mismatch")
+
     def test_verified_roundtrip_only(self):
         def send(port,path,body,seconds):
             self.assertEqual(port,8099)

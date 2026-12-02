@@ -44,6 +44,28 @@ def chat_message(value):
     message = choices[0].get("message")
     return message if isinstance(message,dict) and message.get("role")=="assistant" else {}
 
+def chat_observation(value):
+    """Fixed metadata only; reasoning text is neither printed nor a final answer."""
+    message = chat_message(value)
+    choices = value.get("choices") if isinstance(value,dict) else None
+    choice = choices[0] if isinstance(choices,list) and len(choices)==1 and isinstance(choices[0],dict) else {}
+    content = message.get("content")
+    reasoning = message.get("reasoning_content") or message.get("reasoning") or ""
+    finish = choice.get("finish_reason")
+    final_bytes = len(content.encode("utf-8")) if isinstance(content,str) else None
+    reasoning_bytes = len(reasoning.encode("utf-8")) if isinstance(reasoning,str) else None
+    if not message:
+        outcome = "invalid-message"
+    elif not final_bytes and reasoning_bytes:
+        outcome = "reasoning-only-length" if finish=="length" else "reasoning-only"
+    elif not final_bytes:
+        outcome = "no-final-text"
+    else:
+        outcome = "final-text-present"
+    return {"valid_response":bool(message),"content_bytes":final_bytes,"reasoning_bytes":reasoning_bytes,
+            "finish_reason":finish if finish in ("stop","length","tool_calls","content_filter") else "unknown",
+            "outcome":outcome}
+
 def result_text(value):
     items = value.get("output") if isinstance(value,dict) else None
     if not isinstance(items,list):
@@ -67,18 +89,24 @@ def valid_id(value):
 
 def inspect(port, model, tokens, seconds, compare_thinking=False, send=post):
     calls = 0
+    last_contract = "not-started"
     def request(path, body):
-        nonlocal calls
+        nonlocal calls, last_contract
         calls += 1
         if calls > 7:
             raise ValueError("fixture request ceiling")
         status, value = send(port,path,body,seconds)
-        if not isinstance(value,dict) or value.get("model")!=model:
+        if not isinstance(value,dict):
+            last_contract = "missing-json"
             return status,None
+        if value.get("model")!=model:
+            last_contract = "model-mismatch" if isinstance(value.get("model"),str) else "missing-model"
+            return status,None
+        last_contract = "matched-model"
         return status,value
     def verdict(status, ok, detail):
         return {"status":"PASS" if ok else ("BLOCKED" if status is None or not 200<=status<300 else "FAIL"),
-                "http":status,"detail":detail}
+                "http":status,"detail":detail,"contract":last_contract}
     def chat(messages, **extra):
         return request(CHAT,{"model":model,"messages":messages,"stream":False,
                             "max_tokens":tokens,"temperature":0,**extra})
@@ -89,6 +117,7 @@ def inspect(port, model, tokens, seconds, compare_thinking=False, send=post):
     status,value=chat(user)
     report={"text":verdict(status,chat_message(value).get("content","").strip()=="CLI_OPEN_TEXT_OK"
                            if isinstance(chat_message(value).get("content"),str) else False,"exact text marker")}
+    report["text"]["observation"] = chat_observation(value)
     messages=[{"role":"user","content":QUESTION}]
     tool=[{"type":"function","function":TOOL}]
     status,value=chat(messages,tools=tool,tool_choice="auto",parallel_tool_calls=False)
@@ -98,6 +127,7 @@ def inspect(port, model, tokens, seconds, compare_thinking=False, send=post):
     fn=call.get("function") if isinstance(call.get("function"),dict) else {}
     good=call.get("type")=="function" and valid_id(call.get("id")) and fn.get("name")==TOOL["name"] and valid_arguments(fn.get("arguments"))
     report["chat_tool_call"]=verdict(status,good,"one structured synthetic function call; no textual emulation")
+    report["chat_tool_call"]["observation"]=chat_observation(value)
     report["chat_tool_result"]={"status":"BLOCKED","detail":"no verified call"}
     if good:
         marker="fixture-"+secrets.token_hex(12)
@@ -125,9 +155,7 @@ def inspect(port, model, tokens, seconds, compare_thinking=False, send=post):
         for enabled in (False,True):
             status,value=chat(user,chat_template_kwargs={"enable_thinking":enabled})
             message=chat_message(value)
-            reasoning=message.get("reasoning_content") or message.get("reasoning") or ""
-            observations[str(enabled).lower()]={"http":status,"valid_response":bool(message),
-                "reasoning_bytes":len(reasoning.encode("utf-8")) if isinstance(reasoning,str) else None,
+            observations[str(enabled).lower()]={"http":status,"contract":last_contract,**chat_observation(value),
                 "exact_text":message.get("content")=="CLI_OPEN_TEXT_OK"}
         report["thinking"]={"status":"OBSERVED","observations":observations,
                             "detail":"A single comparison is not proof of template or internal reasoning behavior."}
