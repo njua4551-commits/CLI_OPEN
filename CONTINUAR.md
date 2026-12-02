@@ -1,5 +1,9 @@
 # Continue CLI_OPEN — native integration handoff
 
+## N10 latest checkpoint — partial
+
+N10 candidate adapter `implementacion/supervisor/native_review.py` reuses candidate_validation.validate, checks declared session ID and expected Git base, projects exit status and digest evidence, and denies all correction retries. Not wired to native Session/Job/Worktree, not activated or tested. Trusted host identity and operator-bound command approval remain required; N09 blocks retries. No inference or credential changes. Next: complete N10 native wiring and tests before advancing.
+
 ## Start here in a new chat
 
 The user wants complete OpenCode plus CLI_OPEN improvements, integrated in its ordinary native engine, not a second CLI or a reduced OpenCode. The workflow is incremental: inspect current main, implement the next authorized component, document the precise code integrated and remaining gaps, publish to main without force when authorized, and reserve the comprehensive functional audit for the end. No external model inference is needed for these repository edits.
