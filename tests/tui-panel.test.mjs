@@ -949,6 +949,37 @@ test("stage 2 block 14 pattern suggestions are canonical and never persist autom
   assert.equal(patternCandidates([...history(shell("npm test")),{type:"compaction"}]).length,0)
 })
 
+test("stage 2 block 14 offers local pattern review once after a native turn", async () => {
+  const session = {id:"ses_fixture", location:{directory:"/project"}}
+  const history = [{type:"assistant", content:[
+    {type:"tool", name:"shell", state:{status:"completed", input:{command:"npm test"}, metadata:{exit:0}}}
+  ]}]
+  let listener
+  const dataFixture = {
+    listen: callback => { listener = callback; return () => {} },
+    session: {get: () => session, message:{list: () => history}},
+  }
+  const x = fixture([], [], [], [], "ok", undefined, {
+    nativeExtension:true, nativePolicy:{economy:true}, dataFixture,
+    routeFixture:{type:"session", sessionID:session.id},
+  })
+  const emit = (id, sessionID) => listener({details:{
+    id, type:"session.execution.succeeded", data:{sessionID},
+  }})
+  emit("other", "ses_other")
+  session.parentID = "ses_parent"
+  emit("child", session.id)
+  assert.equal(x.toasts.length, 0)
+  delete session.parentID
+  emit("first", session.id)
+  emit("second", session.id)
+  assert.equal(x.toasts.length, 1)
+  assert.match(x.toasts[0].message, /pattern is ready for review/)
+  assert.equal(x.calls.length, 0)
+  assert.equal(x.handoffs.length, 0)
+  await x.dispose()
+})
+
 test("stage 2 block 15 native skill metadata suggestions never copy content or imply permission",()=>{
   const rows=[{id:"test",name:"Python testing",description:"Validation pytest",content:"PRIVATE"},
     {id:"docs",name:"Documentation",description:"README",autoinvoke:false}]

@@ -1,5 +1,9 @@
 # Cambios
 
+## Native project pattern review after a turn
+
+The ordinary economy TUI now offers review automatically when eligible cached session evidence yields a pattern. The existing reviewed memory workflow remains the entry point for storage. Ignore generated Python test bytecode under tests/__pycache__ so a test run cannot dirty the updater's checkout check.
+
 ## Integral ordinary TUI startup candidate (base 4068834)
 Default ordinary launch selects the patched native source with economy and source discovery; preserves explicit selections and native session arguments. Added offline launcher regression fixtures and missing-candidate diagnostic. Guarded authorization, pins and tools unchanged. No test execution or full integration claim.
 

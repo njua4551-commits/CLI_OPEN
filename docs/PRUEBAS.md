@@ -1,5 +1,13 @@
 # Pruebas y evidencia
 
+## Workstation startup and Block 14 terminal events
+
+- Base a6b4ca040f0a99889ac1b376f67ece3ac53690bc. Exact push CI run [46986304337](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46986304337) passed all five jobs.
+- Local preparation verified all ten patches and the SDK pin and lock, then installed frozen dependencies with Bun 1.4.4. Bun emitted upstream optional-platform and inactive-patch warnings, and reported three blocked postinstalls. No scripts were manually unblocked.
+- A temporary HOME/project PTY launched plain bin/cli-open, observed original TUI rendering from the patched source, and exited cleanly with no prompt submitted. The existing N09 fixture passed private server startup, unscoped dispatch denial, governed TUI with zero reservations, owner release and missing-session rejection. The managed execution sandbox blocked loopback, so the successful PTY and private server probes ran with authorization outside it.
+- The anonymous official update check reported current for the synchronized revision. No available-target or candidate preparation was exercised.
+- Block 14 panel tests passed for canonical local evidence and terminal-event notification, including sibling/child rejection, duplicate suppression and zero persistence or handoff calls. Real-session evidence and review remain workstation acceptance cases.
+
 ## Integral ordinary TUI startup acceptance (base 4068834)
 Prepared offline N17 cases for plain default, explicit settings/flags, all-off remembered selection, scoped exclusion and session preservation, plus source/original handoff sequence. Not executed here. Exact-head CI and workstation acceptance: prepare candidate once, start plain TUI, send ordinary read/plan/edit/validation/recovery/skill requests under native permissions; verify native tool evidence, no extra dispatch and correct settings persistence. Separately qualify guarded family/review, memory consent, mobile and updater; do not treat a launch as proof of functional closure.
 

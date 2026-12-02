@@ -1,5 +1,9 @@
 # Continue CLI_OPEN — current handoff
 
+## Workstation qualification handoff
+
+The patched candidate is prepared on this workstation and the plain launcher and guarded TUI passed offline startup tests. Continue with the per-feature gaps in MEJORAS.md. The remaining work includes natural-language initiation of authorized N10 review, qualified model routing and reasoning policy, workstation MCP startup, consented memory retrieval and review, performance/cgroup evidence and private Pair Device qualification. Keep user selections and authorization boundaries. Qualify the updater's available-target path separately from its observed current-target check.
+
 ## Integral TUI automation handoff
 
 Ordinary default now activates the verified source candidate and economy/source discovery without a per-task flag, after one-time explicit preparation. Review the remaining actual manual-only boundaries rather than treating this launcher change as all-block completion: exact-model N06 configuration, guarded N09 admission/N10 review initiation, consented memory persistence, advisory-only model routing and separately authorized mobile. Keep confirmations and admission boundaries; distinguish a natural-language ordinary tool flow from an operator-only action or offline benchmark. Run exact-head CI and workstation acceptance separately.

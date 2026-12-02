@@ -1,5 +1,9 @@
 # Technical decisions
 
+## Block 14 pattern review from native execution events
+
+EXTENSIBLE/PARCIAL. Reuse the pinned native session execution events and cached session messages, already used by the CLI_OPEN panel for end-of-turn evidence. The N04 review menu previously computed suggestions only when opened. The panel now evaluates the same bounded suggestions when an event matches the visible local root session, and offers review once per recently notified session (64 tracked in memory). The toast omits history and pattern contents. The existing consent, file hashes and explicit-save checks still own persistence and disclosure. A separate event service or automatic memory write would duplicate ownership or bypass review. Revert the panel change to restore menu-only detection. Focused positive and negative event tests are recorded in PRUEBAS.md.
+
 ## Integral ordinary source default (base 4068834)
 Select the existing verified native candidate rather than a second engine or loop. Default economy/source discovery are ordinary policy, not permissions. Explicit launch choices and approved remembered settings win; all-off is supported. Missing preparation fails closed with an explicit original-engine alternative. Do not infer guarded qualification or automatically install dependencies. Revert the startup selection to roll back.
 

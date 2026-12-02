@@ -427,9 +427,10 @@ export function patternCandidates(history) {
   return out.slice(0,8)
 }
 
-export function nativePatternCandidates(context) {
+export function nativePatternCandidates(context, event) {
   const route=context.ui?.router?.current?.(),sessions=context.data?.session
   if(route?.type!=="session")return []
+  if(event && event.data?.sessionID!==route.sessionID)return []
   const owner=sessions?.get?.(route.sessionID)
   if(!owner||owner.id!==route.sessionID||owner.parentID||owner.revert||owner.location?.workspaceID!==undefined||
     owner.location?.directory!==context.options?.project)return []
@@ -516,6 +517,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
   // Native model selection remains the only way to change provider/model.
   let lastRoutingEvent
   let unsubscribeRouting
+  const notifiedPatternSessions = new Set()
   const routing = () => routingPreferences(preferences.routing, launchedPolicy.economy)
   const qualityEnabled = () => typeof preferences.qualityEvidence==="boolean"?preferences.qualityEvidence:launchedPolicy.economy
   const routeNotice = advice => {
@@ -536,6 +538,15 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         const evidence=nativeQualityAdvice(context,details)
         if(evidence?.findings.length)notify("Quality evidence: "+evidence.findings.join(", ")+". No automatic correction or proof of acceptance.","warning")
       }catch{ /* cache unavailable; never interfere with native execution */ }
+      const session = details.data?.sessionID
+      if (launchedPolicy.economy && !notifiedPatternSessions.has(session)) try {
+        if (nativePatternCandidates(context, details).length) {
+          notify("A project pattern is ready for review in Settings → Native project memory.")
+          if (notifiedPatternSessions.size >= 64)
+            notifiedPatternSessions.delete(notifiedPatternSessions.values().next().value)
+          notifiedPatternSessions.add(session)
+        }
+      } catch { /* cache unavailable; leave the existing review menu available */ }
     })
   }
   const ask = async (title, description, value, optional = false) => {

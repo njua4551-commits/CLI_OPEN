@@ -1,5 +1,11 @@
 # CLI_OPEN — current checkpoint
 
+## Local deterministic qualification and pattern review notice
+
+Synchronized to upstream a6b4ca0 by fast-forward. Linux x86_64 (CachyOS), Python 3.14.9, Node 26.13.1, Bun 1.4.4, OpenCode v2.3.2 and exact SDK/lock verified. The prepared candidate opencode-n09-f67927125946fd3c has frozen dependencies and verified source patches. The plain launcher rendered the original TUI and exited from an isolated temporary profile with zero submitted prompts. The private N09 startup, unscoped denial and guarded TUI tests passed. The official updater reported the synchronized revision as current. No workstation provider, MCP, Skill, session, credential or user preference was edited. The host has no delegated cgroup, so aggregate cgroup enforcement remains unqualified.
+
+The ordinary session terminal event now offers review when bounded local pattern evidence is available. File-bound persistence still requires explicit review. See MEJORAS.md for the active per-feature gates and PRUEBAS.md for evidence scope.
+
 ## Integral TUI startup integration candidate (base 4068834)
 
 Default ordinary Linux launcher now selects the existing verified patched source with economy and source discovery, preserving explicit launch options, approved remembered settings including all-off, native session selection and native permissions. No automatic install or silent fallback; original engine remains explicit. This connects the existing ordinary economy-dependent request, tool, read-cache, environment, planning, recovery, workflow and terminal-event candidates without requiring a per-task setting. It does not create a guarded N09 grant or N10 plan, memory consent, model-effort selection, resource governor or mobile authorization. The benchmark is qualification, not an ordinary inference capability. Model routing remains advisory, N10 review initiation and memory note persistence remain operator-driven, and supervised mobile remains separately scoped. Integral automation is not yet complete; exact-head CI and workstation tests pending. No tests or inference executed in this editing environment.
