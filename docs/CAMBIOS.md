@@ -1,5 +1,12 @@
 # Cambios
 
+## N18 follow-up — N16 usage regression repair
+
+Exact-head [run 46846054660](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46846054660), Linux/OpenCode job 143338497779: all four new N18 synthetic tests passed (native tool capability and model switch, exact owner target, two adapter response/usage parity and denial, distinct reasoning lowering). N09 admission, native startup, Code Mode, N12 MCP, N16 compaction and native preparation passed. The suite then stopped at N16 usage observation (expected 2, received null); N11/N10 and later checks were not reached. Portable, Linux and Windows passed; macOS queued at inspection.
+
+Root cause: the pinned Usage class in packages/ai/src/schema/events.ts stores inputTokens/outputTokens as optional independent fields; nonCachedInputTokens does not derive inputTokens, and visibleOutputTokens is a getter, not a constructor field. Correct the fixture to provide actual reported totals, and add negative cases for partial usage, missing reasoning, known zero, unknown cost and explicit zero cost. The production observation also stops treating the native visible-output getter's missing-count zero fallback as measured data: only compute visible output when both total output and reasoning are known. Preserve the native usage, billing and budget admission semantics, with no inferred totals or missing-as-zero settlement. No test disabled, no pin/provider/config change. Five patch hunks checked statically, old sides unchanged, no trailing whitespace. New exact-head CI required; no local Bun run or external inference. N18 remains partial until the full regression suite and functional audit are completed.
+
+
 ## N18 — native compatibility and fail-closed provider boundaries
 
 Base `f1b24e2`; upstream OpenCode v2.3.2 and SDK revision `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1` unchanged. The ordinary OpenCode engine, native TUI, existing provider catalog (including custom providers/9Router), OAuth, sessions, plugins, MCP and native permissions remain authoritative; no second inference engine, provider registry, automatic model switch, credential change or real inference.

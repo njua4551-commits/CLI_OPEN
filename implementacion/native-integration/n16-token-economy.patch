@@ -68,7 +68,7 @@ diff --git a/packages/ai/src/route/n16-observation.ts b/packages/ai/src/route/n1
 new file mode 100644
 --- /dev/null
 +++ b/packages/ai/src/route/n16-observation.ts
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,39 @@
 +// N16: numeric-only observation at the existing native response boundary.
 +// Do not read response bodies, make requests, infer missing usage, or alter
 +// native SessionUsage accounting / N09 durable reservation semantics.
@@ -83,6 +83,10 @@ new file mode 100644
 +
 +export function usageObservation(kind: ObservationKind, usage: Usage | undefined, settled: boolean) {
 +  const cost = money(usage?.cost)
++  const output = count(usage?.outputTokens)
++  const reasoning = count(usage?.reasoningTokens)
++  // The native getter defaults missing counts to zero; observations must not.
++  const visible = output === null || reasoning === null ? null : Math.max(0, output - reasoning)
 +  return {
 +    kind,
 +    measurement_scope: "native-decoder-terminal-usage",
@@ -91,7 +95,7 @@ new file mode 100644
 +    provider_reported_input_tokens: count(usage?.inputTokens),
 +    provider_reported_output_tokens: count(usage?.outputTokens),
 +    noncached_input_tokens: count(usage?.nonCachedInputTokens),
-+    visible_output_tokens: count(usage?.visibleOutputTokens),
++    visible_output_tokens: visible,
 +    reasoning_tokens: count(usage?.reasoningTokens),
 +    cache_read_input_tokens: count(usage?.cacheReadInputTokens),
 +    cache_write_input_tokens: count(usage?.cacheWriteInputTokens),
@@ -220,7 +224,7 @@ diff --git a/packages/ai/test/n16-usage-observation.test.ts b/packages/ai/test/n
 new file mode 100644
 --- /dev/null
 +++ b/packages/ai/test/n16-usage-observation.test.ts
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,101 @@
 +import { expect, test } from "bun:test"
 +import { Effect } from "effect"
 +import { ai } from "../src/effect.js"
@@ -245,10 +249,26 @@ new file mode 100644
 +  expect(unknown.provider_reported_input_tokens).toBeNull()
 +  expect(unknown.endpoint_reported_cost_usd).toBeNull()
 +  expect(unknown.billing_verified).toBe(false)
-+  const zero = usageObservation("generate", new Usage({ nonCachedInputTokens: 2,
-+    visibleOutputTokens: 1, cost: 0 }), true)
++  // Native Usage totals are optional fields, not derived from the breakdown.
++  const partial = usageObservation("generate", new Usage({ nonCachedInputTokens: 2 }), false)
++  expect(partial.provider_reported_input_tokens).toBeNull()
++  expect(partial.provider_reported_output_tokens).toBeNull()
++  expect(partial.noncached_input_tokens).toBe(2)
++  expect(partial.visible_output_tokens).toBeNull()
++  const noReasoningCount = usageObservation("generate", new Usage({ outputTokens: 1 }), false)
++  expect(noReasoningCount.provider_reported_output_tokens).toBe(1)
++  expect(noReasoningCount.visible_output_tokens).toBeNull()
++  const zero = usageObservation("generate", new Usage({ inputTokens: 2,
++    nonCachedInputTokens: 2, outputTokens: 1, reasoningTokens: 0, cost: 0 }), true)
 +  expect(zero.provider_reported_input_tokens).toBe(2)
 +  expect(zero.provider_reported_output_tokens).toBe(1)
++  expect(zero.visible_output_tokens).toBe(1)
++  expect(zero.reasoning_tokens).toBe(0)
++  const empty = usageObservation("generate", new Usage({ inputTokens: 0, outputTokens: 0, reasoningTokens: 0 }), false)
++  expect(empty.provider_reported_input_tokens).toBe(0)
++  expect(empty.provider_reported_output_tokens).toBe(0)
++  expect(empty.visible_output_tokens).toBe(0)
++  expect(empty.endpoint_reported_cost_usd).toBeNull()
 +  expect(zero.endpoint_reported_cost_usd).toBe(0)
 +  expect(zero.cost_source).toBe("endpoint-reported")
 +  expect(zero.budget_settlement_verified).toBe(true)
