@@ -54,11 +54,12 @@ class Upstream(BaseHTTPRequestHandler):
         pass
 
 
-def call(lease, method, path, body=None, *, authorized=True):
+def call(lease, method, path, body=None, *, authorized=True, viewer=None):
     connection = http.client.HTTPConnection("127.0.0.1", lease.host_port, timeout=25)
     headers = {"Content-Type":"application/json"}
-    if authorized:
-        headers["Authorization"] = "Basic "+base64.b64encode(("opencode:"+lease.password).encode()).decode()
+    if viewer is not None or authorized:
+        credential = viewer if viewer is not None else lease.password
+        headers["Authorization"] = "Basic "+base64.b64encode(("opencode:"+credential).encode()).decode()
     try:
         connection.request(method,path,None if body is None else json.dumps(body),headers)
         with connection.getresponse() as response:
@@ -77,10 +78,31 @@ def main():
             home=root/"home"; home.mkdir(mode=0o700)
             workspace=home/"workspace"; workspace.mkdir(mode=0o700)
             reports=root/"reports"; reports.mkdir(mode=0o700)
-            opts=SimpleNamespace(native_session_seconds=90,native_session_requests=4,native_session_output_tokens=2048)
+            opts=SimpleNamespace(native_session_seconds=90,native_session_requests=4,native_session_output_tokens=2048,native_pair_observer=True)
             with NATIVE["open_session"](ROOT,home,workspace,reports,(upstream.server_port,MODEL),opts) as lease:
                 route="/api/session/"+lease.session
                 assert call(lease,"GET","/api/info",authorized=False)[0]==401
+                # Native single-use pairing code; the observer receives only a
+                # short-lived status scope, never the owner password or history.
+                assert call(lease,"POST","/api/pair",{},authorized=False)[0]==403
+                code,data=call(lease,"POST","/api/pair",{})
+                assert code==200,(code,data[:100])
+                pair=json.loads(data)
+                assert 0 < pair["expires_in"] <= 60
+                connect="/auth/connect/"+pair["code"]
+                code,data=call(lease,"GET",connect,authorized=False)
+                assert code==200,code
+                viewer=json.loads(data)
+                assert viewer["scope"]=="status-only" and viewer["token"]!=lease.password
+                assert call(lease,"GET",connect,authorized=False)[0]==401
+                token=viewer["token"]
+                code,data=call(lease,"GET","/api/cli-open/pair/status",viewer=token)
+                assert code==200 and json.loads(data)=={"scope":"status-only","active":False,"paired":True}
+                assert call(lease,"GET",route+"/message",viewer=token)[0]==401
+                assert call(lease,"POST",route+"/prompt",{"text":"not admitted"},viewer=token)[0]==401
+                assert call(lease,"POST","/api/cli-open/pair/revoke",{},viewer=token)[0]==403
+                assert call(lease,"POST","/api/cli-open/pair/revoke",{})[0]==200
+                assert call(lease,"GET","/api/cli-open/pair/status",viewer=token)[0]==403
                 # Exercise the native UI bootstrap reads, not just prompt POST.
                 code,data=call(lease,"GET",route)
                 assert code==200 and json.loads(data)["data"]["id"]==lease.session,(code,data[:500])

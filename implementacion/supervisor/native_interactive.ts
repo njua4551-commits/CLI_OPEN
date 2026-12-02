@@ -2,7 +2,7 @@
 // No second agent loop. Only the native session engine may submit model work.
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
-import { timingSafeEqual } from "node:crypto"
+import { timingSafeEqual, randomBytes } from "node:crypto"
 import { AbsolutePath, Location, Model, Provider, Session, Workspace } from "@opencode/sdk/effect"
 import { Session as NativeSession } from "@opencode/core/session"
 import { SessionRestart } from "@opencode/core/session/execution/restart"
@@ -101,6 +101,72 @@ const driver = {
 // adapter is intentionally tied to the pin and must be requalified on upgrade.
 const {EmbeddedHost} = await import(pathToFileURL(join(sdk,"src/internal/host.ts")).href)
 let host:any
+// Embedded OpenCode does not have the normal server password/session auth.
+// Reuse the pinned native single-use pairing code service, but never grant a
+// paired observer the owner's HTTP password or the model gateway credential.
+const pairEnabled = process.env.CLI_OPEN_INTERACTIVE_PAIR_OBSERVER === "1"
+const pairing = pairEnabled
+  ? (await import(pathToFileURL(join(sdk,"../server/src/pairing.ts")).href)).ServerPairing
+  : undefined
+const pairSeconds = Number(process.env.CLI_OPEN_INTERACTIVE_PAIR_SECONDS ?? "0")
+if (pairEnabled && (!Number.isSafeInteger(pairSeconds) || pairSeconds < 1 || pairSeconds > 1800))
+  throw new Error("Invalid observer lifetime")
+const pairDeadline = Date.now() + pairSeconds * 1000
+let pairCode: {value:string;expires:number}|undefined
+let pairViewer: {auth:string;expires:number}|undefined
+let pairIssuing = false
+let pairEpoch = 0
+const privateJson = (data:unknown,status=200) => Response.json(data,{status,headers:{"Cache-Control":"no-store"}})
+async function pairRoute(request:Request,url:URL,owner:boolean):Promise<Response|undefined> {
+  const connect = /^\/auth\/connect\/([A-Za-z0-9_-]{22})$/.exec(url.pathname)
+  const isPair = url.pathname === "/api/pair" || url.pathname.startsWith("/auth/connect/") ||
+    url.pathname === "/api/cli-open/pair/status" || url.pathname === "/api/cli-open/pair/revoke"
+  if (!isPair) return undefined
+  if (!pairEnabled || !pairing || url.search || Date.now() >= pairDeadline)
+    return privateJson({error:"Pair observer unavailable"},403)
+  if (url.pathname === "/api/pair" && request.method === "POST" && owner) {
+    if (pairIssuing) return privateJson({error:"Pair issue in progress"},409)
+    pairIssuing = true
+    const epoch = ++pairEpoch
+    pairCode = undefined
+    pairViewer = undefined
+    try {
+      const result = await host.runtime.runPromise(Effect.flatMap(pairing.Service,(service:any)=>service.issue()))
+      if (epoch !== pairEpoch || Date.now() >= pairDeadline || !result || typeof result.code !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(result.code))
+        return privateJson({error:"Pair issue unavailable"},503)
+      const expires = Math.min(pairDeadline, Date.now()+60_000)
+      pairCode = {value:result.code, expires}
+      return privateJson({code:result.code,expires_in:Math.max(0,Math.floor((expires-Date.now())/1000))})
+    } finally { pairIssuing = false }
+  }
+  if (connect && request.method === "GET") {
+    // JSON-only proof; no browser cookies, web app, remote tunnel or shell.
+    const current = pairCode
+    if (!current || current.expires <= Date.now() || !equal(connect[1],current.value))
+      return privateJson({error:"Pair code expired or already used"},401)
+    pairCode = undefined
+    const epoch = pairEpoch
+    const consumed = await host.runtime.runPromise(Effect.flatMap(pairing.Service,(service:any)=>service.consume(current.value)))
+    if (!consumed || epoch !== pairEpoch || pairIssuing || pairCode || pairViewer || Date.now() >= pairDeadline)
+      return privateJson({error:"Pair code expired or revoked"},401)
+    const token = randomBytes(32).toString("base64url")
+    const expires = Math.min(pairDeadline,Date.now()+120_000)
+    pairViewer = {auth:"Basic "+Buffer.from("opencode:"+token).toString("base64"),expires}
+    return privateJson({token,scope:"status-only",expires_in:Math.max(0,Math.floor((expires-Date.now())/1000))})
+  }
+  if (url.pathname === "/api/cli-open/pair/revoke" && request.method === "POST" && owner) {
+    ++pairEpoch
+    pairCode = undefined
+    pairViewer = undefined
+    return privateJson({revoked:true})
+  }
+  if (url.pathname === "/api/cli-open/pair/status" && request.method === "GET" &&
+      (owner || (pairViewer && pairViewer.expires > Date.now() && equal(request.headers.get("authorization"),pairViewer.auth)))) {
+    return privateJson({scope:"status-only",active:(await host.runtime.runPromise(host.sessions.active)).has(sessionID),
+      paired:Boolean(pairViewer && pairViewer.expires > Date.now())})
+  }
+  return privateJson({error:"Pair observer policy denied this operation"},403)
+}
 const blocked=()=>Response.json({error:"CLI_OPEN interactive policy denied this operation"},{status:403})
 const readRoutes = new Set(["/api/info","/api/session","/api/session/active","/api/event",
   "/api/project","/api/location","/api/model","/api/model/default","/api/provider",
@@ -170,7 +236,14 @@ try {
     hostname:"127.0.0.1",port:0,maxRequestBodySize:131072,idleTimeout:120,
     async fetch(request) {
       const url=new URL(request.url)
-      if (!equal(request.headers.get("authorization"),auth) || request.headers.has("origin"))
+      if (request.headers.has("origin"))
+        return Response.json({error:"Private native host authentication required"},{status:401})
+      const owner=equal(request.headers.get("authorization"),auth)
+      if (pairEnabled) {
+        const response=await pairRoute(request,url,owner)
+        if (response) return response
+      }
+      if (!owner)
         return Response.json({error:"Private native host authentication required"},{status:401})
       if (!allowed(request,url)) {
         // Do not log untrusted paths, IDs, query values or request bodies.

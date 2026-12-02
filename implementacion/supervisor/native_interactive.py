@@ -241,7 +241,9 @@ def open_session(root, home, workspace, reports, binding, options, *, project=No
                         "CLI_OPEN_INTERACTIVE_BEARER": token, "CLI_OPEN_INTERACTIVE_PASSWORD": password,
                         "CLI_OPEN_INTERACTIVE_GATEWAY": str(gateway_port),
                         "CLI_OPEN_INTERACTIVE_OUTPUT": str(budget["generation_tokens"]),
-                        "CLI_OPEN_INTERACTIVE_CONTEXT": str(budget["context_tokens"])}
+                        "CLI_OPEN_INTERACTIVE_CONTEXT": str(budget["context_tokens"]),
+                        "CLI_OPEN_INTERACTIVE_PAIR_OBSERVER": "1" if getattr(options, "native_pair_observer", False) else "0",
+                        "CLI_OPEN_INTERACTIVE_PAIR_SECONDS": str(seconds)}
             with managed([str(bun), "--no-install", str(stage / "native_interactive.ts")],
                          graceful=True, env=host_env, cwd=workspace, stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, umask=0o077) as host:
