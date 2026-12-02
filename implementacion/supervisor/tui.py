@@ -137,6 +137,8 @@ def native_extension_environment(root, project, reports, profile, environ, *, sh
         "showContextMetrics":show_context_metrics is True}}]
     if native_policy is not None:
         overlay["plugins"][-1]["options"]["nativePolicy"] = native_policy
+        if "reasoning" in native_policy:
+            env = native_reasoning_environment(root, env, native_policy)
     if "CLI_OPEN_N04_HOST" in env and native_policy is not None:
         # Only launch_selected creates this value. Original-runtime launches clear it.
         overlay["plugins"][-1]["options"]["memoryConsentDir"] = json.loads(env["CLI_OPEN_N04_HOST"])["consent"]
@@ -230,10 +232,13 @@ def launch(options, check_runtime):
                         getattr(options, "native_token_metrics", False))
     if any(name in os.environ for name in ("CLI_OPEN_N16_ECONOMY", "CLI_OPEN_N16_METRICS")) and not token_policy:
         raise ValueError("Select N16 token policy explicitly using the native source TUI flags.")
-    source_candidate = bool(selected_skills or getattr(options, "native_code_mode", False) or token_policy)
+    adaptive = native_policy_selection(options).get("reasoning")
+    if adaptive and (selected_skills or getattr(options, "native_budget_profile", None) is not None):
+        raise ValueError("N06 automatic reasoning currently requires ordinary native source mode, not a scoped/guarded launch.")
+    source_candidate = bool(selected_skills or getattr(options, "native_code_mode", False) or token_policy or adaptive)
     if source_candidate and (profile or local_profile or account_launcher or account_chat or account_test
                             or native_composer or preview_chat_page or getattr(options, "native_only", False)):
-        raise ValueError("N11/N12/N16 require the native source TUI")
+        raise ValueError("N06/N11/N12/N16 require the native source TUI")
     if source_candidate and getattr(options, "native_budget_profile", None) is None:
         if (getattr(options, "native_review_plan", None) is not None or os.environ.get("CLI_OPEN_N09_PROFILE") is not None
                 or os.environ.get("CLI_OPEN_N10_HOST") is not None):
@@ -339,20 +344,64 @@ def launch(options, check_runtime):
         print("CLI_OPEN reports: " + str(reports), file=sys.stderr)
 
 
+def validate_reasoning_selection(value):
+    import re
+    keys = {"providerID", "modelID", "maxEffort"}
+    if (not isinstance(value, dict) or set(value) != keys or
+            any(not isinstance(value[key], str) or
+                not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/@+\-]{0,255}", value[key])
+                for key in ("providerID", "modelID")) or
+            value["maxEffort"] not in ("low", "medium", "high")):
+        raise ValueError("Invalid N06 exact provider/model/effort selection.")
+    return dict(value)
+
+
+def native_reasoning_environment(root, environ, policy):
+    """Append an explicitly selected plugin through native virtual config.
+
+    Native ConfigPluginSource combines entries across config documents.
+    Keep other directives and existing provider configuration untouched.
+    Never write config, credentials, or reasoning preferences into the project.
+    """
+    env = dict(environ)
+    selected = validate_reasoning_selection(policy["reasoning"])
+    overlay = parse_cli_jsonc(env.get("OPENCODE_CONFIG_CONTENT") or "{}")
+    plugins = overlay.get("plugins", [])
+    if not isinstance(plugins, list):
+        raise ValueError("Native server plugin directives must be an array.")
+    package = str(root / "implementacion/native-integration/adaptive-reasoning")
+    # Replace only this exact launcher-managed target within the inherited
+    # virtual document. Other user-managed plugins/config sources stay native.
+    plugins = [value for value in plugins if value != package and
+               not (isinstance(value, dict) and value.get("package") == package)]
+    overlay["plugins"] = [*plugins, {"package": package, "options": {
+        "enabled": True, "models": [selected], "metrics": policy.get("tokenMetrics") is True}}]
+    env["OPENCODE_CONFIG_CONTENT"] = json.dumps(overlay, ensure_ascii=False)
+    return env
+
+
 def native_policy_selection(options):
-    return {"economy": getattr(options, "native_token_economy", False) is True,
-            "tokenMetrics": getattr(options, "native_token_metrics", False) is True,
-            "sourceDiscovery": getattr(options, "native_code_mode", False) is True}
+    policy = {"economy": getattr(options, "native_token_economy", False) is True,
+              "tokenMetrics": getattr(options, "native_token_metrics", False) is True,
+              "sourceDiscovery": getattr(options, "native_code_mode", False) is True}
+    selected = getattr(options, "native_adaptive_reasoning", None)
+    if selected is not None:
+        if not isinstance(selected, (tuple, list)) or len(selected) != 3:
+            raise ValueError("Invalid N06 reasoning selection.")
+        policy["reasoning"] = validate_reasoning_selection(dict(zip(
+            ("providerID", "modelID", "maxEffort"), selected)))
+    return policy
 
 
 def apply_native_policy(options, data):
     """Only an ordinary native launcher can call this after an explicit handoff."""
     from types import SimpleNamespace
     keys = {"action", "economy", "tokenMetrics", "sourceDiscovery", "approved"}
-    if (not isinstance(data, dict) or set(data) != keys or data["action"] != "native-policy"
-            or data["approved"] is not True
-            or any(type(data[k]) is not bool for k in keys - {"action"})):
+    if (not isinstance(data, dict) or set(data) not in (keys, keys | {"reasoning"}) or
+            data["action"] != "native-policy" or data["approved"] is not True or
+            any(type(data[k]) is not bool for k in keys - {"action"})):
         raise ValueError("Invalid native policy selection.")
+    reasoning = validate_reasoning_selection(data["reasoning"]) if "reasoning" in data else None
     if (getattr(options, "native_budget_profile", None) or getattr(options, "native_review_plan", None)
             or getattr(options, "native_selected_skill", []) or getattr(options, "native_account_composer", False)
             or getattr(options, "native_composer", False) or getattr(options, "local_profile", None)
@@ -363,6 +412,7 @@ def apply_native_policy(options, data):
     selected.native_token_economy = data["economy"]
     selected.native_token_metrics = data["tokenMetrics"]
     selected.native_code_mode = data["sourceDiscovery"]
+    selected.native_adaptive_reasoning = [reasoning[key] for key in ("providerID", "modelID", "maxEffort")] if reasoning else None
     # Never replay a startup-selected session on a policy change.
     selected.continue_session = False
     selected.session_id = None
@@ -481,6 +531,7 @@ def account_menu(options,check_runtime,binary,project,profile,home,workspace,rep
         selected.native_token_economy = False
         selected.native_token_metrics = False
         selected.native_code_mode = False
+        selected.native_adaptive_reasoning = None
         selected.account_menu=False
         selected.continue_session=False
         selected.session_id=None

@@ -1,12 +1,20 @@
 // Preferences are UI intent, never an admission, permission or credential.
 const bounded = (value,min,max,fallback) =>
   Number.isSafeInteger(value) && value>=min && value<=max ? value : fallback
+export function reasoningSelection(value) {
+  if(!value || typeof value!=="object" || Array.isArray(value) ||
+     Object.keys(value).length!==3 || !["providerID","modelID","maxEffort"].every(k=>Object.hasOwn(value,k)) ||
+     ![value.providerID,value.modelID].every(v=>typeof v==="string" && /^[A-Za-z0-9][A-Za-z0-9_.:/@+\-]{0,255}$/.test(v)) ||
+     !["low","medium","high"].includes(value.maxEffort))return null
+  return {providerID:value.providerID,modelID:value.modelID,maxEffort:value.maxEffort}
+}
 export function readSettings(value) {
   const input=value && typeof value==="object" && !Array.isArray(value) ? value : {}
   return {
     metrics:input.metrics===true, memory:input.memory===true, delegate:input.delegate===true,
     economy:input.economy===true, tokenMetrics:input.tokenMetrics===true,
     sourceDiscovery:input.sourceDiscovery===true,
+    reasoning:reasoningSelection(input.reasoning),
     accountRequests:bounded(input.accountRequests,1,8,8),
     accountSeconds:bounded(input.accountSeconds,1,300,300),
     accountOutput:bounded(input.accountOutput,512,32768,8192),
@@ -14,7 +22,8 @@ export function readSettings(value) {
 }
 export function nativePolicy(value) {
   const p=readSettings(value)
-  return {economy:p.economy,tokenMetrics:p.tokenMetrics,sourceDiscovery:p.sourceDiscovery}
+  return {economy:p.economy,tokenMetrics:p.tokenMetrics,sourceDiscovery:p.sourceDiscovery,
+    ...(p.reasoning?{reasoning:p.reasoning}:{})}
 }
 export function accountLimits(value, ceiling) {
   const p=readSettings(value)

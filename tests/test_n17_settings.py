@@ -38,6 +38,30 @@ class NativeSettingsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 select(SimpleNamespace(**scope), request(economy=True))
 
+    def test_reasoning_selection_activates_only_exact_native_plugin(self):
+        selection = {"providerID": "fixture", "modelID": "example/model", "maxEffort": "medium"}
+        options = SimpleNamespace(continue_session=True, session_id="ses_old")
+        selected = TUI["apply_native_policy"](options, {**request(tokenMetrics=True), "reasoning": selection})
+        policy = TUI["native_policy_selection"](selected)
+        self.assertEqual(policy["reasoning"], selection)
+        original = {"OPENCODE_CONFIG_CONTENT": '{"plugins":["other-plugin"],"provider":{"fixture":{}}}'}
+        env = TUI["native_reasoning_environment"](ROOT, original, policy)
+        overlay = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+        self.assertEqual(overlay["plugins"][0], "other-plugin")
+        self.assertEqual(overlay["provider"], {"fixture": {}})
+        self.assertEqual(overlay["plugins"][-1]["options"], {
+            "enabled": True, "models": [selection], "metrics": True})
+        self.assertEqual(len(json.loads(TUI["native_reasoning_environment"](ROOT, env, policy)
+                                      ["OPENCODE_CONFIG_CONTENT"])["plugins"]), 2)
+        self.assertEqual(json.loads(original["OPENCODE_CONFIG_CONTENT"])["plugins"], ["other-plugin"])
+        self.assertIsNone(selected.session_id)
+        self.assertNotIn("reasoning", TUI["native_policy_selection"](
+            TUI["apply_native_policy"](selected, request())))
+        for bad in ({**selection, "maxEffort": "unlimited"}, {**selection, "modelID": "bad model"},
+                    {**selection, "providerID": True}, {**selection, "url": "https://other.test"}):
+            with self.assertRaises(ValueError):
+                TUI["apply_native_policy"](options, {**request(), "reasoning": bad})
+
     def test_account_settings_cannot_increase_operator_bound_or_forge_types(self):
         options = SimpleNamespace(native_session_requests=4, native_session_seconds=200,
                                   native_session_output_tokens=4096)

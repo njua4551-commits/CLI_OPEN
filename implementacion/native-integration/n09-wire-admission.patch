@@ -322,7 +322,7 @@ diff --git a/packages/ai/src/route/client.ts b/packages/ai/src/route/client.ts
    readonly mechanism?: "endpoint"
    readonly webSocket?: never
  }
-@@ -609,13 +613,19 @@
+@@ -609,13 +613,24 @@
    }
  })
 
@@ -341,15 +341,20 @@ diff --git a/packages/ai/src/route/client.ts b/packages/ai/src/route/client.ts
 +    }),
 +  )
 +  const stream = options?.admission ? WireAdmission.stream(request, options, run) : run(options)
-+  return options?.observationKind ? stream.pipe(Stream.mapEffect((event) =>
-+    LLMEvent.is.finish(event)
-+      ? observeUsage(options.observationKind!, event.usage, !!options.admission).pipe(Effect.as(event))
-+      : Effect.succeed(event))) : stream
++  if (!options?.observationKind) return stream
++  // Start at subscription, not Stream construction; never add a dispatch.
++  return Stream.unwrap(Effect.sync(() => {
++    const started = performance.now()
++    return stream.pipe(Stream.mapEffect((event) =>
++      LLMEvent.is.finish(event)
++        ? observeUsage(options.observationKind!, event.usage, !!options.admission, performance.now() - started).pipe(Effect.as(event))
++        : Effect.succeed(event)))
++  }))
 +}
 
  export const generateWith = (stream: Interface["stream"]) =>
    Effect.fn("LLM.generate")(function* (request: LLMRequest, options?: StreamOptions) {
-@@ -675,10 +685,20 @@
+@@ -675,10 +690,22 @@
      ): Effect.Effect<CompactionResponse, AIError>
      function compact(request: LLMRequest, options?: EndpointCompactOptions | TriggerCompactOptions) {
        return Effect.suspend((): Effect.Effect<CompactionResponse | CompactionCheckpointResponse, AIError> => {
@@ -360,16 +365,18 @@ diff --git a/packages/ai/src/route/client.ts b/packages/ai/src/route/client.ts
 +        if (options?.mechanism === "trigger" && canCompact(request, options)) {
 +          const compact = request.model.route.compact.trigger
 +          const run = (selected: StreamOptions) => compact(prepareRequest(request), executor, { ...selected, mechanism: "trigger" })
++          const started = performance.now()
 +          const result = options.admission ? WireAdmission.compact(request, options, run) : run(options)
 +          return options.observationKind ? result.pipe(Effect.tap((response) =>
-+            observeUsage(options.observationKind!, response.usage, !!options.admission))) : result
++            observeUsage(options.observationKind!, response.usage, !!options.admission, performance.now() - started))) : result
 +        }
 +        if ((options?.mechanism === undefined || options.mechanism === "endpoint") && canCompact(request)) {
 +          const compact = request.model.route.compact.endpoint
 +          const run = (selected?: StreamOptions) => compact(prepareRequest(request), executor, selected)
++          const started = performance.now()
 +          const result = options?.admission ? WireAdmission.compact(request, options, run) : run(options)
 +          return options?.observationKind ? result.pipe(Effect.tap((response) =>
-+            observeUsage(options.observationKind!, response.usage, !!options.admission))) : result
++            observeUsage(options.observationKind!, response.usage, !!options.admission, performance.now() - started))) : result
 +        }
          return unsupportedCompaction(request.model, options?.mechanism)
        })
@@ -531,7 +538,7 @@ diff --git a/packages/core/src/session/model-transport.ts b/packages/core/src/se
 diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/session/model-request.ts
 --- a/packages/core/src/session/model-request.ts
 +++ b/packages/core/src/session/model-request.ts
-@@ -39,442 +39,509 @@
+@@ -39,442 +39,512 @@
  import { PluginHooks } from "../plugin/hooks.js"
  import { QuestionTool } from "../tool/plugin/question.js"
  import { Tool } from "../tool.js"
@@ -1351,6 +1358,9 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +          budget_bytes: optional, memory_entries: memory?.result.entries ?? 0,
 +          path_hints: memory?.result.paths ?? 0, provider_tokens_verified: false,
 +        })
++      if (metrics) yield* Effect.logInfo("CLI_OPEN N16 prepared projection", {
++        kind, ...N16Economy.measurePrepared(request),
++      })
 +      const http: StreamOptions["http"] = memory ? N04Memory.guard(memory) : hasHttpHooks
 +        ? (req, handler) =>
 +            Effect.gen(function* () {

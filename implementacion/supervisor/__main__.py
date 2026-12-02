@@ -246,6 +246,8 @@ def main(argv=None, *, local_stage=False):
                      help="Use native source context deduplication and suppress speculative background compaction")
     tui.add_argument("--native-token-metrics", action="store_true",
                      help="Observe numeric native context, body/frame bytes and terminal usage; no inference added")
+    tui.add_argument("--native-adaptive-reasoning", nargs=3, metavar=("PROVIDER", "MODEL", "MAX_EFFORT"),
+                     help="Opt in to native adaptive reasoning for an exact provider/model; low, medium or high")
     tui.add_argument("--approve-native-skills", action="store_true",
                      help="Approve disclosure of selected skill content when explicitly activated")
     tui_mode.add_argument("--native-only", action="store_true",

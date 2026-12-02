@@ -37,10 +37,11 @@ class TokenPolicyTest(unittest.TestCase):
         result = subprocess.run([sys.executable, "-I", "-B", str(SUPERVISOR), "tui", "--help"],
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for flag in ("--native-token-economy", "--native-token-metrics"):
+        for flag in ("--native-token-economy", "--native-token-metrics", "--native-adaptive-reasoning"):
             self.assertIn(flag, result.stdout)
             denied = subprocess.run([sys.executable, "-I", "-B", str(SUPERVISOR), "tui",
-                                     "--native-release-archive", "missing.zip", flag],
+                                     "--native-release-archive", "missing.zip", flag,
+                                     *(["fixture", "model", "medium"] if flag == "--native-adaptive-reasoning" else [])],
                                     capture_output=True, text=True, timeout=10)
             self.assertEqual(denied.returncode, 1)
             self.assertIn("cannot fall back", denied.stderr)

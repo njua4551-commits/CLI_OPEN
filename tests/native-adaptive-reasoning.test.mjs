@@ -42,3 +42,16 @@ test("native window, no synthetic or compacted prompt substitution",()=>{
   assert.equal(lastUserText([user,{type:"model-switched"}]),undefined)
   assert.equal(lastUserText([{type:"compaction",text:"audit"}]),undefined)
 })
+
+
+test("automatic effort avoids unrelated variant settings and supports declared minimal",()=>{
+  assert.equal(pick("Audita",{catalog:{...catalog,variants:[
+    {id:"medium",settings:{baseURL:"https://other.test"}},
+    {id:"low",settings:{reasoningEffort:"low"}}
+  ]}}),"low")
+  assert.equal(pick("Traduce",{catalog:{...catalog,variants:[{id:"minimal",settings:{reasoningEffort:"minimal"}}]}}),"minimal")
+  assert.equal(pick("Audita",{catalog:{...catalog,variants:[{id:"medium",settings:{maxTokens:999}}]}}),undefined)
+  assert.equal(pick("Audita",{catalog:{...catalog,variants:[{id:"medium",settings:{include:["unrelated"]}}]}}),undefined)
+  assert.equal(classifyDepth("Brief "+("task ".repeat(190))),"high")
+  assert.equal(pick("Audita",{ref:{...ref,variant:"default"}}),undefined)
+})

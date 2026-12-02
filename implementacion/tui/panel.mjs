@@ -1,5 +1,5 @@
 import {pairActions} from "./pair_actions.mjs"
-import { readSettings, nativePolicy, accountLimits, settingStatus } from "./extension_settings.mjs"
+import { readSettings, nativePolicy, accountLimits, settingStatus, reasoningSelection } from "./extension_settings.mjs"
 // Native TUI command palette adapter; no replacement renderer or model tool.
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
@@ -240,7 +240,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
   let showContextMetrics = config.showContextMetrics === true
   // The ordinary native UI retains its own providers, tools and permissions.
   // Preferences here affect only explicitly launched CLI_OPEN sessions.
-  const initialPreferences = readSettings({metrics:showContextMetrics})
+  const initialPreferences = readSettings({metrics:showContextMetrics,reasoning:config.nativePolicy?.reasoning})
   const persistent = config.nativeExtension && typeof context.storage?.store === "function"
   const [preferences,updatePreferences] = persistent
     ? context.storage.store("preferences-v1",{initial:initialPreferences})
@@ -1016,6 +1016,8 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
           {title:"Prefer patched source for MCP discovery: "+settingStatus(desired.sourceDiscovery,launchedPolicy.sourceDiscovery),value:"sourceDiscovery",description:"Select patched native runtime; tool availability still follows native config"},
           {title:"Apply native runtime preferences",value:"apply-native",description:"Explicitly reopen native UI using verified source or pinned original; no session replay"},
           {title:"Runtime policy status",value:"policy-status",description:"Compare saved preferences with launcher-selected settings; not provider qualification"},
+          {title:"Adaptive reasoning: "+(desired.reasoning?desired.reasoning.maxEffort+" ceiling / saved":"off / saved")+
+            " — "+(launchedPolicy.reasoning?"active selection":"not selected"),value:"reasoning",description:"Configure exact provider/model; activate through Apply native runtime preferences"},
           {title:"Review native adaptive reasoning configuration",value:"reasoning-config",description:"Generate a model-specific native config fragment; not applied"},
           {title:"Review native delegation configuration",value:"delegation-config",description:"Generate an off/manual policy fragment; no automatic delegation"},
           {title:"Review native context plugin configuration",value:"context-config",description:"Generate the original-engine context policy fragment; not applied"},
@@ -1053,7 +1055,28 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
           (Object.values(launchedPolicy).some(Boolean)?"patched source (progressive discovery available)":"pinned original")+
           "\nSaved for explicit apply: "+JSON.stringify(next)+
           "\nThese are launch settings, not verified provider support, permission grants or measured savings. "+
-          "Any source policy selects the verified patched runtime; native Code Mode permission and MCP configuration remain authoritative."})
+          "Any source policy selects the verified patched runtime; native Code Mode permission and MCP configuration remain authoritative. "+
+          "Automatic reasoning uses declared variants only for the exact selected model, with no extra classifier call; unsupported and manual variants stay native."})
+      }else if(choice==="reasoning"){
+        const mode=await select("Adaptive reasoning for the normal native composer",[
+          {title:"Configure automatic effort for an exact model",value:"configure"},
+          {title:"Disable launcher-managed adaptive reasoning",value:"off"},
+          {title:"Back",value:"back"},
+        ])
+        if(mode==="off")await updatePreferences(draft=>{draft.reasoning=null})
+        else if(mode==="configure"){
+          const route=context.ui?.router?.current?.()
+          const model=route?.type==="session"?context.data?.session?.get?.(route.sessionID)?.model:undefined
+          const providerID=await ask("Exact native provider ID","No provider switch or classifier inference.",
+            desired.reasoning?.providerID??model?.providerID)
+          const modelID=await ask("Exact native model ID","Manual native variants still take precedence.",
+            desired.reasoning?.modelID??model?.id)
+          const maxEffort=await select("Maximum automatic reasoning effort",["low","medium","high"].map(value=>({title:value,value})))
+          const next=reasoningSelection({providerID,modelID,maxEffort})
+          if(!next)throw new Error("Invalid N06 provider/model/effort selection.")
+          await updatePreferences(draft=>{draft.reasoning=next})
+          notify("Adaptive reasoning saved. Apply native runtime preferences to activate.")
+        }
       }else if(choice==="reasoning-config"){
         const provider=await ask("Exact native provider ID","Use the existing native model catalog; no provider will be switched.")
         const modelID=await ask("Exact native model ID","Configuration preview only; no inference.")

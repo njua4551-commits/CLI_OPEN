@@ -13,7 +13,7 @@ Read [AGENTS.md](AGENTS.md), [ESTADO.md](ESTADO.md), [MEJORAS.md](MEJORAS.md) an
 ### Authorized intelligence and efficiency sequence (2026-12-02)
 
 1. N04/N05/B09: ordinary source implementation candidate prepared; qualify exact-head CI and workstation (consent/revoke, path hints, context headroom, native compaction, original history, matched economy). Unsupported routes remain memory-off; do not broaden without qualification.
-2. N06/N16 adaptive reasoning and measured economy.
+2. N06/N16 source implementation candidate prepared: qualify exact-head CI, native plugin load and ordinary TUI setting, exact model variant lowering/manual precedence, unchanged provider and matched economy/usage/latency. No automatic provider switch; strict N09 reasoning remains excluded.
 3. N09/N07 shared budgets and family autonomy; manual delegation verified, auto stays disabled until qualified.
 4. N10 bounded evidence-driven correction, auto remains disabled until qualified.
 5. N15/B16 measurable Linux resources; no claims of hard aggregate CPU limits or non-Linux parity.

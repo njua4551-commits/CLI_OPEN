@@ -26,10 +26,16 @@ export default define({
         const model = data.find(item => item.providerID === event.model.providerID && item.id === event.model.id)
         const selected = chooseVariant({ref:event.model, catalog:model, text, policy})
         const variant = model?.variants.find(item => item.id === selected)
-        if (!variant) return
+        if (!variant) {
+          if (ctx.options.metrics === true)
+            yield* Effect.logInfo("CLI_OPEN N06 reasoning", { status: "native-default-no-compatible-variant", classifier_requests: 0 })
+          return
+        }
         event.model = { ...event.model, variant: variant.id }
         if (ctx.options.metrics === true)
-          yield* Effect.logDebug("CLI_OPEN adaptive reasoning", { variant: variant.id })
-      }).pipe(Effect.catch(() => Effect.void)))
+          yield* Effect.logInfo("CLI_OPEN N06 reasoning", { status: "selected", variant: variant.id, classifier_requests: 0 })
+      }).pipe(Effect.catch(() => ctx.options.metrics === true
+        ? Effect.logInfo("CLI_OPEN N06 reasoning", { status: "native-default-context-unavailable", classifier_requests: 0 })
+        : Effect.void)))
   }),
 })

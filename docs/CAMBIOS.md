@@ -1,5 +1,10 @@
 # Cambios
 
+## Block 2 source integration (base 28ad8af)
+
+N06: validated exact provider/model/effort settings and explicit launch flag; native virtual config activation, local complexity heuristic, declared minimal fallback and conservative variant settings filter. N16: bounded final native system/message/tool projection and decoder-terminal elapsed time, with matched native regression assertions. Existing native model selection, permission, transport, compaction, budgets and pin preserved. No actual provider switch or live inference. Exact-head CI and workstation validation pending.
+
+
 ## Block 1 source integration (base 6c84fde)
 
 Added ephemeral scoped memory consent/status/revocation in the existing native Settings, automatic request-only context lookup and exact-target HTTP revalidation, lexical hints with separate consent, dynamic optional context headroom, selective native tool guidance and tool-call references for log folding. No new provider, tool permission, inference, separate compactor or transcript. New deterministic regressions for local grants and native budget/projection; exact-head CI and operator runtime qualification still pending.

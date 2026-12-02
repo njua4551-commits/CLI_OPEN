@@ -2,14 +2,19 @@
 // persisted transcript, tool access, or provider-specific wire overrides.
 const LEVELS = ["low", "medium", "high"]
 const HIGH = new Set(["audit","audita","auditar","auditoría","auditoria","architecture","arquitectura",
-  "debug","depura","depurar","demuestra","prove","tradeoffs","refactor","refactoriza","migration","migración","migracion"])
-const LOW = new Set(["brief","concise","breve","corto","traduce","translate","define"])
+  "debug","depura","depurar","demuestra","prove","tradeoffs","refactor","refactoriza","migration","migración","migracion",
+  "regression","regresión","regresion","concurrency","concurrencia","deadlock","interbloqueo","race","rollback"])
+const LOW = new Set(["brief","concise","breve","corto","traduce","translate","define","definición","definicion","resume","summarize"])
+const SAFE_SETTINGS = new Set(["reasoningEffort","reasoningSummary","reasoning","thinking","effort","enableThinking","include"])
+const SAFE_BODY = new Set(["reasoning","reasoning_effort","thinking","thinking_config","thinkingConfig","reasoning_budget","thinking_budget","enable_thinking"])
 
 export function classifyDepth(text) {
   if (typeof text !== "string" || !text.trim() || Buffer.byteLength(text,"utf8") > 16384) return undefined
   const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
   if (words.some(word => HIGH.has(word))) return "high"
-  if (words.some(word => LOW.has(word))) return "low"
+  // A long, multi-part request is not automatically cheap just because it asks for a concise answer.
+  if (words.length >= 180) return "high"
+  if (words.length <= 48 && words.some(word => LOW.has(word))) return "low"
   return "medium"
 }
 
@@ -32,6 +37,19 @@ export function allowedModel(options, ref) {
   return matches.length===1 && LEVELS.includes(matches[0].maxEffort) ? matches[0] : undefined
 }
 
+// The catalog owns protocol lowering. Do not let automatic variant selection
+// activate arbitrary headers, routing, credentials, generation limits or
+// non-reasoning settings from a user-defined overlay.
+function safeOverlay(variant) {
+  if (variant.headers && Object.keys(variant.headers).length) return false
+  if (variant.settings && Object.keys(variant.settings).some(k=>!SAFE_SETTINGS.has(k))) return false
+  if (variant.body && Object.keys(variant.body).some(k=>!SAFE_BODY.has(k))) return false
+  const include=variant.settings?.include
+  if (include !== undefined && (!Array.isArray(include) ||
+      include.some(value=>value!=="reasoning.encrypted_content"))) return false
+  return true
+}
+
 export function chooseVariant({ref, catalog, text, policy}) {
   if (!ref || ref.variant !== undefined || !policy ||
       policy.providerID!==ref.providerID || policy.modelID!==ref.id ||
@@ -43,12 +61,14 @@ export function chooseVariant({ref, catalog, text, policy}) {
   for (let i=ceiling;i>=0;i--) {
     // Use only declared native variants. Never fabricate a reasoning parameter.
     // Conservatively skip header-bearing variants or body model/route overrides.
+    // Only a lower or equal declared effort may be selected. An absent
+    // variant means keep the native provider default, not guess wire fields.
     const matches=catalog.variants.filter(v=>v?.id===LEVELS[i])
-    if(matches.length!==1)continue
-    const v=matches[0]
-    if (v.headers && Object.keys(v.headers).length) continue
-    if (v.body && Object.keys(v.body).some(k=>!["reasoning","reasoning_effort","thinking","thinking_config","thinkingConfig"].includes(k))) continue
-    return v.id
+    if(matches.length===1 && safeOverlay(matches[0]))return matches[0].id
+    if(i===0 && matches.length===0){
+      const minimal=catalog.variants.filter(v=>v?.id==="minimal")
+      if(minimal.length===1 && safeOverlay(minimal[0]))return minimal[0].id
+    }
   }
   return undefined
 }

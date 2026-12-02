@@ -1,5 +1,10 @@
 # Technical decisions
 
+## N06/N16 ordinary source activation and observation (base 28ad8af)
+
+Reuse `adaptive-reasoning/server.ts`, native `SessionRunnerModel.resolve` and `ModelResolver.withVariant`; do not add a router, provider-specific wire overrides or an inference classifier. Native Config virtual document adds the existing plugin only for explicit exact provider/model/ceiling selected in Settings or launch flag. Preserve other config directives, native manual variants, permissions and original model; omit unknown or unsafe variant overlays, auxiliary/child requests and isolated/strict N09 launches. Disabling launcher selection does not edit independently configured plugins. N16 observes bounded prepared JSON components, existing transport attempts and decoder-terminal latency/usage. Unknown or over-budget projections remain null; estimates, attempts, settlement and reported cost are distinct from provider tokens/invoices. No extra provider requests or transcript copies are retained. Roll back by reverting this commit and selecting the previous candidate.
+
+
 ## N04/N05 native automatic context (base 6c84fde)
 
 Extend native SessionModelRequest rather than replace the runner. Reuse the private Python memory store, lexical discovery, native tools, model limits and compaction. A source launcher creates a private per-process consent directory; one-hour grants require explicit UI confirmation and exact project/session/provider/model/full HTTP URL, with separate opt-in for paths. Grant changes, deletion, expiration and entry changes are checked again immediately before native direct HTTP dispatch; redirects, children, auxiliary requests, WebSockets, HTTP hooks and strict N09 are excluded. Grants authorize disclosure only, never tool permissions. Ordinary same-UID execution is not an adversarial host sandbox; previous provider disclosures cannot be recalled. Optional context uses a conservative maximum 4096 UTF-8 bytes from native measured/estimated headroom, preserves output reservation and native compaction, and adds no provider request. No hard token-limit or universal DLP claim. Original pinned runtime remains available.

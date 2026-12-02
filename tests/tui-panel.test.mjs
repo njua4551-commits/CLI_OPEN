@@ -727,3 +727,27 @@ test("N17 refuses runtime restart when native work is running and previews polic
   assert.deepEqual(y.calls[0].argv,["native-reasoning-config","--provider=provider","--model=model","--max-effort=low"])
   assert.equal(y.handoffs.length,0)
 })
+
+
+test("N06 native settings save a model-scoped selection and apply through the existing handoff",async()=>{
+  let saved
+  const storageFixture={store:(_key,options)=>{
+    saved??={...options.initial}
+    return [saved,async mutation=>mutation(saved)]
+  }}
+  const opts={nativeExtension:true,localProfile:null,nativePolicy:{economy:false,tokenMetrics:false,sourceDiscovery:false},
+    storageFixture,routeFixture:{type:"home"}}
+  const configured=fixture(["reasoning","configure","medium","back"],["fixture","example/model"],[],[],"ok",undefined,opts)
+  await configured.open()
+  assert.deepEqual(saved.reasoning,{providerID:"fixture",modelID:"example/model",maxEffort:"medium"})
+  assert.equal(configured.calls.length,0)
+  assert.equal(configured.handoffs.length,0)
+  const applied=fixture(["apply-native"],[],[],[true],"ok",undefined,opts)
+  await applied.open()
+  assert.deepEqual(applied.handoffs,[{action:"native-policy",economy:false,tokenMetrics:false,sourceDiscovery:false,
+    reasoning:{providerID:"fixture",modelID:"example/model",maxEffort:"medium"},approved:true}])
+  const off=fixture(["reasoning","off","apply-native"],[],[],[true],"ok",undefined,opts)
+  await off.open()
+  assert.equal(saved.reasoning,null)
+  assert.deepEqual(off.handoffs,[{action:"native-policy",economy:false,tokenMetrics:false,sourceDiscovery:false,approved:true}])
+})

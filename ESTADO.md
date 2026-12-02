@@ -1,5 +1,10 @@
 # CLI_OPEN — current checkpoint
 
+## Block 2 — N06/N16 source-candidate implementation (base 28ad8af)
+
+The ordinary source TUI can save and explicitly apply an exact-provider/model automatic effort ceiling, or select it with `--native-adaptive-reasoning PROVIDER MODEL MAX_EFFORT`. The launcher adds the existing native server plugin through virtual config; the native model resolver and variants remain authoritative. No extra classifier call, provider switch, permission change or strict N09 activation. N16 records bounded complete native component projection, encoded transport, terminal usage and elapsed time; original compaction and budgets remain. Local/CI plugin activation, actual request lowering and matched real workloads are not yet qualified. Block 1 exact-head CI was queued at inspection. No release claim.
+
+
 ## Block 1 — source-candidate implementation (base 6c84fde)
 
 The ordinary patched TUI now has explicit ephemeral memory consent with exact project/session/provider/model/destination, optional lexical path hints, expiry/revocation, request-only projection and direct HTTP revalidation. N05 uses native prompt estimates/output reservation to bound optional context and native tools/compaction. B09 includes tool-call references. These are implemented candidate paths, not real-provider or CI verification. Unsupported, child, auxiliary and strict N09 routes remain memory-off. Native compaction and permission/budget gates are unchanged. No full N01–N18 release claim.
