@@ -24,6 +24,8 @@ Esta es la única matriz operativa por funcionalidad; [ESTADO](ESTADO.md) resume
 
 | Stage 2 Block 14 — reviewed project patterns / N04/N05/N16/N17 | Candidate: native cached canonical validator zero-exit and repeated typed error suggestions; operator-reviewed convention, architecture, implementation, build/test, solution, recurrent error and decision notes with mandatory referenced file hashes, 1–90-day retention and local inventory/deletion. Same N04 store, ranking, consent and final disclosure gate; no raw history persistence. | Qualify exact CI, native menu and consented automatic retrieval; file hashes invalidate referenced changes, not every Git revision or external dependency. No autonomous persistence, automatic command execution, guaranteed secret detection or proof that a reviewed note is true. |
 
+| Stage 2 Block 15 — smart workflows / N08/N11/N12/N16/N17/B12 | Candidate: bounded Spanish/English task workflow selection, ordinary native request guidance for six workflow types, on-demand recommendation of one matching native skill from existing permission-filtered list, recent attempt suppression, existing MCP/Code Mode preserved; read-only TUI metadata lookup. | Qualify native tests, actual skill selection, cancellation and permissions, real workflow quality and budgets. Guidance is not an enforced skill-call limit or autonomous workflow scheduler; no installation, external discovery, new registry or permission. |
+
 ## N01–N18 — alcance obligatorio
 
 Todas las filas globales siguen PARCIAL hasta satisfacer su contrato completo. La segunda columna indica qué avances no se deben repetir; la tercera es el trabajo residual.

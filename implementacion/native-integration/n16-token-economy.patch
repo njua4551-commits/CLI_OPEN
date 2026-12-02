@@ -2,7 +2,7 @@ diff --git a/packages/core/src/session/n04-memory.ts b/packages/core/src/session
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/session/n04-memory.ts
-@@ -0,0 +1,275 @@
+@@ -0,0 +1,316 @@
 +// N04/N05 optional request context. No separate transcript, transport, agent,
 +// compactor, provider, or permission authority. Consent is local and ephemeral.
 +import { execFile } from "node:child_process"
@@ -90,6 +90,45 @@ new file mode 100644
 +  return false
 +}
 +
++// Stage 2 Block 15: bounded task-local workflows. Native SkillInstructions and
++// SkillTool own the available list, permission checks, activation and content.
++export function workflowKind(query: string) {
++  if (typeof query !== "string" || query.length > 2048) return undefined
++  const q = query.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
++  if (/\b(?:audit\w*|audita\w*|security review|revision de seguridad)\b/u.test(q)) return "audit"
++  if (/\b(?:debug\w*|depura\w*|diagnos\w*|fix|corrig\w*|arregla\w*)\b/u.test(q)) return "debug"
++  if (/\b(?:refactor\w*|migrat\w*|migra\w*)\b/u.test(q)) return "refactor"
++  if (/\b(?:implement\w*|integrat\w*|integra\w*|desarrolla\w*|develop\w*)\b/u.test(q)) return "development"
++  if (/\b(?:document\w*|readme|manual tecnico)\b/u.test(q)) return "documentation"
++  if (/\b(?:validat\w*|valida\w*|verif\w*|prueb\w*|tests?|lint|typecheck)\b/u.test(q)) return "validation"
++}
++const workflows = {
++  audit: "Trace relevant source, verify evidence and report findings by severity; do not edit unless requested.",
++  debug: "Reproduce safely, isolate the cause, apply only authorized fixes, verify regression evidence.",
++  refactor: "Identify contracts and callers, preserve behavior, use small changes and focused validation.",
++  development: "Inspect requirements and project conventions; implement minimal changes, check integration and validate.",
++  documentation: "Inspect current source and existing docs; describe only verified behavior and gaps.",
++  validation: "Check requested acceptance criteria with available authorized tools; distinguish failures and unrun checks.",
++}
++
++export function recentSkillAttempt(messages: LLMRequest["messages"]) {
++  for (const message of messages.slice(-32).reverse()) {
++    if (message.role === "user") return message.content.some(part =>
++      part.type === "text" && part.text.includes("<skill_content"))
++    if (message.role === "tool" && message.content.slice(0, 32).some(part => part.name === "skill")) return true
++  }
++  return false
++}
++
++export function workflowAdvice(query: string, names: ReadonlySet<string>, seenSkill: boolean) {
++  const kind = workflowKind(query)
++  if (!kind || !names.has("read") || !(names.has("glob") || names.has("grep"))) return undefined
++  return workflows[kind] + (names.has("skill") && !seenSkill
++    ? " Load at most one matching native skill from the available list first; never install one." : "") +
++    " Respect permissions, cancellation and remaining budget."
++}
++
++
 +export function intelligenceGuidance(request: LLMRequest, model: IntelligenceModel) {
 +  const query = projectContext(request.messages)?.query
 +  if (!query) return undefined
@@ -108,7 +147,8 @@ new file mode 100644
 +    return Buffer.byteLength(text, "utf8") <= 512 && !request.system.some(part => part.text === text)
 +      ? SystemPart.make(text) : undefined
 +  }
-+  if (!complex && !format && !failed && !planning) return undefined
++  const workflow = tools && !format ? workflowAdvice(query, names, recentSkillAttempt(request.messages)) : undefined
++  if (!complex && !format && !failed && !planning && !workflow) return undefined
 +  const parts: string[] = []
 +  if (complex) parts.push("Split work into short verifiable steps; check required outcomes, report missing work and evidence.")
 +  if (small && complex) parts.push("Use narrow context and incremental results; avoid redundant reads.")
@@ -123,7 +163,8 @@ new file mode 100644
 +  if (format) parts.push("Return valid JSON only; check syntax before finishing.")
 +  if (planning) parts.push("Use native todowrite for a compact dependency-ordered plan; update only on change.")
 +  if (Buffer.byteLength(parts.join(" "), "utf8") > 512 && planning) parts.pop()
-+  if (complex && tools && !format && /\\b(?:implement\\w*|refactor\\w*|migrat\\w*|migra\\w*|integrat\\w*|integra\\w*|fix|corrig\\w*|validat\\w*|valida\\w*)\\b/iu.test(query)) {
++  if (workflow && Buffer.byteLength([...parts, workflow].join(" "), "utf8") <= 512) parts.push(workflow)
++  if (complex && tools && !format && /\b(?:implement\w*|refactor\w*|migrat\w*|migra\w*|integrat\w*|integra\w*|fix|corrig\w*|validat\w*|valida\w*)\b/iu.test(query)) {
 +    const review = "Compare requirements and diff; check callers, config, dependencies and native test/lint/build evidence. Report gaps; do not claim unrun checks or repeat uncertain effects."
 +    if (Buffer.byteLength([...parts, review].join(" "), "utf8") <= 512) parts.push(review)
 +  }
@@ -507,7 +548,7 @@ diff --git a/packages/core/test/n16-native-economy.test.ts b/packages/core/test/
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/test/n16-native-economy.test.ts
-@@ -0,0 +1,317 @@
+@@ -0,0 +1,341 @@
 +import { expect, test } from "bun:test"
 +import { Message, ToolDefinition, type SystemPart } from "@opencode/ai/effect"
 +import { OpenAIChat } from "@opencode/ai/protocols"
@@ -824,6 +865,31 @@ new file mode 100644
 +  expect(Buffer.byteLength(guide!.text,"utf8")).toBeLessThanOrEqual(512)
 +  expect(N04Memory.intelligenceGuidance({...base,system:[guide!]},{context:8192,tools:false})).toBeUndefined()
 +  expect(N04Memory.intelligenceGuidance({...base,messages:[user,interrupted]},{context:8192,tools:true})?.text).toContain("interrupted or unknown effects")
++})
+
++test("stage 2 block 15 uses bounded workflows and only available native skill tools", () => {
++  expect(N04Memory.workflowKind("Audita el repositorio")).toBe("audit")
++  expect(N04Memory.workflowKind("Corrige y valida el problema")).toBe("debug")
++  expect(N04Memory.workflowKind("Migra el componente")).toBe("refactor")
++  expect(N04Memory.workflowKind("Implementa integración")).toBe("development")
++  expect(N04Memory.workflowKind("Actualiza documentación")).toBe("documentation")
++  expect(N04Memory.workflowKind("Valida las pruebas")).toBe("validation")
++  expect(N04Memory.workflowKind("Translate hello")).toBeUndefined()
++  expect(N04Memory.workflowKind("x".repeat(2049))).toBeUndefined()
++  const tools = new Set(["read","grep","skill"])
++  expect(N04Memory.workflowAdvice("Implementa",tools,false)).toContain("one matching native skill")
++  expect(N04Memory.workflowAdvice("Implementa",tools,true)).not.toContain("Load at most")
++  expect(N04Memory.workflowAdvice("Implementa",new Set(["read","grep"]),false)).not.toContain("skill")
++  expect(N04Memory.workflowAdvice("Implementa",new Set(["skill"]),false)).toBeUndefined()
++  const previous = Message.tool({id:"skill1",name:"skill",result:{type:"error",value:"fixture denied"}})
++  expect(N04Memory.recentSkillAttempt([Message.user("Implementa"),previous])).toBe(true)
++  expect(N04Memory.recentSkillAttempt([previous,Message.user("New task")])).toBe(false)
++  const base = { tools:[{name:"read"},{name:"grep"},{name:"skill"}],system:[],
++    messages:[Message.user("Implementa la función")] } as unknown as Parameters<typeof N04Memory.intelligenceGuidance>[0]
++  const guidance = N04Memory.intelligenceGuidance(base,{context:200000,tools:true})
++  expect(guidance?.text).toContain("matching native skill")
++  expect(Buffer.byteLength(guidance!.text,"utf8")).toBeLessThanOrEqual(512)
++  expect(N04Memory.intelligenceGuidance({...base,toolChoice:{type:"none"}},{context:200000,tools:true})?.text).not.toContain("matching native skill")
 +})
 
 diff --git a/packages/ai/test/n16-usage-observation.test.ts b/packages/ai/test/n16-usage-observation.test.ts

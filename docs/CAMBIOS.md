@@ -1,5 +1,9 @@
 # Cambios
 
+## Stage 2 Block 15 candidate (base 78db559)
+
+Added six bounded task-specific workflows, native on-demand skill suggestion with recent attempt suppression, local cached skill metadata search in existing Settings, native and TUI tests. Fixed Block 13 quality guidance regex escaping. No new dependency, inference, registry, installer, scheduler or scope expansion.
+
 ## Stage 2 Block 14 candidate (base 037ad4c)
 
 Added reviewed pattern save/list operations to the existing N04 store and local native memory menu; bounded canonical validator and repeated typed error suggestions, category/file-hash/TTL binding, duplicate and credential-like rejection, local inventory and existing deletion. Added Python and TUI tests; adjusted prior routing-only fixture after Block 13 introduced a second intentional notice. No autonomous save, model call or new storage.

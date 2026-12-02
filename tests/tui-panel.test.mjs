@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { registerPanel, formatRequestMeasurement, formatLocalPromptMeasurement, adviseModels, routingPreferences, routeRequirements, routeCatalog, nativeRouteAdvice, qualityIntent, validatorCommand, qualityEvidence, nativeQualityAdvice, patternCandidates, nativePatternCandidates } from "../implementacion/tui/panel.mjs"
+import { registerPanel, formatRequestMeasurement, formatLocalPromptMeasurement, adviseModels, routingPreferences, routeRequirements, routeCatalog, nativeRouteAdvice, qualityIntent, validatorCommand, qualityEvidence, nativeQualityAdvice, patternCandidates, nativePatternCandidates, skillCatalogSummary } from "../implementacion/tui/panel.mjs"
 
 function fixture(action, prompts = [], selections = [], approvals = [], recommendation = "ok", resultData = undefined, displayOptions = {}) {
   const calls = [], alerts = [], toasts = [], handoffs = []
@@ -900,4 +900,14 @@ test("stage 2 block 14 pattern suggestions are canonical and never persist autom
   assert.equal(patternCandidates(history(error("unknown raw error"),error("unknown raw error"))).length,0)
   assert.equal(patternCandidates([...history(shell("npm test")),{type:"location-switched"}]).length,0)
   assert.equal(patternCandidates([...history(shell("npm test")),{type:"compaction"}]).length,0)
+})
+
+test("stage 2 block 15 native skill metadata suggestions never copy content or imply permission",()=>{
+  const rows=[{id:"test",name:"Python testing",description:"Validation pytest",content:"PRIVATE"},
+    {id:"docs",name:"Documentation",description:"README",autoinvoke:false}]
+  assert.equal(skillCatalogSummary(rows,"pytest")[0].id,"test")
+  assert.equal(skillCatalogSummary(rows,"README")[0].manualOnly,true)
+  assert.equal(JSON.stringify(skillCatalogSummary(rows)).includes("PRIVATE"),false)
+  assert.equal(skillCatalogSummary(rows,"unrelated").length,0)
+  assert.equal(skillCatalogSummary(undefined,"pytest"),undefined)
 })

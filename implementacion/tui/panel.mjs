@@ -436,6 +436,18 @@ export function nativePatternCandidates(context) {
   return patternCandidates(sessions.message?.list?.(owner.id))
 }
 
+// Stage 2 Block 15: native cached skill metadata only; advisory, not permission evidence.
+export function skillCatalogSummary(rows,query=""){
+  if(!Array.isArray(rows)||rows.length>4096||typeof query!=="string"||query.length>512)return undefined
+  const tokens=s=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)??[]
+  const terms=new Set(tokens(query).slice(0,32))
+  return rows.filter(row=>row&&typeof row.id==="string"&&row.id.length<=256&&typeof row.name==="string"&&row.name.length<=256)
+    .map(row=>({id:row.id,name:row.name,manualOnly:row.autoinvoke===false,
+      score:[...terms].reduce((n,t)=>n+Number(tokens(row.name+" "+(typeof row.description==="string"?row.description.slice(0,2048):"")).includes(t)),0)}))
+    .filter(row=>!terms.size||row.score>0)
+    .sort((a,b)=>b.score-a.score||Number(a.manualOnly)-Number(b.manualOnly)||a.id.localeCompare(b.id)).slice(0,12)
+}
+
 // Read only the active native session and cached history through the TUI
 // data API. Do not copy message text, persist IDs, create sessions, or grant
 // authorization. A cache miss is explicitly unknown, not an empty history.
@@ -1372,6 +1384,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
             " — "+(launchedPolicy.reasoning?"active selection":"not selected"),value:"reasoning",description:"Configure exact provider/model; activate through Apply native runtime preferences"},
           {title:"Model routing advice: "+routing().mode,value:"routing-advice",description:"Local native-catalog suggestions after ordinary turns; never changes model or provider"},
           {title:"Quality evidence: "+(qualityEnabled()?"on":"off"),value:"quality-evidence",description:"Review observed changes, native validator results, unfinished work and evidence gaps"},
+          {title:"Smart workflows / native Skills",value:"smart-skills",description:"Inspect relevant native skill metadata; ordinary workflow guidance uses applied Token economy"},
           {title:"Review native adaptive reasoning configuration",value:"reasoning-config",description:"Generate a model-specific native config fragment; not applied"},
           {title:"Review native delegation configuration",value:"delegation-config",description:"Generate an off/manual policy fragment; no automatic delegation"},
           {title:"Review native context plugin configuration",value:"context-config",description:"Generate the original-engine context policy fragment; not applied"},
@@ -1463,6 +1476,18 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
           await updatePreferences(draft=>{draft.reasoning=next})
           notify("Adaptive reasoning saved. Apply native runtime preferences to activate.")
         }
+      }else if(choice==="smart-skills"){
+        const route=context.ui?.router?.current?.()
+        if(!nativeMemoryProject(context))throw new Error("Open the original local project first.")
+        const location=route?.type==="session"?context.data?.session?.get?.(route.sessionID)?.location:context.data?.location?.default?.()
+        const query=await ask("Find relevant native Skills","Local cached names and descriptions only. Empty shows up to 12. No installation, provider call or skill load.","",true)
+        if(!nativeMemoryProject(context)||context.ui?.router?.current?.()?.sessionID!==route?.sessionID)return
+        const rows=skillCatalogSummary(context.data?.location?.skill?.list?.(location),query)
+        await dialog.alert({title:"Smart workflows / native Skills",message:
+          "Automatic workflow guidance: "+(launchedPolicy.economy?"selected at launch":"off; enable and apply Token economy")+
+          "\nDevelopment, debugging, refactoring, documentation, audit and validation use available native tools. "+
+          "Skill metadata is not permission or activation evidence. The original skill tool and native permissions govern loading.\n\n"+
+          (rows===undefined?"Native skill cache unavailable.":rows.map(r=>clean(r.id+" — "+r.name+(r.manualOnly?" (manual only)":""))).join("\n")||"No matching cached skills.")})
       }else if(choice==="quality-evidence"){
         const selected=await select("Native quality evidence — read only",[
           {title:qualityEnabled()?"Disable automatic evidence notice":"Enable automatic evidence notice",value:"toggle"},

@@ -4,6 +4,8 @@ CLI_OPEN extends OpenCode's native TUI, sessions, models and tools with explicit
 
 ## Native runtime
 
+Stage 2 Block 15 candidate: ordinary Token economy adds compact development, debugging, refactoring, documentation, audit and validation guidance and suggests an applicable native Skill only when the skill tool is advertised. Native permissions and existing skill discovery/activation remain authoritative. **Smart workflows / native Skills** in Settings searches cached native metadata locally; no installation or extra inference.
+
 Stage 2 Block 14 candidate: **Native project memory** includes reviewed project patterns (conventions, architecture, implementation, build/test, solutions, recurrent errors and decisions). Review bounded local suggestions or enter a note, bind current file hashes and choose expiry before explicit save. Inspect latest IDs, forget entries or revoke existing automatic disclosure consent. The same N04 ranking and exact-session/provider/model/destination gate apply; no automatic persistence or command execution.
 
 Stage 2 Block 13 candidate: **Quality evidence** in ordinary CLI_OPEN Settings observes cached native edits, snapshots, conventional validator exits, errors and incomplete plans after execution. Economy enables the notice by default; it never executes a validator or correction. Recorded evidence is not proof of acceptance or the current workspace. Authorized N10 isolated review remains separate. See [qualification](docs/PRUEBAS.md#stage-2-block-13-acceptance).
