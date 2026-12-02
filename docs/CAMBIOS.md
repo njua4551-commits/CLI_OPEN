@@ -1,5 +1,9 @@
 # Cambios
 
+## Stage 2 Block 13 candidate (base 2b69e03)
+
+Added ordinary native quality evidence classifier and terminal notices, Settings toggle/review, deterministic TUI fixtures, and optional compact N16 guidance for requirement/diff/caller/config/dependency and validation checks. Existing native tool permissions and N10 review unchanged. No new dependency, command execution, model call or correction loop.
+
 ## Stage 2 Block 12 candidate (base eb652f0)
 
 Added local native-catalog routing suggestions to ordinary TUI terminal-event listener and existing Settings; cost/capability/media/context filtering, observed token and latency context, explicit provider preference, advisory ceiling, manual precedence and quota/failure stop notices. Reused native resolver, catalog and storage; no additional model calls, automatic switching, routing endpoint, credential access or budget authority. Extended existing Node TUI panel fixtures.

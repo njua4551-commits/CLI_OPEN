@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { registerPanel, formatRequestMeasurement, formatLocalPromptMeasurement, adviseModels, routingPreferences, routeRequirements, routeCatalog, nativeRouteAdvice } from "../implementacion/tui/panel.mjs"
+import { registerPanel, formatRequestMeasurement, formatLocalPromptMeasurement, adviseModels, routingPreferences, routeRequirements, routeCatalog, nativeRouteAdvice, qualityIntent, validatorCommand, qualityEvidence, nativeQualityAdvice } from "../implementacion/tui/panel.mjs"
 
 function fixture(action, prompts = [], selections = [], approvals = [], recommendation = "ok", resultData = undefined, displayOptions = {}) {
   const calls = [], alerts = [], toasts = [], handoffs = []
@@ -840,4 +840,48 @@ test("stage 2 block 12 ordinary terminal event produces advice only and disposes
   assert.equal(x.handoffs.length,0)
   await x.dispose()
   assert.equal(removed,true)
+})
+
+test("stage 2 block 13 quality evidence distinguishes native exits, ordering and unknown work",()=>{
+  const user={type:"user",text:"Implementa y prueba"}
+  const part=(name,input,metadata={},status="completed")=>({type:"tool",name,state:{status,input,metadata}})
+  const assistant=(...content)=>({type:"assistant",content})
+  const write=part("write",{path:"src/a.ts"})
+  const ok=part("shell",{command:"npm test"},{status:"completed",exit:0})
+  const bad=part("shell",{command:"npm test"},{status:"completed",exit:1})
+  const running=part("shell",{command:"npm test"},{status:"running"})
+  assert.equal(qualityEvidence([user,assistant(write,ok)]).validationAfterChange,1)
+  assert.ok(qualityEvidence([user,assistant(ok,write)]).findings.includes("no-successful-validator-observed-after-last-change"))
+  assert.equal(qualityEvidence([user,assistant(write,bad)]).failed,1)
+  assert.equal(qualityEvidence([user,assistant(write,running)]).unknown,1)
+  assert.equal(qualityEvidence([user,assistant(part("todowrite",{todos:[{status:"completed"},{status:"pending"}]}))]).openPlan,1)
+  assert.equal(qualityEvidence([user,assistant(write,part("shell",{command:"echo tests passed"},{exit:0}))]).checked,0)
+  assert.equal(validatorCommand("npm test && echo ok"),false)
+  assert.equal(validatorCommand("npm test $(echo ok)"),false)
+  assert.equal(validatorCommand("python3 -m unittest discover"),true)
+  assert.equal(qualityEvidence([{type:"user",text:"Hola"},assistant()]),undefined)
+  assert.equal(qualityEvidence([user,{type:"compaction"},assistant(ok)]),undefined)
+  assert.equal(qualityEvidence([user,{...assistant(ok),snapshot:{files:["a.ts"]}}]).validationAfterChange,0)
+  assert.equal(qualityEvidence([user,assistant(write,ok)]).semanticAcceptanceVerified,false)
+})
+
+test("stage 2 block 13 ordinary terminal notice never starts validation or correction",async()=>{
+  const ref={providerID:"p",id:"current"}
+  const session={id:"ses_fixture",model:ref,location:{directory:"/project"}}
+  let listener
+  const dataFixture={
+    listen:cb=>{listener=cb;return ()=>{}},
+    session:{get:()=>session,message:{list:()=>[{type:"user",id:"u",text:"Implementa"}, {type:"assistant",model:ref,content:[{type:"tool",name:"write",state:{status:"completed",input:{path:"a.ts"}}}]}]}},
+    location:{model:{list:()=>[]}},
+  }
+  const x=fixture([],[],[],[],"ok",undefined,{nativeExtension:true,nativePolicy:{economy:true},routeFixture:{type:"session",sessionID:session.id},dataFixture})
+  listener({details:{id:"evt_q1",type:"session.execution.succeeded",data:{sessionID:session.id}}})
+  assert.equal(x.toasts.length,1)
+  assert.match(x.toasts[0].message,/no-successful-validator-observed-after-last-change/)
+  assert.equal(x.calls.length,0)
+  assert.equal(x.handoffs.length,0)
+  session.parentID="ses_parent"
+  listener({details:{id:"evt_q2",type:"session.execution.succeeded",data:{sessionID:session.id}}})
+  assert.equal(x.toasts.length,1)
+  await x.dispose()
 })

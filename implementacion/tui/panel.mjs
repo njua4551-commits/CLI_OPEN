@@ -293,6 +293,110 @@ export function nativeRouteAdvice(context,preference,event) {
     userID:user.id, current:owner.model,provider:preference.providerID??owner.model.providerID}
 }
 
+// Stage 2 Block 13: evidence only, no secondary validator or tool executor.
+export function qualityIntent(text) {
+  if(typeof text!=="string"||text.length>16384)return false
+  const s=text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase()
+  return /\b(?:implement\w*|refactor\w*|migrat\w*|migra\w*|integrat\w*|integra\w*|corrig\w*|fix|debug\w*|depura\w*|audit\w*|revisa\w*|validat\w*|valida\w*|verif\w*|prueb\w*|tests?|modifica\w*)\b/u.test(s)
+}
+
+export function validatorCommand(command) {
+  // Deliberately conservative: a recognizable single command is not proof
+  // that a suite is meaningful, that its script is honest, or that all tests ran.
+  if(typeof command!=="string"||command.length>512||/[\r\n;&|`$<>\\]/.test(command))return false
+  const s=command.trim()
+  return /^(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|lint|typecheck|check|build)(?:\s|$)|(?:pytest|ruff\s+check|mypy|tsc|eslint|cargo\s+(?:test|check|clippy|build)|go\s+test|dotnet\s+(?:test|build)|mvn\s+(?:test|verify)|gradle\s+(?:test|check|build)|python3?\s+-m\s+(?:unittest|pytest|compileall)|git\s+diff\s+--check)(?:\s|$))/.test(s)
+}
+
+export function qualityEvidence(history) {
+  if(!Array.isArray(history)||history.length===0)return undefined
+  const files=new Set(),findings=new Set()
+  let user,plan,mutation=0,checked=0,failed=0,unknown=0,toolErrors=0,settled=0,limited=false,validationAfterChange=0
+  const turn=[]
+  for(const m of history.slice(-64).reverse()){
+    if(m?.type==="user"){user=m;break}
+    if(m?.type==="assistant"||m?.type==="shell")turn.push(m)
+    else if(m?.type==="compaction"||m?.type==="location-switched"||m?.type==="model-switched"||m?.type==="synthetic")return undefined
+  }
+  if(!user||!qualityIntent(user.text)&&!turn.some(m=>m.type==="assistant"&&m.snapshot?.files?.length))return undefined
+  const addPath=p=>{
+    if(typeof p!=="string"||!p||p.length>512||/[\x00-\x1f\x7f]/.test(p))return
+    if(files.size>=128&&!files.has(p)){limited=true;return}
+    files.add(p)
+  }
+  const validator=(command,metadata)=>{
+    if(!validatorCommand(command))return
+    if(metadata?.status==="running"||metadata?.timeout||metadata?.signal||metadata?.killed||metadata?.interrupted||metadata?.truncated||!Number.isSafeInteger(metadata?.exit)){
+      unknown++;return
+    }
+    if(metadata.exit===0){checked++;validationAfterChange++}
+    else failed++
+  }
+  for(const m of turn.reverse()){
+    if(m.type==="shell"){
+      validator(m.command,{status:m.status,exit:m.exit,timeout:m.status==="timeout",killed:m.status==="killed"})
+      continue
+    }
+    if(m.error)toolErrors++
+    const snapshot=m.snapshot?.files
+    // A native step snapshot records net changes, not who authored them.
+    // If the step has no recognized edit, conservatively invalidate validation.
+    let edited=false
+    if(!Array.isArray(m.content)){limited=true;continue}
+    if(m.content.length>128)limited=true
+    for(const part of m.content.slice(0,128)){
+      if(part?.type!=="tool")continue
+      const s=part.state
+      if(s?.status==="error"){toolErrors++;continue}
+      if(s?.status!=="completed"){unknown++;continue}
+      settled++
+      if(["edit","write","patch"].includes(part.name)){
+        edited=true;mutation++;validationAfterChange=0
+        const list=s.metadata?.files
+        if(Array.isArray(list)){
+          if(list.length>128)limited=true
+          for(const entry of list.slice(0,128))addPath(entry?.file)
+        }
+        addPath(s.input?.path)
+      }
+      if(part.name==="shell")validator(s.input?.command,s.metadata)
+      if(part.name==="todowrite"&&Array.isArray(s.input?.todos)){
+        if(s.input.todos.length>128){limited=true;plan=undefined}
+        else plan=s.input.todos.map(t=>t?.status)
+      }
+    }
+    if(Array.isArray(snapshot)&&snapshot.length){
+      if(snapshot.length>128)limited=true
+      for(const p of snapshot.slice(0,128))addPath(p)
+      if(!edited){mutation++;validationAfterChange=0}
+      // Ordering of a net step snapshot cannot prove a concurrent validator
+      // saw the final bytes; this is merely a recorded ordering signal.
+    }
+  }
+  const openPlan=plan===undefined?null:plan.filter(s=>s!=="completed").length
+  if(failed)findings.add("validator-failed")
+  if(unknown)findings.add("unsettled-or-incomplete-evidence")
+  if(toolErrors)findings.add("tool-or-step-errors-observed")
+  if(mutation&&!validationAfterChange)findings.add("no-successful-validator-observed-after-last-change")
+  if(openPlan)findings.add("plan-items-not-completed")
+  if(limited)findings.add("bounded-observation-incomplete")
+  if(!mutation&&!checked&&!failed)findings.add("no-change-or-validator-evidence")
+  return {mutation,files:files.size,checked,failed,unknown,toolErrors,settled,openPlan,limited,
+    validationAfterChange,findings:[...findings],semanticAcceptanceVerified:false,historyComplete:false}
+}
+
+export function nativeQualityAdvice(context,event) {
+  const route=context.ui?.router?.current?.(),sessions=context.data?.session
+  if(route?.type!=="session"||typeof route.sessionID!=="string"||(event&&event.data?.sessionID!==route.sessionID))return undefined
+  const owner=sessions?.get?.(route.sessionID)
+  if(!owner||owner.id!==route.sessionID||owner.parentID||owner.revert||owner.location?.workspaceID!==undefined||
+    owner.location?.directory!==context.options?.project)return undefined
+  const result=qualityEvidence(sessions.message?.list?.(owner.id))
+  if(!result)return undefined
+  if(event&&/failed(?:\.1)?$/.test(event.type)&&!result.findings.includes("native-execution-failed"))result.findings.push("native-execution-failed")
+  return result
+}
+
 // Read only the active native session and cached history through the TUI
 // data API. Do not copy message text, persist IDs, create sessions, or grant
 // authorization. A cache miss is explicitly unknown, not an empty history.
@@ -360,6 +464,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
   let lastRoutingEvent
   let unsubscribeRouting
   const routing = () => routingPreferences(preferences.routing, launchedPolicy.economy)
+  const qualityEnabled = () => typeof preferences.qualityEvidence==="boolean"?preferences.qualityEvidence:launchedPolicy.economy
   const routeNotice = advice => {
     if(!advice)return
     if(advice.status==="quota"||advice.status==="failure"){notify(advice.message,"warning");return}
@@ -374,6 +479,10 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
          typeof details.id!=="string"||details.id===lastRoutingEvent)return
       lastRoutingEvent=details.id
       try{routeNotice(nativeRouteAdvice(context,routing(),details))}catch{ /* cache unavailable; never interfere with native execution */ }
+      if(qualityEnabled())try{
+        const evidence=nativeQualityAdvice(context,details)
+        if(evidence?.findings.length)notify("Quality evidence: "+evidence.findings.join(", ")+". No automatic correction or proof of acceptance.","warning")
+      }catch{ /* cache unavailable; never interfere with native execution */ }
     })
   }
   const ask = async (title, description, value, optional = false) => {
@@ -1182,6 +1291,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
           {title:"Adaptive reasoning: "+(desired.reasoning?desired.reasoning.maxEffort+" ceiling / saved":"off / saved")+
             " — "+(launchedPolicy.reasoning?"active selection":"not selected"),value:"reasoning",description:"Configure exact provider/model; activate through Apply native runtime preferences"},
           {title:"Model routing advice: "+routing().mode,value:"routing-advice",description:"Local native-catalog suggestions after ordinary turns; never changes model or provider"},
+          {title:"Quality evidence: "+(qualityEnabled()?"on":"off"),value:"quality-evidence",description:"Review observed changes, native validator results, unfinished work and evidence gaps"},
           {title:"Review native adaptive reasoning configuration",value:"reasoning-config",description:"Generate a model-specific native config fragment; not applied"},
           {title:"Review native delegation configuration",value:"delegation-config",description:"Generate an off/manual policy fragment; no automatic delegation"},
           {title:"Review native context plugin configuration",value:"context-config",description:"Generate the original-engine context policy fragment; not applied"},
@@ -1272,6 +1382,24 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
           if(!next)throw new Error("Invalid N06 provider/model/effort selection.")
           await updatePreferences(draft=>{draft.reasoning=next})
           notify("Adaptive reasoning saved. Apply native runtime preferences to activate.")
+        }
+      }else if(choice==="quality-evidence"){
+        const selected=await select("Native quality evidence — read only",[
+          {title:qualityEnabled()?"Disable automatic evidence notice":"Enable automatic evidence notice",value:"toggle"},
+          {title:"Review last task evidence",value:"review"},{title:"Back",value:"back"},
+        ])
+        if(selected==="toggle")await updatePreferences(draft=>{draft.qualityEvidence=!qualityEnabled()})
+        else if(selected==="review"){
+          const e=nativeQualityAdvice(context)
+          await dialog.alert({title:"Native quality evidence",message:e?
+            "Observed mutations: "+e.mutation+"; distinct recorded paths: "+e.files+
+            "\nRecognized validator exits: "+e.checked+" zero, "+e.failed+" nonzero"+
+            "\nUnsettled/unknown results: "+e.unknown+"; step/tool errors: "+e.toolErrors+
+            "\nPlan items not completed: "+(e.openPlan??"unknown")+
+            "\nValidator zero exits after last observed change: "+e.validationAfterChange+
+            "\nFindings: "+(e.findings.join(", ")||"none in this bounded view")+
+            "\nCached evidence only. Not proof of semantic acceptance, full coverage, dependency/API compatibility or current workspace state. Use native tools or the authorized N10 review for validation."
+            :"No eligible current native task evidence."})
         }
       }else if(choice==="routing-advice"){
         const current=routing()

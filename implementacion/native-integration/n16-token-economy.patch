@@ -2,7 +2,7 @@ diff --git a/packages/core/src/session/n04-memory.ts b/packages/core/src/session
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/session/n04-memory.ts
-@@ -0,0 +1,271 @@
+@@ -0,0 +1,275 @@
 +// N04/N05 optional request context. No separate transcript, transport, agent,
 +// compactor, provider, or permission authority. Consent is local and ephemeral.
 +import { execFile } from "node:child_process"
@@ -123,6 +123,10 @@ new file mode 100644
 +  if (format) parts.push("Return valid JSON only; check syntax before finishing.")
 +  if (planning) parts.push("Use native todowrite for a compact dependency-ordered plan; update only on change.")
 +  if (Buffer.byteLength(parts.join(" "), "utf8") > 512 && planning) parts.pop()
++  if (complex && tools && !format && /\\b(?:implement\\w*|refactor\\w*|migrat\\w*|migra\\w*|integrat\\w*|integra\\w*|fix|corrig\\w*|validat\\w*|valida\\w*)\\b/iu.test(query)) {
++    const review = "Compare requirements and diff; check callers, config, dependencies and native test/lint/build evidence. Report gaps; do not claim unrun checks or repeat uncertain effects."
++    if (Buffer.byteLength([...parts, review].join(" "), "utf8") <= 512) parts.push(review)
++  }
 +  const text = parts.join(" ")
 +  return text && Buffer.byteLength(text, "utf8") <= 512 && !request.system.some(part => part.text === text)
 +    ? SystemPart.make(text) : undefined

@@ -20,6 +20,8 @@ Esta es la única matriz operativa por funcionalidad; [ESTADO](ESTADO.md) resume
 
 | Stage 2 Block 12 — native model routing advice / N06/N09/N16/N17/N18 | Candidate: local ordinary TUI native-catalog ranking after terminal execution, task capability/media/context requirements, observed usage and first-token time, declared conservative price estimates and saved advisory ceiling, economy/balanced/advanced/off, exact preferred provider, native manual model/variant precedence, quota/failure warnings without replay. | Qualify event delivery, cached catalog availability, native manual selection, live comparison and billing. No actual auto-switch, provider failover, quota entitlement, cross-model latency prediction or hard monetary enforcement. Strict N09 owner and existing model/target consent remain separate. |
 
+| Stage 2 Block 13 — intelligent quality evidence / N05/N10/N16/N17 | Candidate: ordinary TUI observes bounded native current-turn edit/write/patch and snapshot evidence, recognizable native validator exit results, unknown/interrupted results, incomplete plan, step/tool errors and ordering after last recorded change; automatic notice and read-only Settings review; optional native prompt guidance for requirement/diff/API/dependency/config validation. | Qualify exact-pin CI and live TUI. No semantic acceptance proof, current worktree verification, dependency/API scanner, test coverage guarantee or ordinary automatic correction. Existing authorized isolated N10 review remains separate. |
+
 ## N01–N18 — alcance obligatorio
 
 Todas las filas globales siguen PARCIAL hasta satisfacer su contrato completo. La segunda columna indica qué avances no se deben repetir; la tercera es el trabajo residual.
