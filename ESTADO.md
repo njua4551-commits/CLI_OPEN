@@ -1,5 +1,10 @@
 # Native integration — current handoff
 
+## N16 — Portable whitespace repair
+
+Exact-head run [46843314159](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46843314159), job 143329178973, failed before running Portable tests: `tests/check-change-range.sh` reported trailing whitespace at line 315 of `n16-token-economy.patch`. The blank unified-diff context line is now empty rather than a single space. Git accepts this representation of empty context; verified locally with a synthetic patch using `git apply --check` and `git apply`. The actual patch retains identical hunk coordinates, context and additions; no test, workflow gate, optimizer, permission, credential or upstream pin changed. New exact-head CI is required; N16 remains partial and N17 is not started.
+
+
 ## N16 — opt-in native token economy and measured request/usage boundaries
 
 Base `70c06e4`; unchanged OpenCode v2.3.2 pin `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`. No new inference, tokenizer dependency, session engine, permission registry, provider, credentials, memory store or compactor. Preserve ordinary native launch and all existing F0–F7/N01–N15 boundaries. Prior exact-head CI [46841749658](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46841749658) completed successfully in Portable, Linux, OpenCode, Windows and macOS platform-policy jobs. This is not a qualification of real cross-platform supervised isolation.

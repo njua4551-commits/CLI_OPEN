@@ -312,7 +312,7 @@ diff --git a/packages/core/test/session-compaction.test.ts b/packages/core/test/
 @@ -1222,6 +1222,29 @@
    }),
  )
- 
+
 +it.effect("N16 economy skips speculative precompute but retains foreground automatic compaction", () =>
 +  Effect.gen(function* () {
 +    requests = []
