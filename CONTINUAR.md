@@ -8,7 +8,7 @@ Open the prepared patched TUI with `bin/cli-open tui --native-token-metrics` fro
 
 ## Remaining work in order
 
-1. **N09.** Qualify a guarded TUI turn with an approved existing root session and an explicitly authorized provider that accepts a positive final-wire output cap. Confirm reservation, a denial before dispatch, terminal settlement, and interruption/reopen without replay. Treat ChatGPT OAuth as unqualified for this strict route.
+1. **N09.** Real OpenRouter reservation and successful settlement already passed through the private native server using `liquid/lfm-3-1.7b:free`. Verify the interactive guarded TUI entry point and interruption/reopen without replay. Treat ChatGPT OAuth as unqualified for this strict route.
 2. **N10 manual.** Use the guarded native TUI with an approved plan, matching saved session and registered linked worktree. Exercise `/n10-review` against the real isolated worker and check its private evidence. This command uses no provider tokens. Keep automatic correction disabled.
 3. **N07.** Verify aggregate parent/child budget, depth and permissions, cancellation and recovery before enabling automatic delegation.
 4. **Release audit.** Use the [canonical audit prompt](docs/PROMPT_AUDITORIA_FINAL.md) and the [remaining local acceptance gates](docs/PRUEBAS.md#n01n18-local-follow-up). Prioritize existing connections and MCP startup, real Pair Device, supervised platform limits, matched token usage and separately authorized provider qualification.

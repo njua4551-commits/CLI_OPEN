@@ -1,6 +1,6 @@
 # CLI_OPEN current checkpoint
 
-Base `54599a2`. Release verdict **NO-GO for full N01–N18 integration**. The ordinary TUI is ready for the observed read-only workflow. Use [CONTINUAR.md](CONTINUAR.md) for the remaining work.
+Base `f8a212c`. Release verdict **NO-GO for full N01–N18 integration**. The ordinary TUI is ready for the observed read-only workflow. Use [CONTINUAR.md](CONTINUAR.md) for the remaining work.
 
 ## Verified on the CachyOS Linux x86_64 workstation
 
@@ -12,6 +12,10 @@ Base `54599a2`. Release verdict **NO-GO for full N01–N18 integration**. The or
 - Linux namespace probe passed. The user has no delegated cgroup. Other platforms are not qualified for equivalent supervised enforcement.
 
 ## Open gates
+
+The [real N09 OpenRouter checks](docs/PRUEBAS.md#n09-real-openrouter-rate-limit-result) verified rate-limit handling and successful settlement on the native private server. The successful request used 1,042 input and 40 output tokens with a 96-token output cap. The complete interactive TUI and live recovery checks remain open.
+
+See the [focused N07, N09 and N10 recheck](docs/PRUEBAS.md#n07-n09-and-n10-focused-recheck).
 
 - **N09:** complete a guarded TUI turn and cancellation/reopen with a compatible provider. The pinned OpenAI plugin documents that ChatGPT OAuth rejects requested output limits, while N09 requires a positive cap in the final request. Keep admission fail-closed. No real ChatGPT OAuth request was made for N09.
 - **N10:** verify the combined `/n10-review` to real-worker path. Automatic correction is still pending. **N07:** automatic delegation stays gated on durable parent/child limits and cancellation/recovery.

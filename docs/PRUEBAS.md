@@ -1,5 +1,19 @@
 # Pruebas y evidencia
 
+## N07 and N10 follow-up on the OpenRouter checkpoint
+
+On base `f8a212c`, the delegation policy test passed, along with four durable family-budget tests and four pinned native effect/ancestry fixtures. These verify the manual policy and relevant shared admission primitives. They do not run automatic delegation, which still denies by design. Four N10 native command/Job fixtures passed, and its independent real Bubblewrap validation passed in 5.266 seconds. The combined interactive TUI and real worker path remains open. No additional provider requests were made for N07 or N10.
+
+## N09 real OpenRouter rate-limit result
+
+Two later independent sessions used the same exact free model and destination, one request each with fallback disabled. The 24-token trial settled at 1,046 input and 24 output tokens. The provider finished with length after reasoning, and N09 denied the continuation because no request was available. The 96-token trial returned the expected letter A and finished with stop. Its only primary reservation settled as complete with 4,859 wire input bytes, 1,042 provider-reported input tokens and 40 output tokens. The local native session reported succeeded. This verifies real terminal settlement for this provider/model on the private native server entry point. It does not establish billing, live interruption/recovery or end-to-end interactive TUI behavior.
+
+On CLI_OPEN base `f8a212c` and patched native source `c0ad18b`, the public catalog advertised zero input/output prices and output-cap support for the Liquid endpoint of `liquid/lfm-3-1.7b:free`. A fresh session used the installed native private loopback server, the configured OpenRouter connection, a disposable workspace and an N09 profile binding one request to the exact model and endpoint, with a 24-token output cap. The ledger held one primary reservation (4,848 input bytes, 24 output tokens). OpenRouter returned HTTP 429, and the native run failed. The ledger marked the reservation uncertain without usage totals. No fallback or retry ran. The ledger was inspected before temporary state cleanup. This is real-provider failure evidence, not successful terminal settlement, TUI qualification or a billing measurement.
+
+## N07, N09 and N10 focused recheck
+
+Base `f8a212c`, installed source `c0ad18b`. N07 policy tests passed; automatic delegation remains blocked by policy. N09 passed ten private-owner and nine native HTTP/compaction cases. The pinned OpenAI plugin documents that ChatGPT rejects requested output limits, while N09 requires an explicit positive final-wire cap. Real OAuth qualification remains blocked on that route. N10 passed four native command/Job fixtures and one real Bubblewrap validator test separately. The combined TUI-to-real-worker path remains unverified. No provider request or billing measurement.
+
 ## N10 isolated candidate validation regression
 
 Follow-up on the installed `c0ad18b` candidate: the four native N10 Job/command tests and the independent Bubblewrap candidate-validation test passed locally. The command fixture uses a synthetic worker. The Bubblewrap test uses the project validator on a disposable Git tree. The combined TUI-to-real-worker path remains unverified.
