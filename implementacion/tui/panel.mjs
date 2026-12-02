@@ -543,6 +543,20 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       if (error !== cancelled && !disposed) notify(clipped(error instanceof Error ? error.message : "Status failed.", 1000), "error")
     } finally { busy = false }
   }
+  // The original native slash palette is the entry point. Each selected
+  // workflow still uses its own audited supervisor task, never a hidden tool
+  // expansion or an unaccounted call in the text-only composer.
+  const scopedTurn = async (mode, input) => {
+    if (disposed || busy || active) return
+    busy = true
+    try {
+      const prompt = input?.trim() ? field(input.trim()) :
+        await ask("Supervised local task", "Only explicitly selected files and capabilities are allowed.")
+      await actions.local({mode, prompt})
+    } catch (error) {
+      if (error !== cancelled && !disposed) notify(clipped(error instanceof Error ? error.message : "Local task failed.", 1000), "error")
+    } finally { busy = false }
+  }
   const actions = {
     async settings() {
       const choice = await select("Display settings — context diagnostics (" + (showContextMetrics ? "on" : "off") + ")", [
@@ -716,16 +730,21 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         "--state=" + join(config.reports, "task-" + randomUUID())]
       const scope = []
       if (mode === "read-only") argv.push("--search-tools=none")
-      if (mode === "responses" || mode === "batch") {
+      if (mode === "responses" || mode === "batch" || mode === "skill") {
         argv.push("--responses")
         if (mode === "batch") argv.push("--code-mode")
-        const skill = await ask("Optional local SKILL.md", "Absolute path; empty means no skill.", "", true)
+        const skill = mode === "skill"
+          ? await ask("Authorized local SKILL.md", "Select an existing local document. No installation.")
+          : await ask("Optional local SKILL.md", "Absolute path; empty means no skill.", "", true)
         if (skill) { argv.push("--skill=" + absolute(skill)); scope.push("Skill: " + skill) }
       }
-      if (mode === "delegate") {
+      if (mode === "delegate" || mode === "delegate-auto") {
         const first = await ask("First read-only worker instruction", "A worker shares the task budget.")
-        const second = await ask("Optional second worker", "Leave blank for one serial worker.", "", true)
-        argv.push("--delegation=manual", "--delegate=" + first)
+        const second = mode === "delegate-auto"
+          ? await ask("Second independent worker instruction", "Automatic delegation is admitted only for two distinct approved tasks.")
+          : await ask("Optional second worker", "Leave blank for one serial worker.", "", true)
+        if (second && first.trim() === second.trim()) throw new Error("Worker instructions must be distinct.")
+        argv.push(mode === "delegate-auto" ? "--delegation=auto" : "--delegation=manual", "--delegate=" + first)
         if (second) argv.push("--delegate=" + second)
         scope.push(second ? "Two serial workers" : "One serial worker")
       }
@@ -839,6 +858,17 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         slash: { name: "cli-open-chat-no-history", arguments: true }, run: input => supervisedTurn(input, true) },
       { id: "cli-open.quick-local", title: "CLI_OPEN quick local question", group: "CLI_OPEN", palette: true,
         slash: { name: "cli-open-ask", arguments: true }, run: quickTurn },
+      ...[
+        ["code-mode", "batch", "Bounded read-only Code Mode"],
+        ["skill", "skill", "Use an explicitly selected local Skill"],
+        ["delegate", "delegate", "Supervised serial worker task"],
+        ["delegate-auto", "delegate-auto", "Two approved independent worker tasks"],
+      ].map(([name, mode, title]) => ({
+        id: "cli-open." + name, title: "CLI_OPEN " + title, group: "CLI_OPEN",
+        palette: true, slash: { name: "cli-open-" + name, arguments: true },
+        enabled: () => !busy && !active && Boolean(config.localProfile),
+        run: input => scopedTurn(mode, input),
+      })),
       ...(config.nativeSession ? [{id:"cli-open.native-session",title:"CLI_OPEN reopen supervised session",
         group:"CLI_OPEN",palette:true,slash:{name:"cli-open-session"},
         run:()=>context.ui.router.navigate({type:"session",sessionID:config.nativeSession.session})}] : []),

@@ -533,3 +533,39 @@ test("direct Responses scope requires separately approved batch and fixed select
   assert(x.calls[0].argv.includes("--code-mode"))
   assert(x.calls[0].argv.includes("--include=README.md"))
 })
+
+
+test("direct native slash Code Mode requires explicit scoped approval", async () => {
+  const x = fixture([], ["a.py", ""], ["normal"], [true])
+  const cmd = x.commands.find(value => value.slash?.name === "cli-open-code-mode")
+  await cmd.run("inspect selected file")
+  assert.equal(x.calls.length, 1)
+  assert(x.calls[0].argv.includes("--responses"))
+  assert(x.calls[0].argv.includes("--code-mode"))
+  assert(x.calls[0].argv.includes("--include=a.py"))
+  assert.equal(x.calls[0].input, "inspect selected file")
+  const no = fixture([], ["a.py", ""], ["normal"], [false])
+  await no.commands.find(value => value.slash?.name === "cli-open-code-mode").run("inspect")
+  assert.equal(no.calls.length, 0)
+})
+
+test("direct native slash selected skill requires a local skill", async () => {
+  const x = fixture([], ["a.py", "/skills/local/SKILL.md"], ["normal"], [true])
+  await x.commands.find(value => value.slash?.name === "cli-open-skill").run("inspect")
+  assert.equal(x.calls.length, 1)
+  assert(x.calls[0].argv.includes("--responses"))
+  assert(x.calls[0].argv.includes("--skill=/skills/local/SKILL.md"))
+  assert(!x.calls[0].argv.includes("--code-mode"))
+})
+
+test("direct native slash auto delegation admits only two approved distinct instructions", async () => {
+  const x = fixture([], ["a.py", "inspect API", "inspect schema"], ["normal"], [true])
+  await x.commands.find(value => value.slash?.name === "cli-open-delegate-auto").run("compare")
+  assert.equal(x.calls.length, 1)
+  assert(x.calls[0].argv.includes("--delegation=auto"))
+  assert(x.calls[0].argv.includes("--delegate=inspect API"))
+  assert(x.calls[0].argv.includes("--delegate=inspect schema"))
+  const no = fixture([], ["a.py", "same", "same"], ["normal"], [true])
+  await no.commands.find(value => value.slash?.name === "cli-open-delegate-auto").run("compare")
+  assert.equal(no.calls.length, 0)
+})

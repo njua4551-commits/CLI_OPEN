@@ -84,6 +84,12 @@ The new opt-in `--native-memory-persist` saves only project-scoped retrieval con
 
 `--native-memory-write` separately opts in to saving explicit one-line user statements beginning with `Remember:` or `Recuerda:` after a validated complete stop. No assistant text or automatic transcript storage. Repeated statements are deduplicated; obvious credential text is rejected, not a comprehensive secret detector. The local gateway stderr reports save success/failure without content. This is not an autonomous memory summarizer.
 
+### Native response-depth guidance and scoped workflows
+
+`--native-reasoning auto` chooses low/medium/high response-depth guidance from explicit intent words; manual levels are also available. This does not reduce the output ceiling, choose a model, or make an additional inference. No reasoning parameter is sent unless `--native-provider-effort` explicitly declares a supported value. Actual provider support, especially Qwen/llama.cpp, must be verified separately.
+
+The original TUI command palette now offers `/cli-open-code-mode`, `/cli-open-skill`, `/cli-open-delegate` and `/cli-open-delegate-auto` with optional instruction text. They invoke existing supervised native read-only task workflows, require selected files and explicit approval, and have separate bounded task ledgers. Auto delegation requires two distinct user-approved tasks. They do not activate model-driven tools inside the persistent text composer and do not merge histories. Responses and tool calling must be supported by the actual local provider.
+
 ### Guided local task (experimental)
 
 The control center offers **Inspect capabilities** (deterministic profile template, no inference) and **Guided local task (preview)**. The latter requests approval for one local informational planning dispatch, validates a fixed profile recommendation, asks before continuing and requires the existing explicit selected-file and budget approval for read tasks. Model text never supplies command arguments or permissions. Each dispatch has a fresh state; there is no in-session activation or persistent grant. A malformed recommendation fails closed; use the manual menu. Only existing read-only local profiles are eligible. No shell, arbitrary MCP, installation, privilege elevation, or native composer integration is enabled. Planning adds a separate bounded inference request and is optional.
