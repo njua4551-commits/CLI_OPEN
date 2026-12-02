@@ -21,7 +21,7 @@ import time
 ROOT = Path(__file__).resolve().parents[3]
 PINS = json.loads((ROOT / "implementacion/pins.json").read_text(encoding="utf-8"))
 PATCHES = tuple(ROOT / "implementacion/native-integration" / name for name in (
-    "n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch", "n10-native-review.patch", "n11-selected-skills.patch"))
+    "n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch", "n10-native-review.patch", "n11-selected-skills.patch", "codemode-catalog.patch", "codemode-execution.patch", "n12-mcp-discovery.patch"))
 SDK = ROOT / ".fase1/opencode"
 # Keep previous worktrees intact; every source patch revision has its own verified tree.
 PATCH_ID = hashlib.sha256(b"".join(hashlib.sha256(p.read_bytes()).digest() for p in PATCHES)).hexdigest()
@@ -272,10 +272,9 @@ def launch_selected(options, project):
     verify_tree(CANDIDATE)
     if not (CANDIDATE / "node_modules").is_dir():
         raise ValueError("Prepare the candidate with n09-prepare --install-dependencies first")
-    args = ["--continue"] if options.continue_session else (
-        ["--session", options.session_id] if options.session_id else [])
-    if options.continue_session and options.session_id:
-        raise ValueError("Choose either --continue or --session")
+    session_args = runpy.run_path(str(ROOT / "implementacion/supervisor/tui.py"))["native_session_arguments"]
+    args = session_args(options, ordinary=True)
+    print("Native source TUI: progressive Code Mode; ordinary native permissions, not an N09 budget.", file=sys.stderr)
     with tempfile.TemporaryDirectory(prefix="cli-open-n11-host-") as directory:
         env = dict(os.environ)
         for name in ("CLI_OPEN_N09_PROFILE", "CLI_OPEN_N10_HOST", "CLI_OPEN_N11_SNAPSHOT"):

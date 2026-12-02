@@ -1,0 +1,104 @@
+diff --git a/packages/codemode/src/codemode/tool-runtime.ts b/packages/codemode/src/codemode/tool-runtime.ts
+--- a/packages/codemode/src/codemode/tool-runtime.ts
++++ b/packages/codemode/src/codemode/tool-runtime.ts
+@@ -457,6 +457,15 @@
+       const ranked = exact !== undefined ? [exact] : rank(scoped, pathQuery, searchIndex)
+-      const items = ranked.slice(offset, offset + (request.limit ?? defaultSearchLimit)).map(({ description }) => ({
+-        ...description,
+-        path: toolExpression(description.path),
+-      }))
++      // CLI_OPEN: bounded discovery pages; never silently truncate a callable signature.
++      const items: Array<typeof SearchItem.Type> = []
++      let bytes = 128 // reserve envelope and pagination overhead
++      for (const { description } of ranked.slice(offset, offset + Math.min(request.limit ?? defaultSearchLimit, 32))) {
++        const item = { ...description, path: toolExpression(description.path) }
++        const size = new TextEncoder().encode(JSON.stringify(item)).byteLength + 1
++        if (bytes + size > 16384) {
++          if (items.length === 0) throw new Error("Search result signature exceeds the discovery page budget")
++          break
++        }
++        items.push(item)
++        bytes += size
++      }
+       const remaining = Math.max(0, ranked.length - offset - items.length)
+diff --git a/packages/core/src/tool/mcp.ts b/packages/core/src/tool/mcp.ts
+--- a/packages/core/src/tool/mcp.ts
++++ b/packages/core/src/tool/mcp.ts
+@@ -69,3 +69,7 @@
+                     })
+-                    const result = yield* mcp
++                    // The permission dialog may outlive a server/catalog revision.
++                    // A stale registration cannot invoke a replacement or removed operation.
++                    if (!(yield* mcp.tools()).some((current) => current === tool))
++                      return yield* new ToolFailure({ message: "MCP catalog changed; discover the operation again" })
++                    const result = yield* mcp
+                       .callTool({
+diff --git a/packages/core/test/mcp-attach.test.ts b/packages/core/test/mcp-attach.test.ts
+--- a/packages/core/test/mcp-attach.test.ts
++++ b/packages/core/test/mcp-attach.test.ts
+@@ -15,3 +15,5 @@
+ import { Session } from "@opencode/core/session"
+-import { Tool } from "@opencode/core/tool"
++import { Tool } from "@opencode/core/tool"
++import { CodeModeCatalog } from "@opencode/core/codemode/catalog"
++import { CodeModeInstructions } from "@opencode/core/codemode/instructions"
+ import { McpTool } from "@opencode/core/tool/mcp"
+@@ -133,4 +135,56 @@
+   })
+-
+-it.live("attaches a client MCP server and routes its tools with the session", () =>
++
++it.live("N12 discovers and executes a 2500-operation native MCP catalog with permission and revocation", () =>
++  Effect.gen(function* () {
++    const mcp = yield* Mcp.Service
++    const registry = yield* Tool.Service
++    const scope = yield* Scope.make()
++    const client = yield* clientServer("fixture", Array.from({ length: 2500 }, (_, i) => "lookup_" + i))
++    yield* mcp.attach("fixture", client.client).pipe(Scope.provide(scope))
++    yield* registered("fixture_lookup_2499")
++    const rules = [{ action: "fixture_lookup_2498", resource: "*", effect: "deny" as const }]
++    const snapshot = yield* registry.snapshot(rules)
++    const initial = CodeModeInstructions.render(CodeModeCatalog.summarize(snapshot.codeModeCatalog!))
++    expect(snapshot.definitions.map((item) => item.name)).toEqual(["execute"])
++    expect(Buffer.byteLength(initial)).toBeLessThan(4000)
++    expect(initial).not.toContain("lookup_2499")
++    const invoke = (set: Tool.Snapshot, code: string) => set.execute({
++      sessionID: Session.ID.make("ses_n12_fixture"), ...toolIdentity,
++      call: { type: "tool-call", id: "call_n12_" + crypto.randomUUID(), name: "execute", input: { code } },
++    })
++    const discovery = yield* invoke(snapshot, 'return await search({namespace:"fixture",limit:2500})')
++    expect(discovery.output?.error).toBeUndefined()
++    const page = JSON.parse(discovery.output!.output)
++    expect(page.items.length).toBeGreaterThan(0)
++    expect(page.items.length).toBeLessThanOrEqual(32)
++    expect(page.remaining).toBeGreaterThan(0)
++    expect(page.next.offset).toBe(page.items.length)
++    const exact = yield* invoke(snapshot, 'return await search("fixture.lookup_2499")')
++    expect(exact.output!.output).toContain("tools.fixture.lookup_2499")
++    const allowed = yield* invoke(snapshot, 'return await tools.fixture.lookup_2499({})')
++    expect(allowed.output?.output).toBe("fixture:lookup_2499")
++    const denied = yield* invoke(snapshot, 'return await tools.fixture.lookup_2498({})')
++    expect(denied.output?.error).toBe(true)
++    expect(client.sessions).toEqual(["ses_n12_fixture"])
++    const direct = yield* registry.snapshot([...rules, { action: "execute", resource: "*", effect: "deny" }])
++    expect(direct.definitions.some((tool) => tool.name === "fixture_lookup_2499")).toBe(true)
++    expect(direct.definitions.some((tool) => tool.name === "fixture_lookup_2498" || tool.name === "execute")).toBe(false)
++    yield* Scope.close(scope, Exit.void)
++    const stale = yield* invoke(snapshot, 'return await tools.fixture.lookup_2499({})')
++    expect(stale.output?.error).toBe(true)
++    expect(client.sessions).toHaveLength(1)
++    // Refresh is explicit: a revoked operation cannot be found in the next snapshot.
++    yield* registered("fixture_lookup_2499", false)
++    const fresh = yield* registry.snapshot(rules)
++    expect(CodeModeCatalog.summarize(fresh.codeModeCatalog ?? { tools: [] }).total).toBe(0)
++    const initialBytes = Buffer.byteLength(initial)
++    const discoveryBytes = Buffer.byteLength(discovery.output!.output) + Buffer.byteLength(exact.output!.output)
++    const observedBytes = initialBytes + discoveryBytes + Buffer.byteLength(allowed.output!.output) +
++      Buffer.byteLength(denied.output!.output) + Buffer.byteLength(stale.output!.output)
++    console.log("N12 fixture UTF-8 bytes", JSON.stringify({ initialBytes, discoveryBytes, observedBytes }))
++    expect(observedBytes).toBeGreaterThan(initialBytes)
++  }), { timeout: 60000 },
++)
++
++it.live("attaches a client MCP server and routes its tools with the session", () =>
+   Effect.gen(function* () {

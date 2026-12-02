@@ -85,7 +85,7 @@ diff --git a/packages/core/test/n11-selected-skills.test.ts b/packages/core/test
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/test/n11-selected-skills.test.ts
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,44 @@
 +import { expect } from "bun:test"
 +import { createHash } from "node:crypto"
 +import { Effect } from "effect"
@@ -94,6 +94,8 @@ new file mode 100644
 +import { AbsolutePath } from "@opencode/core/schema"
 +import { parseSnapshot, isSelected } from "@opencode/core/skill/selected"
 +import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
++import { LayerNode } from "@opencode/util/effect/layer-node"
++import { Location } from "@opencode/core/location"
 +import { readInitial } from "./lib/instructions"
 +import { it } from "./lib/effect"
 +const markdown = "---\nname: Review\ndescription: Review code\n---\nSelected instructions"
@@ -124,7 +126,9 @@ new file mode 100644
 +    yield* skills.transform((editor) => editor.add(selected))
 +    expect((yield* skills.get(selected.id))?.content).toBe("Native content")
 +    expect((yield* skills.get(Skill.ID.make("review")))?.content).toBe("Native content")
-+  }).pipe(Effect.provide(AppNodeBuilder.build(SkillInstructions.node))),
++  }).pipe(Effect.provide(AppNodeBuilder.build(LayerNode.group([Skill.node, SkillInstructions.node]), [
++    Location.node.replace(Location.boundNode({ directory: AbsolutePath.make("/fixture") })),
++  ]))),
 +)
 diff --git a/packages/core/src/config/plugin/skill.ts b/packages/core/src/config/plugin/skill.ts
 --- a/packages/core/src/config/plugin/skill.ts

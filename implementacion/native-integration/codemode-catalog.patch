@@ -1,7 +1,7 @@
 diff --git a/packages/core/src/codemode/instructions.ts b/packages/core/src/codemode/instructions.ts
 --- a/packages/core/src/codemode/instructions.ts
 +++ b/packages/core/src/codemode/instructions.ts
-@@ -24,3 +24,18 @@
+@@ -24,3 +24,19 @@
  
 -const UPDATE_BUDGET = 1_000
 +const UPDATE_BUDGET = 1_000
@@ -15,19 +15,20 @@ diff --git a/packages/core/src/codemode/instructions.ts b/packages/core/src/code
 +  "# Code Mode\n\nUse the native `execute` tool for JavaScript composition. " +
 +  "Discover the current available catalog using the global `search(...)` function inside `execute`. " +
 +  "Do not guess paths or reuse stale search results after a catalog change. " +
++  "Use each returned path as the complete call expression, never as tools[path]. Pages contain at most 32 results; use next.offset. " +
 +  "Call exact returned paths and signatures through `tools`. Other direct tools remain direct calls.\n\n- " +
 +  searchSignature
 +
 +const largeInventory = (catalog: CodeModeCatalog.Summary) =>
 +  catalog.total > INLINE_TOOL_LIMIT || catalog.namespaces.length > INLINE_TOOL_LIMIT
  
-@@ -30,3 +45,4 @@
+@@ -30,3 +46,4 @@
  
 -  const tools = catalog.namespaces.flatMap((namespace) => {
 +  if (largeInventory(catalog)) return discoveryOnly()
 +  const tools = catalog.namespaces.flatMap((namespace) => {
      return [CodeModeCatalog.namespaceLine(namespace), ...namespace.entries.map((entry) => entry.line)]
-@@ -34,5 +50,6 @@
+@@ -34,5 +51,6 @@
  
 -  return `${prompt(!complete(catalog))}
 +  const text = `${prompt(!complete(catalog))}
@@ -35,14 +36,14 @@ diff --git a/packages/core/src/codemode/instructions.ts b/packages/core/src/code
  ${tools.join("\n")}`
 +  return byteLength(text) > INLINE_BYTES ? discoveryOnly() : text
  }
-@@ -50,3 +67,5 @@
+@@ -50,3 +68,5 @@
  ${render(current)}`
 -  if (current.total === 0 || previous.total === 0) return replacement
 +  if (current.total === 0 || previous.total === 0) return replacement
 +  // A replacement invalidates old listings; the live runtime enforces permissions.
 +  if (render(previous) === discoveryOnly() || render(current) === discoveryOnly()) return replacement
  
-@@ -130,3 +149,3 @@
+@@ -130,3 +150,3 @@
    const delta = parts.join("\n\n")
 -  if (delta.length < replacement.length) return delta
 +  if (byteLength(delta) <= 4000 && delta.length < replacement.length) return delta

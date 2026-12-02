@@ -208,11 +208,13 @@ def launch(options, check_runtime):
         raise ValueError("N11 requires selected skill documents and explicit disclosure approval")
     if os.environ.get("CLI_OPEN_N11_SNAPSHOT") is not None:
         raise ValueError("N11 snapshot must be created by the trusted launcher")
-    if selected_skills and (profile or local_profile or account_launcher or account_chat or account_test
+    source_candidate = bool(selected_skills or getattr(options, "native_code_mode", False))
+    if source_candidate and (profile or local_profile or account_launcher or account_chat or account_test
                             or native_composer or preview_chat_page or getattr(options, "native_only", False)):
-        raise ValueError("N11 selected skills require the native source TUI")
-    if selected_skills and getattr(options, "native_budget_profile", None) is None:
-        if getattr(options, "native_review_plan", None) is not None or os.environ.get("CLI_OPEN_N09_PROFILE") is not None:
+        raise ValueError("N11/N12 require the native source TUI")
+    if source_candidate and getattr(options, "native_budget_profile", None) is None:
+        if (getattr(options, "native_review_plan", None) is not None or os.environ.get("CLI_OPEN_N09_PROFILE") is not None
+                or os.environ.get("CLI_OPEN_N10_HOST") is not None):
             raise ValueError("N09/N10 cannot fall back to the unbound N11 TUI")
         return runpy.run_path(str(ROOT / "implementacion/native-integration/n09/runtime.py"))["launch_selected"](options, project)
     if (getattr(options, "native_review_plan", None) is not None

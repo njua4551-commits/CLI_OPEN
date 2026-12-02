@@ -231,6 +231,7 @@ def main(argv=None, *, local_stage=False):
     tui.add_argument("--native-review-plan", type=Path, help="Explicit owner-only N10 one-shot review plan; requires --native-budget-profile")
     tui.add_argument("--native-selected-skill", type=Path, action="append", default=[], metavar="SKILL.md",
                      help="Snapshot an explicitly selected skill into the native registry")
+    tui.add_argument("--native-code-mode", action="store_true", help="Use the prepared native source runtime with progressive MCP discovery")
     tui.add_argument("--approve-native-skills", action="store_true",
                      help="Approve disclosure of selected skill content when explicitly activated")
     tui_mode.add_argument("--native-only", action="store_true",

@@ -162,7 +162,7 @@ def native_budget_candidate(bun):
     """Check the exact pin; execute the candidate only in disposable hosted CI."""
     sdk = ROOT / ".fase1/opencode"
     patches = [str(ROOT / "implementacion/native-integration" / name) for name in
-               ("n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch", "n10-native-review.patch", "n11-selected-skills.patch")]
+               ("n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch", "n10-native-review.patch", "n11-selected-skills.patch", "codemode-catalog.patch", "codemode-execution.patch", "n12-mcp-discovery.patch")]
     if not (sdk / ".git").exists():
         print("SKIP N09 candidate patch: Git SDK checkout unavailable", flush=True)
         return
@@ -211,6 +211,13 @@ def native_budget_candidate(bun):
                            check=True, timeout=120)
             subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tests/n09-cli-startup.py"),
                             str(bun), str(sdk)], cwd=ROOT, check=True, timeout=160)
+            subprocess.run([str(bun), "test", "test/codemode.test.ts", "test/codemode/instructions.test.ts",
+                            "test/plugin/mcp-codemode-defaults.test.ts"], cwd=sdk / "packages/core",
+                           env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=180)
+            subprocess.run([str(bun), "test", "--test-name-pattern", "N12", "test/mcp-attach.test.ts"],
+                           cwd=sdk / "packages/core", env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=180)
             subprocess.run([str(bun), "test", "test/n11-selected-skills.test.ts"], cwd=sdk / "packages/core",
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
                            check=True, timeout=120)
