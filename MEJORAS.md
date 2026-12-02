@@ -22,6 +22,8 @@ Esta es la única matriz operativa por funcionalidad; [ESTADO](ESTADO.md) resume
 
 | Stage 2 Block 13 — intelligent quality evidence / N05/N10/N16/N17 | Candidate: ordinary TUI observes bounded native current-turn edit/write/patch and snapshot evidence, recognizable native validator exit results, unknown/interrupted results, incomplete plan, step/tool errors and ordering after last recorded change; automatic notice and read-only Settings review; optional native prompt guidance for requirement/diff/API/dependency/config validation. | Qualify exact-pin CI and live TUI. No semantic acceptance proof, current worktree verification, dependency/API scanner, test coverage guarantee or ordinary automatic correction. Existing authorized isolated N10 review remains separate. |
 
+| Stage 2 Block 14 — reviewed project patterns / N04/N05/N16/N17 | Candidate: native cached canonical validator zero-exit and repeated typed error suggestions; operator-reviewed convention, architecture, implementation, build/test, solution, recurrent error and decision notes with mandatory referenced file hashes, 1–90-day retention and local inventory/deletion. Same N04 store, ranking, consent and final disclosure gate; no raw history persistence. | Qualify exact CI, native menu and consented automatic retrieval; file hashes invalidate referenced changes, not every Git revision or external dependency. No autonomous persistence, automatic command execution, guaranteed secret detection or proof that a reviewed note is true. |
+
 ## N01–N18 — alcance obligatorio
 
 Todas las filas globales siguen PARCIAL hasta satisfacer su contrato completo. La segunda columna indica qué avances no se deben repetir; la tercera es el trabajo residual.

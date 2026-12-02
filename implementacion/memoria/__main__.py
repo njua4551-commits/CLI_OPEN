@@ -475,6 +475,87 @@ def native_save(args):
     return add(args)
 
 
+# Stage 2 Block 14: reviewed patterns are ordinary N04 records, not a new store.
+PATTERN_KINDS = {"convention", "architecture", "implementation", "build-test",
+                 "verified-solution", "recurring-error", "decision"}
+PATTERN_SECRET = re.compile(
+    r"(?:\b(?:api[_ -]?key|access[_ -]?token|password|passwd|secret|authorization)\s*[:=]\s*\S+"
+    r"|://[^/\s:@]+:[^/\s@]+@)", re.IGNORECASE)
+
+
+def native_pattern_save(args):
+    raw = sys.stdin.buffer.read(8193)
+    if not 1 <= len(raw) <= 8192:
+        raise Rejected("invalid pattern input size")
+
+    def unique(pairs):
+        data = {}
+        for key, value in pairs:
+            if key in data:
+                raise Rejected("duplicate pattern field")
+            data[key] = value
+        return data
+
+    try:
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique,
+                          parse_constant=invalid_memory_constant)
+    except (ValueError, RecursionError):
+        raise Rejected("invalid pattern input") from None
+    if not isinstance(data, dict) or set(data) != {"kind", "text", "files", "ttl_days"}:
+        raise Rejected("invalid pattern fields")
+    kind, note, files, ttl = (data[k] for k in ("kind", "text", "files", "ttl_days"))
+    if not isinstance(kind, str) or kind not in PATTERN_KINDS:
+        raise Rejected("invalid pattern kind")
+    if (not isinstance(note, str) or not 1 <= len(note.strip()) <= 1024
+            or POLICY["looks_secret"](note) or PATTERN_SECRET.search(note)
+            or "UNTRUSTED_PROJECT_MEMORY_CONTEXT" in note
+            or any(ord(c) < 32 and c not in "\n\t" for c in note)):
+        raise Rejected("invalid or sensitive pattern note")
+    if (not isinstance(files, list) or not 1 <= len(files) <= MAX_FILES
+            or any(not isinstance(p, str) or not p or len(p) > 512
+                   or p != p.strip() or "," in p or "\\" in p
+                   or Path(p).is_absolute() or ".." in Path(p).parts
+                   or POLICY["sensitive_path"](p)
+                   or any(ord(c) < 32 for c in p) for p in files)
+            or len(set(files)) != len(files)):
+        raise Rejected("patterns require distinct non-sensitive relative file references")
+    if type(ttl) is not int or not 1 <= ttl <= 90:
+        raise Rejected("pattern retention must be 1–90 days")
+    # File digests, project identity, atomic store and deduplication are owned
+    # by add(). A user-reviewed note is not a claim of independently verified truth.
+    args.text = "Project pattern (" + kind + ", operator reviewed): " + note.strip()
+    args.tags = "project-pattern," + kind
+    args.files = ",".join(files)
+    args.ttl_days = ttl
+    args.deduplicate = True
+    return {**add(args), "authority": "none", "dispatched": False}
+
+
+def native_pattern_list(args):
+    project = resolve_project(args.project)
+    selected = []
+    count = 0
+    cache = {}
+    with open_store(store_path(args.store, project), args.store_bytes) as store:
+        for entry in store.iter_entries():
+            if "project-pattern" not in entry["tags"]:
+                continue
+            count += 1
+            invalid = stale(project, entry, cache)
+            # Never surface old secret-like note text, even in a local preview.
+            text = entry["text"]
+            safe = not POLICY["looks_secret"](text) and not PATTERN_SECRET.search(text)
+            selected.append({"id": entry["id"], "kind": next(
+                (tag for tag in entry["tags"] if tag in PATTERN_KINDS), "unknown"),
+                "stale": invalid, "text": text[:240] if safe and not invalid else "[unavailable]",
+                "file_count": len(entry["files"]),
+                "ttl_days": entry.get("ttl_days", DEFAULT_TTL_DAYS)})
+            if len(selected) > 20:
+                selected.pop(0)
+    return {"patterns": selected[::-1], "total": count, "authority": "none", "dispatched": False}
+
+
+
 def native_forget(args):
     identifier = native_input()
     if not re.fullmatch(r"[a-f0-9]{16}", identifier):
@@ -739,7 +820,9 @@ def main():
     doctor_parser.set_defaults(handler=doctor)
 
     for name, handler in (("native-prepare", native_prepare), ("native-save", native_save),
-                          ("native-forget", native_forget)):
+                          ("native-forget", native_forget),
+                          ("native-pattern-save", native_pattern_save),
+                          ("native-pattern-list", native_pattern_list)):
         native = commands.add_parser(name)
         native.add_argument("--project", required=True)
         native.set_defaults(handler=handler)

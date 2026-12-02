@@ -1,5 +1,9 @@
 # Cambios
 
+## Stage 2 Block 14 candidate (base 037ad4c)
+
+Added reviewed pattern save/list operations to the existing N04 store and local native memory menu; bounded canonical validator and repeated typed error suggestions, category/file-hash/TTL binding, duplicate and credential-like rejection, local inventory and existing deletion. Added Python and TUI tests; adjusted prior routing-only fixture after Block 13 introduced a second intentional notice. No autonomous save, model call or new storage.
+
 ## Stage 2 Block 13 candidate (base 2b69e03)
 
 Added ordinary native quality evidence classifier and terminal notices, Settings toggle/review, deterministic TUI fixtures, and optional compact N16 guidance for requirement/diff/caller/config/dependency and validation checks. Existing native tool permissions and N10 review unchanged. No new dependency, command execution, model call or correction loop.

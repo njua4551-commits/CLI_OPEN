@@ -4,6 +4,8 @@ CLI_OPEN extends OpenCode's native TUI, sessions, models and tools with explicit
 
 ## Native runtime
 
+Stage 2 Block 14 candidate: **Native project memory** includes reviewed project patterns (conventions, architecture, implementation, build/test, solutions, recurrent errors and decisions). Review bounded local suggestions or enter a note, bind current file hashes and choose expiry before explicit save. Inspect latest IDs, forget entries or revoke existing automatic disclosure consent. The same N04 ranking and exact-session/provider/model/destination gate apply; no automatic persistence or command execution.
+
 Stage 2 Block 13 candidate: **Quality evidence** in ordinary CLI_OPEN Settings observes cached native edits, snapshots, conventional validator exits, errors and incomplete plans after execution. Economy enables the notice by default; it never executes a validator or correction. Recorded evidence is not proof of acceptance or the current workspace. Authorized N10 isolated review remains separate. See [qualification](docs/PRUEBAS.md#stage-2-block-13-acceptance).
 
 Stage 2 Block 12 candidate: **Model routing advice** in CLI_OPEN Settings uses the native catalog and cached ordinary root-session history to suggest a next-turn model after execution. Economy mode enables advice by default; choose off/economy/balanced/advanced, an advisory per-step cost ceiling, and optionally an exact preferred provider. No model change or automatic failover is performed. The original native model selector, permissions and N09 admission remain authoritative; estimates are not billing or quota guarantees. See [tests and qualification](docs/PRUEBAS.md#stage-2-block-12-acceptance).

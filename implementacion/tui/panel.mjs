@@ -120,7 +120,7 @@ export function startSupervisor(config, argv, input = "", memory = false) {
         if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("invalid report")
         // Native memory drafts may contain user text. Do not retain an extra
         // report or transcript for these explicitly local operations.
-        if (memory && ["native-prepare", "native-save", "native-forget", "native-consent-grant", "native-consent-status", "native-consent-revoke"].includes(argv[0])) {
+        if (memory && ["native-prepare", "native-save", "native-forget", "native-pattern-save", "native-pattern-list", "native-consent-grant", "native-consent-status", "native-consent-revoke"].includes(argv[0])) {
           resolve({data})
           return
         }
@@ -395,6 +395,45 @@ export function nativeQualityAdvice(context,event) {
   if(!result)return undefined
   if(event&&/failed(?:\.1)?$/.test(event.type)&&!result.findings.includes("native-execution-failed"))result.findings.push("native-execution-failed")
   return result
+}
+
+// Stage 2 Block 14: bounded local evidence suggestions, never automatic persistence.
+export function patternCandidates(history) {
+  if(!Array.isArray(history))return []
+  const allowed=new Set(["npm test","npm run test","npm run lint","npm run build","npm run typecheck","pnpm test","pnpm run lint","pnpm run build","yarn test","bun test","pytest","python3 -m unittest","python3 -m unittest discover","cargo test","cargo check","go test ./...","dotnet test","mvn test","git diff --check"])
+  const counts=new Map(),success=new Set(),out=[]
+  const typed=new Set(["tool.input.invalid","tool.input.missing","tool.input.parse","tool.result-missing","aborted"])
+  for(const message of history.slice(-64)){
+    if(message?.type==="location-switched"||message?.type==="compaction"){counts.clear();success.clear();continue}
+    if(message?.type!=="assistant"||!Array.isArray(message.content))continue
+    for(const part of message.content.slice(0,128)){
+      if(part?.type!=="tool")continue
+      const s=part.state
+      if(s?.status==="error"){
+        const key=s.error?.type
+        if(typed.has(key))counts.set(key,(counts.get(key)??0)+1)
+      }
+      if(part.name!=="shell"||!allowed.has(s?.input?.command))continue
+      const command=s.input.command,m=s.metadata
+      if(s.status==="completed"&&m?.exit===0&&!m.truncated&&!m.timeout&&!m.signal&&!m.killed&&!m.interrupted&&m.status!=="running")
+        success.add(command)
+      else success.delete(command)
+    }
+  }
+  for(const command of [...success].slice(0,5))
+    out.push({kind:"build-test",text:"Observed zero exit for "+command+". Recheck the project configuration and current revision before reuse."})
+  for(const [type,count] of counts)if(count>=2)
+    out.push({kind:"recurring-error",text:"Native error category "+type+" observed "+count+" times in bounded session history. Inspect the current cause before retrying."})
+  return out.slice(0,8)
+}
+
+export function nativePatternCandidates(context) {
+  const route=context.ui?.router?.current?.(),sessions=context.data?.session
+  if(route?.type!=="session")return []
+  const owner=sessions?.get?.(route.sessionID)
+  if(!owner||owner.id!==route.sessionID||owner.parentID||owner.revert||owner.location?.workspaceID!==undefined||
+    owner.location?.directory!==context.options?.project)return []
+  return patternCandidates(sessions.message?.list?.(owner.id))
 }
 
 // Read only the active native session and cached history through the TUI
@@ -1166,6 +1205,8 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       {title:"Prepare a memory-enriched prompt",value:"prepare",description:"Retrieve relevant entries locally; review and manually submit"},
       {title:"Save a memory entry",value:"save",description:"Explicit local persistence; never automatic"},
       {title:"Forget a memory entry",value:"forget",description:"Remove an entry by its exact ID"},
+      {title:"Review and save project pattern",value:"pattern-save",description:"Review suggested evidence or enter a convention; bind to files and expiry"},
+      {title:"Inspect saved project patterns",value:"pattern-list",description:"Local latest 20 entries, validity and deletion IDs"},
       ...(consentAvailable?[
         {title:"Authorize automatic memory for this session",value:"grant",description:"One hour, exact provider/model/HTTP destination; relevant notes and optional path hints"},
         {title:"Automatic memory consent status",value:"status",description:"Inspect the current local grant; no model request"},
@@ -1174,6 +1215,45 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       {title:"Back",value:"back"},
     ])
     if(choice==="back")return
+    if(choice==="pattern-list"){
+      const result=await run(["native-pattern-list","--project="+project],"",true)
+      if(disposed||nativeMemoryProject(context)!==project)return
+      const rows=result.data?.patterns
+      if(result.data?.authority!=="none"||result.data.dispatched!==false||!Array.isArray(rows)||rows.length>20)
+        throw new Error("Invalid local pattern inventory.")
+      await dialog.alert({title:"Local project patterns",message:
+        "Total: "+String(result.data.total??"unknown")+". Latest 20; use Forget a memory entry with its ID.\n"+
+        (rows.map(r=>clean(String(r.id)+" "+String(r.kind)+" — "+(r.stale?"stale":"current file hashes")+
+          "; "+String(r.file_count)+" files; TTL "+String(r.ttl_days)+" days\n"+String(r.text))).join("\n\n")||"No saved patterns.")})
+      return
+    }
+    if(choice==="pattern-save"){
+      const suggestions=nativePatternCandidates(context)
+      const selected=await select("Review a local pattern before saving",[
+        ...suggestions.map((r,i)=>({title:r.text,value:"candidate-"+i,description:r.kind+"; historical evidence only"})),
+        {title:"Write an operator-reviewed pattern",value:"manual"},{title:"Back",value:"back"},
+      ])
+      if(selected==="back")return
+      const candidate=selected==="manual"?undefined:suggestions[Number(selected.slice(10))]
+      const kind=candidate?.kind??await select("Project pattern category",
+        ["convention","architecture","implementation","build-test","verified-solution","recurring-error","decision"]
+          .map(value=>({title:value,value})))
+      const text=await ask("Review and edit the pattern","No credentials, raw logs, or permissions. This is a note, not current proof.",candidate?.text)
+      const files=relativeFiles(await ask("Evidence files","Distinct project-relative paths, separated by commas. Current file hashes invalidate this note on change."),false)
+      if(!files.length||files.length>16)throw new Error("A pattern needs 1–16 project file references.")
+      const ttl_days=Number(await select("Pattern retention",[7,30,60,90].map(n=>({title:n+" days",value:String(n)}))))
+      if(bytes(JSON.stringify({kind,text,files,ttl_days}))>8192)throw new Error("Pattern exceeds input bound.")
+      await confirm("Save this reviewed "+kind+" pattern locally for "+ttl_days+" days, bound to "+files.length+
+        " current file hashes? No model request. Automatic retrieval still requires the existing exact-session/provider/destination consent.")
+      if(disposed||nativeMemoryProject(context)!==project||
+        context.ui?.router?.current?.()?.type!==route?.type||
+        context.ui?.router?.current?.()?.sessionID!==sessionID)throw new Error("Native project or session changed; no pattern saved.")
+      const result=await run(["native-pattern-save","--project="+project],JSON.stringify({kind,text,files,ttl_days}),true)
+      if(disposed||nativeMemoryProject(context)!==project)return
+      if(result.data?.authority!=="none"||result.data.dispatched!==false)throw new Error("Invalid local pattern result.")
+      await dialog.alert({title:"Local project pattern",message:"Stored entry ID: "+clean(result.data.stored??"unknown")+". No model request."})
+      return
+    }
     if(["grant","status","revoke"].includes(choice)){
       if(!consentAvailable)throw new Error("Open a session in the patched native TUI first.")
       const stillCurrent=()=>!disposed&&nativeMemoryProject(context)===project&&

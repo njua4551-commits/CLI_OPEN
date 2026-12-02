@@ -1,8 +1,8 @@
 # Continue CLI_OPEN — current handoff
 
-## Stage 2 Block 13 handoff
+## Stage 2 Block 14 handoff
 
-Blocks 9–13 are implementation candidates. Ordinary quality evidence uses native history, structured shell metadata and snapshot/todo results; existing isolated N10 remains the authority for guarded validation and correction. See MEJORAS.md and docs/PRUEBAS.md for residuals and qualification. Next requested increment: Stage 2 Block 14 (project pattern learning), only after operator request. Reuse existing N04 consent, retention, project scope and native history; no unapproved disclosure, permissions or automatic persistence of secrets. F8 remains gated.
+Blocks 9–14 are implementation candidates. Reviewed project patterns reuse existing N04 storage, file-hash invalidation, TTL, ranking, deletion and scoped disclosure; no autonomous persistence. See MEJORAS.md and docs/PRUEBAS.md for residuals and qualification. Next requested increment: Stage 2 Block 15 (smart skills/workflows), only after operator request. Reuse native skills, MCP discovery and permission boundaries; no unapproved installation or execution. F8 remains gated.
 
 Read [AGENTS.md](AGENTS.md), [ESTADO.md](ESTADO.md), [MEJORAS.md](MEJORAS.md) and the [mandatory N01–N18 contract](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre). Confirm current HEAD, effective runtime and local changes; work on authorized residuals only. Do not restart Phase 0 or reimplement verified work.
 

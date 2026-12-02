@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { registerPanel, formatRequestMeasurement, formatLocalPromptMeasurement, adviseModels, routingPreferences, routeRequirements, routeCatalog, nativeRouteAdvice, qualityIntent, validatorCommand, qualityEvidence, nativeQualityAdvice } from "../implementacion/tui/panel.mjs"
+import { registerPanel, formatRequestMeasurement, formatLocalPromptMeasurement, adviseModels, routingPreferences, routeRequirements, routeCatalog, nativeRouteAdvice, qualityIntent, validatorCommand, qualityEvidence, nativeQualityAdvice, patternCandidates, nativePatternCandidates } from "../implementacion/tui/panel.mjs"
 
 function fixture(action, prompts = [], selections = [], approvals = [], recommendation = "ok", resultData = undefined, displayOptions = {}) {
   const calls = [], alerts = [], toasts = [], handoffs = []
@@ -822,7 +822,7 @@ test("stage 2 block 12 ordinary terminal event produces advice only and disposes
   let listener,removed=false
   const dataFixture={
     listen:cb=>{listener=cb;return ()=>{removed=true}},
-    session:{get:()=>session,message:{list:()=>[{type:"user",id:"u",text:"Implement and test"},{type:"assistant",model:ref,time:{created:100,firstToken:150}}]}},
+    session:{get:()=>session,message:{list:()=>[{type:"user",id:"u",text:"Hello"},{type:"assistant",model:ref,time:{created:100,firstToken:150}}]}},
     location:{model:{list:()=>[{id:"free",providerID:"p",enabled:true,status:"active",capabilities:{tools:true,input:["text"],output:["text"]},limit:{context:32000,output:8192},cost:[{input:0,output:0,cache:{read:0,write:0}}],variants:[]}]}},
   }
   const x=fixture([],[],[],[],"ok",undefined,{nativeExtension:true,nativePolicy:{economy:true},routeFixture:{type:"session",sessionID:session.id},dataFixture})
@@ -884,4 +884,20 @@ test("stage 2 block 13 ordinary terminal notice never starts validation or corre
   listener({details:{id:"evt_q2",type:"session.execution.succeeded",data:{sessionID:session.id}}})
   assert.equal(x.toasts.length,1)
   await x.dispose()
+})
+
+test("stage 2 block 14 pattern suggestions are canonical and never persist automatically",()=>{
+  const shell=(command,exit=0,extra={})=>({type:"tool",name:"shell",state:{status:"completed",input:{command},metadata:{exit,...extra}}})
+  const error=type=>({type:"tool",name:"read",state:{status:"error",error:{type}}})
+  const history=(...content)=>[{type:"assistant",content}]
+  assert.equal(patternCandidates(history(shell("npm test"))).length,1)
+  assert.equal(patternCandidates(history(shell("npm test",1))).length,0)
+  assert.equal(patternCandidates(history(shell("npm test",0,{truncated:true}))).length,0)
+  assert.equal(patternCandidates(history(shell("npm test --token abc"))).length,0)
+  assert.equal(patternCandidates(history(shell("npm test"),shell("npm test",1))).length,0)
+  assert.equal(patternCandidates(history(error("aborted"),error("aborted")))[0].kind,"recurring-error")
+  assert.equal(patternCandidates(history(error("aborted"))).length,0)
+  assert.equal(patternCandidates(history(error("unknown raw error"),error("unknown raw error"))).length,0)
+  assert.equal(patternCandidates([...history(shell("npm test")),{type:"location-switched"}]).length,0)
+  assert.equal(patternCandidates([...history(shell("npm test")),{type:"compaction"}]).length,0)
 })
