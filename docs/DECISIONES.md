@@ -637,3 +637,8 @@ Use the pinned CodeMode.make construction limits; RunOptions.limits exists in th
 ## N09 native family ledger increment
 
 Existing gateway/task_ledger.py remains owner of transactions and private POSIX state. NativeFamily opt-in scope fingerprint and native reservation methods extend it without changing supervised admission. Root and one child, exact destination allowlist, request/effect caps and unresolved-operation denial, no release of reserved output, no replay. Trusted host must verify scope/destination/attempt and terminal usage. Pinned SessionModelRequest HTTP handler and SessionModelTransport sendText are candidate boundaries, not yet patched; include fallback, retry, auxiliary calls and tools/extensions. Do not use session hooks as admission. N09 not active, no provider inference, no auto delegation.
+
+
+## N10 candidate increment
+
+N10 candidate adapter `implementacion/supervisor/native_review.py` reuses candidate_validation.validate, checks declared session ID and expected Git base, projects exit status and digest evidence, and denies all correction retries. Not wired to native Session/Job/Worktree, not activated or tested. Trusted host identity and operator-bound command approval remain required; N09 blocks retries. No inference or credential changes. Next: complete N10 native wiring and tests before advancing.
