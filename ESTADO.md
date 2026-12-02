@@ -1,5 +1,9 @@
 # Native integration — current handoff
 
+## N10 latest checkpoint — partial
+
+N10 candidate adapter `implementacion/supervisor/native_review.py` reuses candidate_validation.validate, checks declared session ID and expected Git base, projects exit status and digest evidence, and denies all correction retries. Not wired to native Session/Job/Worktree, not activated or tested. Trusted host identity and operator-bound command approval remain required; N09 blocks retries. No inference or credential changes. Next: complete N10 native wiring and tests before advancing.
+
 Latest implementation checkpoint: N09 native family ledger increment, following `f8691a4`. Durable admission primitives implemented but not connected to native transport or tested. Read [CONTINUAR.md](CONTINUAR.md) for N10 and [INTEGRACION_NATIVA.md](docs/INTEGRACION_NATIVA.md) for gates. Verify actual main head and CI. N09 remains a blocking dependency.
 
 ---
