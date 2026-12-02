@@ -197,6 +197,16 @@ def native_budget_candidate(bun):
                             "test/session-model-transport.test.ts"], cwd=sdk / "packages/core",
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
                            check=True, timeout=120)
+            subprocess.run([str(bun), "test", "--test-name-pattern", "N09",
+                            "test/aisdk.test.ts"], cwd=sdk / "packages/core",
+                           env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=120)
+            subprocess.run([str(bun), "test", "test/n09-compaction.test.ts"],
+                           cwd=sdk / "packages/ai",
+                           env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=120)
+            subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tests/n09-cli-startup.py"),
+                            str(bun), str(sdk)], cwd=ROOT, check=True, timeout=120)
             subprocess.run([str(bun), "test", "test/n09-host.test.ts"], cwd=sdk / "packages/server",
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true",
                                 "CLI_OPEN_N09_TEST_ROOT": str(ROOT),

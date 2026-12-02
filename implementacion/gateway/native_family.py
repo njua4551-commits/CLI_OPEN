@@ -61,8 +61,8 @@ class NativeFamily:
 
     def member(self, ancestry, location_digest):
         # Root-to-leaf chain must be resolved from native storage by the host,
-        # never taken from model text or headers. One child level initially.
-        if (not isinstance(ancestry, (tuple, list)) or not 1 <= len(ancestry) <= 2
+        # never taken from model text or headers. Bound depth and reject cycles.
+        if (not isinstance(ancestry, (tuple, list)) or not 1 <= len(ancestry) <= 8
                 or any(not isinstance(s, str) or not SESSION.fullmatch(s) for s in ancestry)
                 or ancestry[0] != self.root or len(set(ancestry)) != len(ancestry)
                 or location_digest != self.location_digest):

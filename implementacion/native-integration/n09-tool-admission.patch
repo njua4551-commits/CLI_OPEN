@@ -2,7 +2,7 @@ diff --git a/packages/core/src/native-budget.ts b/packages/core/src/native-budge
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/native-budget.ts
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,95 @@
 +// CLI_OPEN N09 candidate. No default activation; trusted host supplies the owner and native store.
 +import { Tool } from "@opencode/schema/tool"
 +import { Hash } from "@opencode/util/hash"
@@ -52,11 +52,19 @@ new file mode 100644
 +    const session = yield* binding.lookup(sessionID)
 +    if (!session || session.id !== sessionID) return yield* denied()
 +    const location = locationDigest(session)
-+    if (!session.parentID) return { ancestry: [session.id], locationDigest: location } satisfies Scope
-+    const parent = yield* binding.lookup(session.parentID)
-+    if (!parent || parent.id !== session.parentID || parent.id === session.id || parent.parentID ||
-+        locationDigest(parent) !== location) return yield* denied()
-+    return { ancestry: [parent.id, session.id], locationDigest: location } satisfies Scope
++    const ancestry: string[] = []
++    const seen = new Set<string>()
++    let current = session
++    while (true) {
++      if (seen.has(current.id) || ancestry.length >= 8 || locationDigest(current) !== location)
++        return yield* denied()
++      seen.add(current.id)
++      ancestry.unshift(current.id)
++      if (!current.parentID) return { ancestry, locationDigest: location } satisfies Scope
++      const parent = yield* binding.lookup(current.parentID)
++      if (!parent || parent.id !== current.parentID) return yield* denied()
++      current = parent
++    }
 +  })
 +
 +export const authorizeScope = (binding: Binding, sessionID: SessionSchema.ID) =>
@@ -993,7 +1001,7 @@ diff --git a/packages/core/test/tool-registry.test.ts b/packages/core/test/tool-
  import type { Info } from "@opencode/schema/tool"
  import { LayerNode } from "@opencode/util/effect/layer-node"
  import { codeModeListings, executeTool, toolDefinitions, toolNodeReplacements } from "./lib/tool"
-@@ -1379,3 +1382,125 @@
+@@ -1379,3 +1382,147 @@
      }),
    )
  })
@@ -1119,3 +1127,25 @@ diff --git a/packages/core/test/tool-registry.test.ts b/packages/core/test/tool-
 +    }),
 +  )
 +})
++
++it.effect("N09 resolves nested native session ancestry and rejects cycles or location changes", () =>
++  Effect.gen(function* () {
++    const root = Session.ID.make("ses_root")
++    const child = Session.ID.make("ses_child")
++    const leaf = Session.ID.make("ses_leaf")
++    const info = (id: SessionSchema.ID, parentID?: SessionSchema.ID, directory = "/fixture") =>
++      ({ id, parentID, projectID: "fixture", location: { directory } }) as unknown as SessionSchema.Info
++    const rows = new Map([[root, info(root)], [child, info(child, root)], [leaf, info(leaf, child)]])
++    const binding = {
++      lookup: (id: SessionSchema.ID) => Effect.succeed(rows.get(id)),
++      owner: { reserveEffect: async () => 1, settleEffect: async () => undefined },
++    }
++    expect((yield* NativeBudget.resolveScope(binding, leaf)).ancestry).toEqual([root, child, leaf])
++    rows.set(root, info(root, leaf))
++    expect(Exit.isFailure(yield* NativeBudget.resolveScope(binding, leaf).pipe(Effect.exit))).toBe(true)
++    rows.set(root, info(root, undefined, "/other"))
++    expect(Exit.isFailure(yield* NativeBudget.resolveScope(binding, leaf).pipe(Effect.exit))).toBe(true)
++    rows.delete(root)
++    expect(Exit.isFailure(yield* NativeBudget.resolveScope(binding, leaf).pipe(Effect.exit))).toBe(true)
++  }),
++)

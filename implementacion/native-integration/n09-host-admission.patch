@@ -3116,3 +3116,490 @@ new file mode 100644
 +    expect(unscoped.status).toBe(503)
 +  }).pipe(Effect.scoped),
 +)
+diff --git a/packages/core/src/session/generate.ts b/packages/core/src/session/generate.ts
+--- a/packages/core/src/session/generate.ts
++++ b/packages/core/src/session/generate.ts
+@@ -70,7 +70,8 @@
+       providerID: model.ref.providerID,
+       modelID: model.ref.id,
+     })
+-    const response = yield* llm.generate(prepared.request, prepared.options).pipe(ModelRetry.retry)
++    const generation = llm.generate(prepared.request, prepared.options)
++    const response = yield* (prepared.options.admission ? generation : generation.pipe(ModelRetry.retry))
+     const usage = SessionUsage.record(response.usage, model.cost)
+     yield* bus.publish(SessionEvent.UsageRecorded, { sessionID: selection.session.id, source: "generate", ...usage })
+     return { text: response.text, ...usage }
+diff --git a/packages/core/src/session/title.ts b/packages/core/src/session/title.ts
+--- a/packages/core/src/session/title.ts
++++ b/packages/core/src/session/title.ts
+@@ -4,171 +4,173 @@
+ import { LLMClient, LLMEvent, Message, SystemPart } from "@opencode/ai/effect"
+ import type { Agent } from "@opencode/schema/agent"
+ import { Context, DateTime, Effect, Layer, Stream } from "effect"
+-import { Database } from "../database/database.js"
+-import { Bus } from "../bus.js"
+-import { makeLocationNode } from "@opencode/util/effect/app-node"
+-import { isExactRootFallback } from "@opencode/util/session-title-fallback"
+-import { TextBoundary } from "@opencode/util/text-boundary"
+-import { llmClient } from "../effect/app-node-platform.js"
+-import { SessionContext } from "./context.js"
+-import { SessionEvent } from "./event.js"
+-import { SessionHistory } from "./history.js"
+-import type { SessionRunnerModel } from "./runner/model.js"
+-import { SessionSchema } from "./schema.js"
+-import { SessionUsage } from "./usage.js"
+-import { SessionStore } from "./store.js"
+-
+-const MAX_LENGTH = 100
+-const MAX_CONTEXT_LENGTH = 8_000
+-const MAX_FIRST_MESSAGE_LENGTH = 2_000
+-const titleChanged = Symbol("Session title changed")
+-
+-export interface Interface {
+-  /** Generates an initial title or regenerates one from bounded conversation history. */
+-  readonly generate: (sessionID: SessionSchema.ID) => Effect.Effect<void>
+-}
+-
+-export class Service extends Context.Service<Service, Interface>()("@opencode/SessionTitle") {}
+-
+-const truncate = (value: string) =>
+-  value.length <= MAX_LENGTH ? value : `${TextBoundary.head(value, MAX_LENGTH - 3)}...`
+-// Framing the input as text to name keeps models from answering or carrying out the request instead.
+-const messagePrompt = (text: string) =>
+-  `Here is the first message of the conversation:\n\n<message>\n${text}\n</message>\n\nReply with only the title.`
+-const conversationPrompt = (text: string) =>
+-  `Here is the conversation so far:\n\n<conversation>\n${text}\n</conversation>\n\nReply with only the title.`
+-export const isUntitled = (session: SessionSchema.Info) =>
+-  isExactRootFallback({
+-    title: session.title,
+-    time: { created: DateTime.toEpochMillis(session.time.created) },
+-  })
+-
+-export const layer = Layer.effect(
+-  Service,
+-  Effect.gen(function* () {
+-    const bus = yield* Bus.Service
+-    const llm = yield* LLMClient.Service
+-    const context = yield* SessionContext.Service
+-    const store = yield* SessionStore.Service
+-    const db = (yield* Database.Service).db
+-
+-    const attempt = Effect.fn("SessionTitle.attempt")(function* (input: {
+-      readonly session: SessionSchema.Info
+-      readonly agent: Agent.Info
+-      readonly text: string
+-      readonly model: SessionRunnerModel.Resolved
+-    }) {
+-      const chunks: Array<{ id: string; text: string }> = []
+-      const commentary = new Set<string>()
+-      let failed = false
+-      let usage: SessionUsage.Recorded | undefined
+-      const recordUsage = Effect.suspend(() =>
+-        usage
+-          ? bus.publish(SessionEvent.UsageRecorded, {
+-              sessionID: input.session.id,
+-              source: "title",
+-              ...usage,
+-            })
+-          : Effect.void,
+-      )
+-      const prepared = yield* context.request.title({
+-        session: input.session,
+-        agent: input.agent.id,
+-        model: input.model,
+-        system: input.agent.system ? [SystemPart.make(input.agent.system)] : [],
+-        messages: [Message.user(input.text)],
+-      })
+-      if (prepared.event.result !== undefined) return prepared.event.result
+-      const metadataKey = prepared.request.model.route.providerMetadataKey ?? prepared.request.model.provider
+-      yield* llm.stream(prepared.request, prepared.options).pipe(
+-        Stream.runForEach((event) => {
+-          // Responses can classify a text block only when it ends; filter after the stream completes.
+-          if (LLMEvent.is.textStart(event) || LLMEvent.is.textDelta(event) || LLMEvent.is.textEnd(event)) {
+-            const phase = event.providerMetadata?.[metadataKey]?.phase
+-            if (phase === "commentary") commentary.add(event.id)
+-            if (phase === "final_answer" || phase === null) commentary.delete(event.id)
+-          }
+-          if (LLMEvent.is.textDelta(event)) chunks.push({ id: event.id, text: event.text })
+-          if (LLMEvent.is.stepFinish(event)) {
+-            const step = SessionUsage.record(event.usage, input.model.cost)
+-            usage = usage ? SessionUsage.add(usage, step) : step
+-          }
+-          return Effect.void
+-        }),
+-        Effect.catchTag("AI.Error", () =>
+-          Effect.sync(() => {
+-            failed = true
+-          }),
+-        ),
+-        Effect.onInterrupt(() => recordUsage.pipe(Effect.asVoid)),
+-      )
+-      yield* recordUsage
+-      if (failed) return
+-      return chunks
+-        .filter((chunk) => !commentary.has(chunk.id))
+-        .map((chunk) => chunk.text)
+-        .join("")
+-        .split("\n")
+-        .map((line) => line.trim())
+-        .find((line) => line.length > 0)
+-    })
+-
+-    const generate = Effect.fn("SessionTitle.generate")(function* (sessionID: SessionSchema.ID) {
+-      const session = yield* store.get(sessionID)
+-      if (!session) return
+-      const firstUser = yield* SessionHistory.firstUserMessage(db, session.id)
+-      if (!firstUser) return
+-      const text = !isUntitled(session)
+-        ? yield* store.context(session.id).pipe(
+-            Effect.map((messages) => {
+-              const original = `Original request:\n${TextBoundary.head(firstUser.text, MAX_FIRST_MESSAGE_LENGTH)}`
+-              const recent = messages
+-                .flatMap((message) => {
+-                  if (message.type === "user" && message.id !== firstUser.id) return [`User: ${message.text.trim()}`]
+-                  if (message.type !== "assistant") return []
+-                  const text = message.content
+-                    .flatMap((part) => (part.type === "text" ? [part.text.trim()] : []))
+-                    .filter(Boolean)
+-                    .join("\n")
+-                  return text ? [`Assistant: ${text}`] : []
+-                })
+-                .join("\n\n")
+-              if (!recent) return conversationPrompt(original)
+-              const prefix = `${original}\n\nRecent conversation:\n`
+-              const budget = MAX_CONTEXT_LENGTH - conversationPrompt("").length - prefix.length
+-              return conversationPrompt(`${prefix}${TextBoundary.tail(recent, budget)}`)
+-            }),
+-            Effect.orElseSucceed(() => messagePrompt(firstUser.text)),
+-          )
+-        : messagePrompt(firstUser.text)
+-      const selection = yield* context.selectTitle(session)
+-      if (!selection) return
+-      const title =
+-        (yield* attempt({ session, agent: selection.agent, text, model: selection.selected })) ??
+-        (selection.primary && !isDeepStrictEqual(selection.selected.ref, selection.primary.ref)
+-          ? yield* attempt({ session, agent: selection.agent, text, model: selection.primary })
+-          : undefined)
+-      if (!title) return
+-      const expectedSequence = (yield* Bus.latestSequence(db, sessionID)) + 1
+-      const current = yield* store.get(sessionID)
+-      if (!current || current.title !== session.title || current.title === truncate(title)) return
+-      yield* bus
+-        .publish(
+-          SessionEvent.Renamed,
+-          {
+-            sessionID: session.id,
+-            title: truncate(title),
+-          },
+-          { commit: (sequence) => (sequence === expectedSequence ? Effect.void : Effect.die(titleChanged)) },
+-        )
+-        .pipe(Effect.catchDefect((defect) => (defect === titleChanged ? Effect.void : Effect.die(defect))))
+-    })
+-    return Service.of({ generate })
+-  }),
+-)
+-
+-export const node = makeLocationNode({
+-  service: Service,
+-  layer,
+-  deps: [Bus.node, llmClient, SessionContext.node, SessionStore.node, Database.node],
++import * as NativeBudget from "../native-budget.js"
++import { Database } from "../database/database.js"
++import { Bus } from "../bus.js"
++import { makeLocationNode } from "@opencode/util/effect/app-node"
++import { isExactRootFallback } from "@opencode/util/session-title-fallback"
++import { TextBoundary } from "@opencode/util/text-boundary"
++import { llmClient } from "../effect/app-node-platform.js"
++import { SessionContext } from "./context.js"
++import { SessionEvent } from "./event.js"
++import { SessionHistory } from "./history.js"
++import type { SessionRunnerModel } from "./runner/model.js"
++import { SessionSchema } from "./schema.js"
++import { SessionUsage } from "./usage.js"
++import { SessionStore } from "./store.js"
++
++const MAX_LENGTH = 100
++const MAX_CONTEXT_LENGTH = 8_000
++const MAX_FIRST_MESSAGE_LENGTH = 2_000
++const titleChanged = Symbol("Session title changed")
++
++export interface Interface {
++  /** Generates an initial title or regenerates one from bounded conversation history. */
++  readonly generate: (sessionID: SessionSchema.ID) => Effect.Effect<void>
++}
++
++export class Service extends Context.Service<Service, Interface>()("@opencode/SessionTitle") {}
++
++const truncate = (value: string) =>
++  value.length <= MAX_LENGTH ? value : `${TextBoundary.head(value, MAX_LENGTH - 3)}...`
++// Framing the input as text to name keeps models from answering or carrying out the request instead.
++const messagePrompt = (text: string) =>
++  `Here is the first message of the conversation:\n\n<message>\n${text}\n</message>\n\nReply with only the title.`
++const conversationPrompt = (text: string) =>
++  `Here is the conversation so far:\n\n<conversation>\n${text}\n</conversation>\n\nReply with only the title.`
++export const isUntitled = (session: SessionSchema.Info) =>
++  isExactRootFallback({
++    title: session.title,
++    time: { created: DateTime.toEpochMillis(session.time.created) },
++  })
++
++export const layer = Layer.effect(
++  Service,
++  Effect.gen(function* () {
++    const bus = yield* Bus.Service
++    const llm = yield* LLMClient.Service
++    const context = yield* SessionContext.Service
++    const store = yield* SessionStore.Service
++    const db = (yield* Database.Service).db
++
++    const attempt = Effect.fn("SessionTitle.attempt")(function* (input: {
++      readonly session: SessionSchema.Info
++      readonly agent: Agent.Info
++      readonly text: string
++      readonly model: SessionRunnerModel.Resolved
++    }) {
++      const chunks: Array<{ id: string; text: string }> = []
++      const commentary = new Set<string>()
++      let failed = false
++      let usage: SessionUsage.Recorded | undefined
++      const recordUsage = Effect.suspend(() =>
++        usage
++          ? bus.publish(SessionEvent.UsageRecorded, {
++              sessionID: input.session.id,
++              source: "title",
++              ...usage,
++            })
++          : Effect.void,
++      )
++      const prepared = yield* context.request.title({
++        session: input.session,
++        agent: input.agent.id,
++        model: input.model,
++        system: input.agent.system ? [SystemPart.make(input.agent.system)] : [],
++        messages: [Message.user(input.text)],
++      })
++      if (prepared.event.result !== undefined) return prepared.event.result
++      const metadataKey = prepared.request.model.route.providerMetadataKey ?? prepared.request.model.provider
++      yield* llm.stream(prepared.request, prepared.options).pipe(
++        Stream.runForEach((event) => {
++          // Responses can classify a text block only when it ends; filter after the stream completes.
++          if (LLMEvent.is.textStart(event) || LLMEvent.is.textDelta(event) || LLMEvent.is.textEnd(event)) {
++            const phase = event.providerMetadata?.[metadataKey]?.phase
++            if (phase === "commentary") commentary.add(event.id)
++            if (phase === "final_answer" || phase === null) commentary.delete(event.id)
++          }
++          if (LLMEvent.is.textDelta(event)) chunks.push({ id: event.id, text: event.text })
++          if (LLMEvent.is.stepFinish(event)) {
++            const step = SessionUsage.record(event.usage, input.model.cost)
++            usage = usage ? SessionUsage.add(usage, step) : step
++          }
++          return Effect.void
++        }),
++        Effect.catchTag("AI.Error", () =>
++          Effect.sync(() => {
++            failed = true
++          }),
++        ),
++        Effect.onInterrupt(() => recordUsage.pipe(Effect.asVoid)),
++      )
++      yield* recordUsage
++      if (failed) return
++      return chunks
++        .filter((chunk) => !commentary.has(chunk.id))
++        .map((chunk) => chunk.text)
++        .join("")
++        .split("\n")
++        .map((line) => line.trim())
++        .find((line) => line.length > 0)
++    })
++
++    const budgetHost = yield* NativeBudget.hostBinding
++    const generate = Effect.fn("SessionTitle.generate")(function* (sessionID: SessionSchema.ID) {
++      const session = yield* store.get(sessionID)
++      if (!session) return
++      const firstUser = yield* SessionHistory.firstUserMessage(db, session.id)
++      if (!firstUser) return
++      const text = !isUntitled(session)
++        ? yield* store.context(session.id).pipe(
++            Effect.map((messages) => {
++              const original = `Original request:\n${TextBoundary.head(firstUser.text, MAX_FIRST_MESSAGE_LENGTH)}`
++              const recent = messages
++                .flatMap((message) => {
++                  if (message.type === "user" && message.id !== firstUser.id) return [`User: ${message.text.trim()}`]
++                  if (message.type !== "assistant") return []
++                  const text = message.content
++                    .flatMap((part) => (part.type === "text" ? [part.text.trim()] : []))
++                    .filter(Boolean)
++                    .join("\n")
++                  return text ? [`Assistant: ${text}`] : []
++                })
++                .join("\n\n")
++              if (!recent) return conversationPrompt(original)
++              const prefix = `${original}\n\nRecent conversation:\n`
++              const budget = MAX_CONTEXT_LENGTH - conversationPrompt("").length - prefix.length
++              return conversationPrompt(`${prefix}${TextBoundary.tail(recent, budget)}`)
++            }),
++            Effect.orElseSucceed(() => messagePrompt(firstUser.text)),
++          )
++        : messagePrompt(firstUser.text)
++      const selection = yield* context.selectTitle(session)
++      if (!selection) return
++      const title =
++        (yield* attempt({ session, agent: selection.agent, text, model: selection.selected })) ??
++        (!budgetHost && selection.primary && !isDeepStrictEqual(selection.selected.ref, selection.primary.ref)
++          ? yield* attempt({ session, agent: selection.agent, text, model: selection.primary })
++          : undefined)
++      if (!title) return
++      const expectedSequence = (yield* Bus.latestSequence(db, sessionID)) + 1
++      const current = yield* store.get(sessionID)
++      if (!current || current.title !== session.title || current.title === truncate(title)) return
++      yield* bus
++        .publish(
++          SessionEvent.Renamed,
++          {
++            sessionID: session.id,
++            title: truncate(title),
++          },
++          { commit: (sequence) => (sequence === expectedSequence ? Effect.void : Effect.die(titleChanged)) },
++        )
++        .pipe(Effect.catchDefect((defect) => (defect === titleChanged ? Effect.void : Effect.die(defect))))
++    })
++    return Service.of({ generate })
++  }),
++)
++
++export const node = makeLocationNode({
++  service: Service,
++  layer,
++  deps: [Bus.node, llmClient, SessionContext.node, SessionStore.node, Database.node, NativeBudget.node],
+ })
+diff --git a/packages/core/test/aisdk.test.ts b/packages/core/test/aisdk.test.ts
+--- a/packages/core/test/aisdk.test.ts
++++ b/packages/core/test/aisdk.test.ts
+@@ -1271,3 +1271,55 @@
+     expect(error.message).toBe("Provider request failed with HTTP 502")
+   }),
+ )
++
++it.effect("N09 AI SDK reserves before custom fixture fetch and disables redirects", () =>
++  Effect.gen(function* () {
++    const observed: string[] = []
++    const resolved = yield* compatibleModel(Object.assign(async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
++      observed.push("dispatch")
++      expect(init?.redirect).toBe("error")
++      return new Response(chatChunk("bound").replace("data: [DONE]", "data: " + JSON.stringify({
++        id: "response-1", object: "chat.completion.chunk", created: 0, model: "api-model",
++        choices: [], usage: { prompt_tokens: 4, completion_tokens: 1, total_tokens: 5 },
++      }) + "\n\ndata: [DONE]"), { headers: { "content-type": "text/event-stream" } })
++    }, { preconnect: fetch.preconnect }))
++    const result = yield* LLMClient.generate(ai.request({ model: resolved, prompt: "Hello", maxTokens: 8 }), {
++      admission: () => Effect.succeed({
++        reserve: (wire) => Effect.sync(() => {
++          observed.push("reserve")
++          expect(wire.url).toBe("https://example.test/v1/chat/completions")
++          const body = JSON.parse(new TextDecoder().decode(wire.bytes))
++          expect(body.model).toBe("api-model")
++          expect(body.max_tokens).toBe(8)
++        }),
++        settle: (usage) => Effect.sync(() => {
++          observed.push("settle")
++          expect(usage?.inputTokens).toBe(4)
++          expect(usage?.outputTokens).toBe(1)
++        }),
++        abort: Effect.sync(() => { observed.push("abort") }),
++      }),
++    }).pipe(Effect.provide(client))
++    expect(result.text).toBe("bound")
++    expect(observed).toEqual(["reserve", "dispatch", "settle"])
++  }),
++)
++
++it.effect("N09 AI SDK denial stops before the fixture fetch", () =>
++  Effect.gen(function* () {
++    let calls = 0
++    const resolved = yield* compatibleModel(Object.assign(async () => {
++      calls++
++      return new Response(chatChunk("unexpected"))
++    }, { preconnect: fetch.preconnect }))
++    yield* LLMClient.generate(ai.request({ model: resolved, prompt: "Hello", maxTokens: 8 }), {
++      admission: () => Effect.succeed({
++        reserve: () => Effect.fail(new AIError({ reason: new InvalidRequestError({ message: "denied" }) })),
++        settle: () => Effect.die("must not settle"),
++        abort: Effect.void,
++      }),
++    }).pipe(Effect.provide(client), Effect.flip)
++    expect(calls).toBe(0)
++  }),
++)
++
+diff --git a/packages/ai/test/n09-compaction.test.ts b/packages/ai/test/n09-compaction.test.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/ai/test/n09-compaction.test.ts
+@@ -0,0 +1,66 @@
++import { expect } from "bun:test"
++import { Effect } from "effect"
++import { ai, AIError, InvalidRequestError } from "../src/effect.js"
++import { LLMClient } from "../src/route/client.js"
++import { OpenAI } from "../src/providers.js"
++import { it } from "./lib/effect.js"
++import { dynamicResponse } from "./lib/http.js"
++import { sseEvents } from "./lib/sse.js"
++
++const model = OpenAI.configure({ apiKey: "fixture", baseURL: "https://provider.test/v1" }).responses("fixture")
++const request = ai.request({ model, prompt: "hello", maxTokens: 8 })
++const denied = () => new AIError({ reason: new InvalidRequestError({ message: "unbounded compact" }) })
++
++it.effect("N09 endpoint compaction without wire output cap is refused before dispatch", () =>
++  Effect.gen(function* () {
++    let calls = 0
++    yield* LLMClient.compact(request, {
++      admission: () => Effect.succeed({
++        reserve: (wire) => Effect.gen(function* () {
++          const body = JSON.parse(new TextDecoder().decode(wire.bytes))
++          if (typeof body.max_output_tokens !== "number") return yield* denied()
++        }),
++        settle: () => Effect.die("must not settle"),
++        abort: Effect.void,
++      }),
++    }).pipe(Effect.provide(dynamicResponse((input) => Effect.sync(() => {
++      calls++
++      return input.respond("{}")
++    }))), Effect.flip)
++    expect(calls).toBe(0)
++  }),
++)
++
++it.effect("N09 bounded trigger compaction settles only after validated checkpoint", () =>
++  Effect.gen(function* () {
++    const seen: string[] = []
++    const checkpoint = { type: "compaction", id: "cmp_fixture", encrypted_content: "opaque" }
++    const response = yield* LLMClient.compact(request, {
++      mechanism: "trigger",
++      admission: () => Effect.succeed({
++        reserve: (wire) => Effect.sync(() => {
++          const body = JSON.parse(new TextDecoder().decode(wire.bytes))
++          expect(body.max_output_tokens).toBe(8)
++          expect(body.input.at(-1)).toEqual({ type: "compaction_trigger" })
++          seen.push("reserve")
++        }),
++        settle: (usage) => Effect.sync(() => {
++          expect(usage?.inputTokens).toBe(4)
++          expect(usage?.outputTokens).toBe(2)
++          seen.push("settle")
++        }),
++        abort: Effect.sync(() => { seen.push("abort") }),
++      }),
++    }).pipe(Effect.provide(dynamicResponse((input) => Effect.sync(() => {
++      seen.push("dispatch")
++      return input.respond(sseEvents(
++        { type: "response.created", response: { id: "resp_fixture" } },
++        { type: "response.output_item.done", item: checkpoint, output_index: 0 },
++        { type: "response.completed", response: { id: "resp_fixture", status: "completed",
++          output: [checkpoint], usage: { input_tokens: 4, output_tokens: 2, total_tokens: 6 } } },
++      ), { headers: { "content-type": "text/event-stream" } })
++    }))))
++    expect(response.checkpoint.encrypted).toBe("opaque")
++    expect(seen).toEqual(["reserve", "dispatch", "settle"])
++  }),
++)

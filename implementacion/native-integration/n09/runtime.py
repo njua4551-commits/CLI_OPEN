@@ -23,7 +23,9 @@ PINS = json.loads((ROOT / "implementacion/pins.json").read_text(encoding="utf-8"
 PATCHES = tuple(ROOT / "implementacion/native-integration" / name for name in (
     "n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch"))
 SDK = ROOT / ".fase1/opencode"
-CANDIDATE = ROOT / ".fase1/opencode-n09"
+# Keep previous worktrees intact; every source patch revision has its own verified tree.
+PATCH_ID = hashlib.sha256(b"".join(hashlib.sha256(p.read_bytes()).digest() for p in PATCHES)).hexdigest()
+CANDIDATE = ROOT / ".fase1" / ("opencode-n09-" + PATCH_ID[:16])
 BUN = ROOT / ".fase1" / PINS["bun"]["relative"]
 GIT_ENV = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1",
            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_OPTIONAL_LOCKS": "0"}
@@ -86,7 +88,7 @@ def prepare(*, install_dependencies=False):
         subprocess.run([str(BUN), "install", "--frozen-lockfile"], cwd=CANDIDATE,
                        env=env, check=True, timeout=600)
         verify_tree(CANDIDATE)
-    print("N09 patched source verified; original pinned engine unchanged")
+    print("N09 patched source verified; original pinned engine unchanged: " + CANDIDATE.name)
 
 
 def read_profile(path):

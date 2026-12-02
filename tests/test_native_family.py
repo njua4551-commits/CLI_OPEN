@@ -42,6 +42,27 @@ class NativeFamilyTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "effect budget"):
                     family.reserve_effect(("ses_root",), scope, "e" * 64)
 
+    def test_nested_ancestry_and_cycles(self):
+        scope = "a" * 64
+        target = ("fixture", "chat", "b" * 64)
+        with tempfile.TemporaryDirectory() as directory:
+            with NativeFamily.open(Path(directory) / "task.db", root="ses_root",
+                                   location_digest=scope, targets=[target], requests=2,
+                                   input_bytes=100, output_tokens=20, effects=2, seconds=60,
+                                   create=True) as family:
+                ancestry = ["ses_root", "ses_child", "ses_grandchild"]
+                receipt = family.reserve(ancestry, scope, target=target, kind="generate",
+                                         attempt_key="c" * 64, size=10, tokens=10)
+                self.assertEqual(receipt[1], "ses_grandchild")
+                self.assertTrue(family.settle(receipt, validated_usage=(2, 1)))
+                for invalid in (["ses_root", "ses_child", "ses_root"],
+                                ["ses_other", "ses_grandchild"],
+                                ["ses_root", *[f"ses_{i}" for i in range(8)]]):
+                    with self.assertRaisesRegex(ValueError, "scope"):
+                        family.authorize(invalid, scope)
+                with self.assertRaisesRegex(ValueError, "scope"):
+                    family.authorize(ancestry, "d" * 64)
+
     def test_restart_retains_uncertain_and_profile(self):
         scope = "a" * 64
         target = ("fixture", "chat", "b" * 64)
