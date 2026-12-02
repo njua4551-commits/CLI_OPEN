@@ -21,7 +21,7 @@ import time
 ROOT = Path(__file__).resolve().parents[3]
 PINS = json.loads((ROOT / "implementacion/pins.json").read_text(encoding="utf-8"))
 PATCHES = tuple(ROOT / "implementacion/native-integration" / name for name in (
-    "n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch", "n10-native-review.patch"))
+    "n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch", "n10-native-review.patch", "n11-selected-skills.patch"))
 SDK = ROOT / ".fase1/opencode"
 # Keep previous worktrees intact; every source patch revision has its own verified tree.
 PATCH_ID = hashlib.sha256(b"".join(hashlib.sha256(p.read_bytes()).digest() for p in PATCHES)).hexdigest()
@@ -226,6 +226,8 @@ def launch(options, project):
             json.dump(config, stream, separators=(",", ":"))
         env = dict(os.environ, CLI_OPEN_N09_PROFILE=str(host))
         env.pop("CLI_OPEN_N10_HOST", None)
+        env.pop("CLI_OPEN_N11_SNAPSHOT", None)
+        add_selected_skills(options, project, Path(directory), env)
         if getattr(options, "native_review_plan", None) is not None:
             database = env.get("OPENCODE_DB")
             if not database or not Path(database).is_absolute():
@@ -250,3 +252,36 @@ def launch(options, project):
                              str(entry), "--standalone", "--session", root, str(project)],
                             cwd=CANDIDATE / "packages/cli", env=env,
                             seconds=value["profile"].get("seconds"))
+
+
+def add_selected_skills(options, project, directory, env):
+    paths = getattr(options, "native_selected_skill", [])
+    if not paths:
+        return
+    if not getattr(options, "approve_native_skills", False):
+        raise ValueError("N11 selected skills require explicit context disclosure approval")
+    module = runpy.run_path(str(ROOT / "implementacion/native-integration/n11/snapshot.py"))
+    snapshot, evidence = module["prepare"](paths, project, directory)
+    env["CLI_OPEN_N11_SNAPSHOT"] = str(snapshot)
+    print("N11 approved skill digests: " + json.dumps(evidence, ensure_ascii=True), file=sys.stderr)
+
+
+def launch_selected(options, project):
+    """Opt-in native source TUI, independent of the N09 budget owner."""
+    check_platform()
+    verify_tree(CANDIDATE)
+    if not (CANDIDATE / "node_modules").is_dir():
+        raise ValueError("Prepare the candidate with n09-prepare --install-dependencies first")
+    args = ["--continue"] if options.continue_session else (
+        ["--session", options.session_id] if options.session_id else [])
+    if options.continue_session and options.session_id:
+        raise ValueError("Choose either --continue or --session")
+    with tempfile.TemporaryDirectory(prefix="cli-open-n11-host-") as directory:
+        env = dict(os.environ)
+        for name in ("CLI_OPEN_N09_PROFILE", "CLI_OPEN_N10_HOST", "CLI_OPEN_N11_SNAPSHOT"):
+            env.pop(name, None)
+        add_selected_skills(options, project, Path(directory), env)
+        entry = CANDIDATE / "packages/cli/src/index.ts"
+        return subprocess.run([str(BUN), "--preload", "@opentui/solid/preload", str(entry),
+                               "--standalone", *args, str(project)],
+                              cwd=CANDIDATE / "packages/cli", env=env, check=False).returncode

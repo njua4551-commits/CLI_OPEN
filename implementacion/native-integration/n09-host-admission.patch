@@ -543,7 +543,7 @@ diff --git a/packages/cli/src/services/server-connection.ts b/packages/cli/src/s
 diff --git a/packages/cli/src/server-process.ts b/packages/cli/src/server-process.ts
 --- a/packages/cli/src/server-process.ts
 +++ b/packages/cli/src/server-process.ts
-@@ -46,7 +46,11 @@
+@@ -46,7 +46,19 @@
  })
 
  const processEffect = Effect.fnUntraced(function* (options: Options) {
@@ -552,11 +552,19 @@ diff --git a/packages/cli/src/server-process.ts b/packages/cli/src/server-proces
 +  delete process.env.CLI_OPEN_N09_PROFILE
 +  if (budgetProfile !== undefined && (options.mode !== "stdio" || (options.hostname && options.hostname !== "127.0.0.1")))
 +    return yield* Effect.fail(new Error("N09 requires a private standalone loopback server"))
++  const selectedPath = process.env.CLI_OPEN_N11_SNAPSHOT
++  delete process.env.CLI_OPEN_N11_SNAPSHOT
++  if (selectedPath !== undefined) {
++    if (options.mode !== "stdio" || (options.hostname && options.hostname !== "127.0.0.1"))
++      return yield* Effect.fail(new Error("N11 requires a private standalone loopback server"))
++    yield* Effect.tryPromise({ try: async () => (await import("@opencode/core/skill/selected")).configureSelected(selectedPath),
++      catch: () => new Error("N11 selected skill snapshot rejected") })
++  }
 +  const inherited = process.env.OPENCODE_PTY_HANDOFF
    delete process.env.OPENCODE_PTY_HANDOFF
    const handoff =
      inherited === undefined
-@@ -81,7 +85,12 @@
+@@ -81,7 +93,12 @@
        // Keep a package-manager or curl install replaceable while the service runs; Desktop updates its own copy.
        if (options.mode === "service" && process.platform === "win32" && RetainedImage.installed(global.home))
          yield* RetainedImage.retain(global.cache, "service")
@@ -570,7 +578,7 @@ diff --git a/packages/cli/src/server-process.ts b/packages/cli/src/server-proces
        const environmentPassword = yield* Env.password
        // Keep the lease credential out of the environment inherited by tools.
        if (options.mode === "stdio") {
-@@ -108,8 +117,9 @@
+@@ -108,8 +125,9 @@
            hostname,
            port,
            cors: options.cors ?? config.cors,

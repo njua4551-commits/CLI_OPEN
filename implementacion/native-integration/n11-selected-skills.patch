@@ -1,0 +1,228 @@
+diff --git a/packages/core/src/skill/selected.ts b/packages/core/src/skill/selected.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/core/src/skill/selected.ts
+@@ -0,0 +1,78 @@
++// Immutable operator-selected documents, registered by the existing native skill plugin.
++import { createHash } from "node:crypto"
++import { constants, closeSync, fstatSync, openSync, readSync, realpathSync } from "node:fs"
++import { isAbsolute } from "node:path"
++import { Skill } from "@opencode/schema/skill"
++import { AbsolutePath } from "../schema.js"
++import { SkillFile } from "../config/plugin/skill-file.js"
++import { Effect } from "effect"
++import { Agent } from "../agent.js"
++import { Permission } from "../permission.js"
++import type { Session } from "@opencode/schema/session"
++const PREFIX = "cli-open-selected-"
++const invalid = () => new Error("N11 selected skill snapshot invalid")
++const digest = (value: string) => createHash("sha256").update(value, "utf8").digest("hex")
++type Selection = { directory: string; documents: readonly Skill.Info[] }
++let configured: Selection | undefined
++const selectedPath = (id: string) => "skill://" + id + "/SKILL.md"
++export const isSelected = (skill: Skill.Info) =>
++  /^cli-open-selected-[a-f0-9]{64}$/.test(skill.id) && skill.path === selectedPath(skill.id)
++export function parseSnapshot(value: unknown): Selection {
++  if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid()
++  const item = value as Record<string, unknown>
++  if (Object.keys(item).sort().join(",") !== "directory,skills" ||
++      typeof item.directory !== "string" || !isAbsolute(item.directory) ||
++      !Array.isArray(item.skills) || item.skills.length < 1 || item.skills.length > 4) throw invalid()
++  const seen = new Set<string>()
++  let bytes = 0
++  const documents: Skill.Info[] = []
++  for (const input of item.skills) {
++    if (!input || typeof input !== "object" || Object.keys(input).sort().join(",") !== "digest,id,markdown" ||
++        typeof input.id !== "string" || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(input.id) ||
++        input.id === "opencode" || input.id === "report" || input.id.startsWith(PREFIX) ||
++        seen.has(input.id) || typeof input.markdown !== "string" ||
++        !input.markdown.trim() || input.markdown.includes("\0") ||
++        Buffer.byteLength(input.markdown, "utf8") > 32768 ||
++        typeof input.digest !== "string" || digest(input.markdown) !== input.digest) throw invalid()
++    seen.add(input.id)
++    bytes += Buffer.byteLength(input.markdown, "utf8")
++    if (bytes > 65536) throw invalid()
++    const parsed = SkillFile.parse("/skills", "/skills/" + input.id + "/SKILL.md", input.markdown)
++    if (parsed._tag !== "Parsed" || parsed.skill.id !== input.id || !parsed.skill.content.trim() ||
++        Buffer.byteLength(parsed.skill.name) > 128 ||
++        Buffer.byteLength(parsed.skill.description ?? "") > 512) throw invalid()
++    const id = Skill.ID.make(PREFIX + digest(JSON.stringify([input.id, input.digest])))
++    documents.push(Skill.Info.make({ ...parsed.skill, id, autoinvoke: false,
++      path: AbsolutePath.make(selectedPath(id)) }))
++  }
++  return { directory: item.directory, documents }
++}
++export function configureSelected(path: string) {
++  if (configured || !process.getuid || !isAbsolute(path) || realpathSync(path) !== path) throw invalid()
++  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
++  try {
++    const stat = fstatSync(fd)
++    if (!stat.isFile() || stat.uid !== process.getuid() || (stat.mode & 0o777) !== 0o600 ||
++        stat.nlink !== 1 || stat.size < 2 || stat.size > 524288) throw invalid()
++    const raw = Buffer.alloc(stat.size + 1)
++    let offset = 0
++    while (offset < raw.length) {
++      const n = readSync(fd, raw, offset, raw.length - offset, null)
++      if (!n) break
++      offset += n
++    }
++    if (offset !== stat.size) throw invalid()
++    const value = parseSnapshot(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw.subarray(0, offset))))
++    if (realpathSync(value.directory) !== value.directory) throw invalid()
++    configured = value
++  } finally { closeSync(fd) }
++}
++export const forLocation = (directory: string, workspaceID?: string) =>
++  configured?.directory === directory && workspaceID === undefined ? configured.documents : []
++export const permitted = (session: Session.Info, skill: Skill.Info) => Effect.gen(function* () {
++  if (!isSelected(skill)) return true
++  const agents = yield* Agent.Service
++  const agent = yield* agents.select(session.agent)
++  return !!agent.info && Permission.evaluate("skill", skill.id,
++    Permission.merge(agent.info.permissions, session.permissions ?? [])).effect !== "deny"
++})
+diff --git a/packages/core/test/n11-selected-skills.test.ts b/packages/core/test/n11-selected-skills.test.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/core/test/n11-selected-skills.test.ts
+@@ -0,0 +1,40 @@
++import { expect } from "bun:test"
++import { createHash } from "node:crypto"
++import { Effect } from "effect"
++import { Skill } from "@opencode/core/skill"
++import { SkillInstructions } from "@opencode/core/skill/instructions"
++import { AbsolutePath } from "@opencode/core/schema"
++import { parseSnapshot, isSelected } from "@opencode/core/skill/selected"
++import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
++import { readInitial } from "./lib/instructions"
++import { it } from "./lib/effect"
++const markdown = "---\nname: Review\ndescription: Review code\n---\nSelected instructions"
++const input = { id: "review", markdown, digest: createHash("sha256").update(markdown).digest("hex") }
++const plan = { directory: "/fixture", skills: [input] }
++const native = (id: Skill.ID) => Skill.Info.make({
++  id, name: Skill.Name.make("Native"), description: "Native guidance",
++  path: AbsolutePath.make("/ordinary/SKILL.md"), content: "Native content",
++})
++it.live("N11 digest-bound manual snapshots cannot replace native skills", () =>
++  Effect.gen(function* () {
++    const selected = parseSnapshot(plan).documents[0]!
++    expect(isSelected(selected)).toBe(true)
++    expect(selected.autoinvoke).toBe(false)
++    expect(selected.id).not.toBe(input.id)
++    expect(() => parseSnapshot({ ...plan, skills: [{ ...input, digest: "0".repeat(64) }] })).toThrow()
++    expect(() => parseSnapshot({ ...plan, skills: [input, input] })).toThrow()
++    const skills = yield* Skill.Service
++    yield* skills.transform((editor) => editor.add(native(Skill.ID.make("review"))))
++    yield* skills.transform((editor) => editor.add(selected))
++    expect((yield* skills.get(selected.id))?.content.trim()).toBe("Selected instructions")
++    expect(yield* skills.files(selected.id)).toBeUndefined()
++    const instructions = yield* SkillInstructions.Service
++    const guidance = yield* instructions.load([]).pipe(Effect.flatMap(readInitial))
++    expect(guidance.text).toContain("Native guidance")
++    expect(guidance.text).not.toContain(selected.id)
++    yield* skills.transform((editor) => editor.add(native(selected.id)))
++    yield* skills.transform((editor) => editor.add(selected))
++    expect((yield* skills.get(selected.id))?.content).toBe("Native content")
++    expect((yield* skills.get(Skill.ID.make("review")))?.content).toBe("Native content")
++  }).pipe(Effect.provide(AppNodeBuilder.build(SkillInstructions.node))),
++)
+diff --git a/packages/core/src/config/plugin/skill.ts b/packages/core/src/config/plugin/skill.ts
+--- a/packages/core/src/config/plugin/skill.ts
++++ b/packages/core/src/config/plugin/skill.ts
+@@ -15,4 +15,5 @@
+ import { SkillFile } from "./skill-file.js"
+-import { SkillScan } from "./skill-scan.js"
+-
++import { SkillScan } from "./skill-scan.js"
++import { forLocation } from "../../skill/selected.js"
++
+ type Source = Skill.DirectorySource | Skill.UrlSource
+@@ -178,3 +179,4 @@
+     yield* ctx.skill.transform((editor) => {
+-      for (const skill of loaded.skills) editor.add(skill)
++      for (const skill of loaded.skills) editor.add(skill)
++      for (const skill of forLocation(location.directory, location.workspaceID)) editor.add(skill)
+     })
+diff --git a/packages/core/src/skill.ts b/packages/core/src/skill.ts
+--- a/packages/core/src/skill.ts
++++ b/packages/core/src/skill.ts
+@@ -9,4 +9,5 @@
+ import { Permission } from "./permission.js"
+-import { State } from "./state.js"
+-
++import { State } from "./state.js"
++import { isSelected } from "./skill/selected.js"
++
+ export const DirectorySource = Skill.DirectorySource
+@@ -128,3 +129,8 @@
+         add: (skill, files) => {
+-          editor.skills.set(skill.id, { ...skill })
++          if (isSelected(skill) && editor.skills.has(skill.id)) return
++          editor.skills.set(skill.id, { ...skill })
++          if (isSelected(skill)) {
++            editor.files.delete(skill.id)
++            return
++          }
+           const entries = files
+diff --git a/packages/core/src/tool/plugin/skill.ts b/packages/core/src/tool/plugin/skill.ts
+--- a/packages/core/src/tool/plugin/skill.ts
++++ b/packages/core/src/tool/plugin/skill.ts
+@@ -7,4 +7,5 @@
+ import { Skill } from "../../skill.js"
+-import { Permission } from "../../permission.js"
+-
++import { Permission } from "../../permission.js"
++import { isSelected } from "../../skill/selected.js"
++
+ export const name = "skill"
+@@ -47,3 +48,3 @@
+               const skill = yield* skills.get(input.id)
+-              if (!skill) return yield* unableToLoad(input.id)
++              if (!skill || isSelected(skill)) return yield* unableToLoad(input.id)
+               return yield* Effect.gen(function* () {
+diff --git a/packages/core/src/tool/plugin/read.ts b/packages/core/src/tool/plugin/read.ts
+--- a/packages/core/src/tool/plugin/read.ts
++++ b/packages/core/src/tool/plugin/read.ts
+@@ -16,3 +16,4 @@
+ import { AbsolutePath } from "../../schema.js"
+-import { Skill } from "../../skill.js"
++import { Skill } from "../../skill.js"
++import { isSelected } from "../../skill/selected.js"
+ import { SkillDiscovery } from "../../skill/discovery.js"
+@@ -77,3 +78,3 @@
+                 const skill = yield* skills.get(id)
+-                if (!skill || !Skill.isUri(skill.path))
++                if (!skill || !Skill.isUri(skill.path) || isSelected(skill))
+                   return yield* new ToolFailure({ message: `File not found: ${input.path}` })
+diff --git a/packages/core/src/session/prompt.ts b/packages/core/src/session/prompt.ts
+--- a/packages/core/src/session/prompt.ts
++++ b/packages/core/src/session/prompt.ts
+@@ -16,3 +16,4 @@
+ import { PluginHooks } from "../plugin/hooks.js"
+-import { Skill } from "../skill.js"
++import { Skill } from "../skill.js"
++import { isSelected, permitted } from "../skill/selected.js"
+ import { SessionBlob } from "./blob.js"
+@@ -67,3 +68,6 @@
+         const skill = yield* skillService.get(attachment.id)
+-        if (!skill) return yield* new SkillNotFoundError({ skill: attachment.id })
++        if (!skill) return yield* new SkillNotFoundError({ skill: attachment.id })
++        if (isSelected(skill) && (!request.input.skills?.some((item) => item.id === attachment.id) ||
++            !(yield* permitted(request.session, skill))))
++          return yield* new SkillNotFoundError({ skill: attachment.id })
+         prepared.set(skill.id, skill.name)
+diff --git a/packages/core/src/session/skill.ts b/packages/core/src/session/skill.ts
+--- a/packages/core/src/session/skill.ts
++++ b/packages/core/src/session/skill.ts
+@@ -6,3 +6,4 @@
+ import { Plugin } from "../plugin/service.js"
+-import { Skill } from "../skill.js"
++import { Skill } from "../skill.js"
++import { permitted } from "../skill/selected.js"
+ import { SkillNotFoundError } from "./error.js"
+@@ -13,3 +14,4 @@
+   const skill = yield* skills.get(input.skill)
+-  if (!skill) return yield* new SkillNotFoundError({ skill: input.skill })
++  if (!skill || !(yield* permitted(input.session, skill).pipe(instances.provide(input.session))))
++    return yield* new SkillNotFoundError({ skill: input.skill })
+   return skill

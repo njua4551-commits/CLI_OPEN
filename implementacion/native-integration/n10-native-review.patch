@@ -211,7 +211,7 @@ new file mode 100644
 --- /dev/null
 +++ b/packages/server/test/n10-review.test.ts
 @@ -0,0 +1,75 @@
-+import { describe, expect } from "bun:test"
++import { describe, expect, test } from "bun:test"
 +import { Database } from "@opencode/core/database/database"
 +import { Job } from "@opencode/core/job"
 +import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"

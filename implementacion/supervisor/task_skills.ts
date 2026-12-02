@@ -13,7 +13,9 @@ export function skillPlugin(
   let bytes = 0
   if (selected.length > 32) throw new Error("Too many selected skills.")
   for (const { id, markdown } of selected) {
-    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id) || ids.has(id))
+    if (typeof id !== "string" || typeof markdown !== "string" || !markdown.trim() || markdown.includes("\0") ||
+        !/^[a-z0-9][a-z0-9-]{0,63}$/.test(id) || ids.has(id) || id === "opencode" || id === "report" ||
+        id.startsWith("cli-open-selected-") || Buffer.byteLength(markdown, "utf8") > 32768)
       throw new Error("Invalid or duplicate selected skill ID.")
     ids.add(id)
     bytes += Buffer.byteLength(markdown, "utf8")
@@ -31,6 +33,9 @@ export function skillPlugin(
   return {
     id: "cli-open.selected-local-skills",
     effect: ({ skill }) => skill.transform(editor => {
+      // Replayed native transforms must never overwrite a previously registered skill.
+      if (registered.some(document => editor.get(document.id) !== undefined))
+        throw new Error("Selected skill collides with the native registry.")
       for (const document of registered) editor.add(document)
     }).pipe(Effect.orDie),
   }
