@@ -17,11 +17,11 @@ function page(){
  'async function refresh(){if(!token)return;try{const r=await api("/snapshot");$("status").textContent=r.active?"Procesando":"Conectado";$("send").disabled=r.active;const rows=r.messages.map(m=>{const el=document.createElement("pre");el.textContent=(m.role==="user"?"Tú":"IA")+"\\n"+m.text;return el});$("history").replaceChildren(...rows)}catch(e){disconnect();$("status").textContent=e.message}}\n'+
  '$("connect").onclick=async()=>{try{const r=await api("/connect",{code:$("code").value.trim()});token=r.token;$("code").value="";$("pair").hidden=true;$("chat").hidden=false;await refresh();clearInterval(timer);timer=setInterval(refresh,2500)}catch(e){$("status").textContent=e.message}};'+
  '$("send").onclick=async()=>{const text=$("prompt").value.trim();if(!text||!token)return;$("send").disabled=true;try{await api("/prompt",{text});$("prompt").value="";await refresh()}catch(e){$("status").textContent=e.message;$("send").disabled=false}};'+
- '$("stop").onclick=async()=>{try{await api("/interrupt",{});await refresh()}catch(e){$("status").textContent=e.message}};$("refresh").onclick=refresh;$("leave").onclick=disconnect;</script></html>'
+ '$("stop").onclick=async()=>{try{await api("/interrupt",{});await refresh()}catch(e){$("status").textContent=e.message}};$("refresh").onclick=refresh;$("leave").onclick=async()=>{try{await api("/disconnect",{})}catch(e){$("status").textContent=e.message}finally{disconnect()}};</script></html>'
  return new Response(html,{headers:{...headers,"content-type":"text/html; charset=utf-8",
    "content-security-policy":"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}})
 }
-export function createMobileHandler({origin,redeem,authorize,snapshot,submit,interrupt,clock=Date.now}){
+export function createMobileHandler({origin,redeem,authorize,snapshot,submit,interrupt,status,disconnect,clock=Date.now}){
  let attemptWindow=0,attempts=0,mutating=false
  return async request=>{
   try{
@@ -44,6 +44,13 @@ export function createMobileHandler({origin,redeem,authorize,snapshot,submit,int
    }
    const token=request.headers.get("authorization")?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1]
    if(!token||!authorize(token))return json({error:"not paired"},401)
+   if(request.method==="GET"&&url.pathname==="/status"&&status)return status(token)
+   if(request.method==="POST"&&url.pathname==="/disconnect"&&disconnect){
+    const data=await readBody(request)
+    if(Object.keys(data).length||!authorize(token))return json({error:"revoked"},401)
+    disconnect()
+    return json({revoked:true})
+   }
    if(request.method==="GET"&&url.pathname==="/snapshot"){
     const result=await snapshot()
     return authorize(token)?json(result):json({error:"revoked"},401)

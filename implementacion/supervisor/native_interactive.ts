@@ -203,61 +203,16 @@ const pairing = pairEnabled
 const pairSeconds = Number(process.env.CLI_OPEN_INTERACTIVE_PAIR_SECONDS ?? "0")
 if (pairEnabled && (!Number.isSafeInteger(pairSeconds) || pairSeconds < 1 || pairSeconds > 1800))
   throw new Error("Invalid observer lifetime")
-const pairDeadline = Date.now() + pairSeconds * 1000
-let pairCode: {value:string;expires:number}|undefined
-let pairViewer: {auth:string;expires:number;mobile:boolean}|undefined
-let pairIssuing = false
-let pairEpoch = 0
-const privateJson = (data:unknown,status=200) => Response.json(data,{status,headers:{"Cache-Control":"no-store"}})
+const pairPolicy=pairEnabled&&pairing
+  ? (await import("./pair_scope.mjs")).createPairScope({
+      scope:mobileEnabled?"text-session":"status-only",seconds:pairSeconds,
+      issue:()=>host.runtime.runPromise(Effect.flatMap(pairing.Service,(service:any)=>service.issue())),
+      consume:(code:string)=>host.runtime.runPromise(Effect.flatMap(pairing.Service,(service:any)=>service.consume(code))),
+      active:async()=>(await host.runtime.runPromise(host.sessions.active)).has(sessionID),
+    })
+  : undefined
 async function pairRoute(request:Request,url:URL,owner:boolean,mobile=false):Promise<Response|undefined> {
-  const connect = /^\/auth\/connect\/([A-Za-z0-9_-]{22})$/.exec(url.pathname)
-  const isPair = url.pathname === "/api/pair" || url.pathname.startsWith("/auth/connect/") ||
-    url.pathname === "/api/cli-open/pair/status" || url.pathname === "/api/cli-open/pair/revoke"
-  if (!isPair) return undefined
-  if (!pairEnabled || !pairing || url.search || Date.now() >= pairDeadline)
-    return privateJson({error:"Pair observer unavailable"},403)
-  if (url.pathname === "/api/pair" && request.method === "POST" && owner) {
-    if (pairIssuing) return privateJson({error:"Pair issue in progress"},409)
-    pairIssuing = true
-    const epoch = ++pairEpoch
-    pairCode = undefined
-    pairViewer = undefined
-    try {
-      const result = await host.runtime.runPromise(Effect.flatMap(pairing.Service,(service:any)=>service.issue()))
-      if (epoch !== pairEpoch || Date.now() >= pairDeadline || !result || typeof result.code !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(result.code))
-        return privateJson({error:"Pair issue unavailable"},503)
-      const expires = Math.min(pairDeadline, Date.now()+60_000)
-      pairCode = {value:result.code, expires}
-      return privateJson({code:result.code,expires_in:Math.max(0,Math.floor((expires-Date.now())/1000))})
-    } finally { pairIssuing = false }
-  }
-  if (connect && request.method === "GET") {
-    // JSON-only proof; no browser cookies, web app, remote tunnel or shell.
-    const current = pairCode
-    if (!current || current.expires <= Date.now() || !equal(connect[1],current.value))
-      return privateJson({error:"Pair code expired or already used"},401)
-    pairCode = undefined
-    const epoch = pairEpoch
-    const consumed = await host.runtime.runPromise(Effect.flatMap(pairing.Service,(service:any)=>service.consume(current.value)))
-    if (!consumed || epoch !== pairEpoch || pairIssuing || pairCode || pairViewer || Date.now() >= pairDeadline)
-      return privateJson({error:"Pair code expired or revoked"},401)
-    const token = randomBytes(32).toString("base64url")
-    const expires = Math.min(pairDeadline,Date.now()+(mobile?600_000:120_000))
-    pairViewer = {auth:"Basic "+Buffer.from("opencode:"+token).toString("base64"),expires,mobile}
-    return privateJson({token,scope:mobile?"text-session":"status-only",expires_in:Math.max(0,Math.floor((expires-Date.now())/1000))})
-  }
-  if (url.pathname === "/api/cli-open/pair/revoke" && request.method === "POST" && owner) {
-    ++pairEpoch
-    pairCode = undefined
-    pairViewer = undefined
-    return privateJson({revoked:true})
-  }
-  if (url.pathname === "/api/cli-open/pair/status" && request.method === "GET" &&
-      (owner || (pairViewer && pairViewer.expires > Date.now() && equal(request.headers.get("authorization"),pairViewer.auth)))) {
-    return privateJson({scope:"status-only",active:(await host.runtime.runPromise(host.sessions.active)).has(sessionID),
-      paired:Boolean(pairViewer && pairViewer.expires > Date.now())})
-  }
-  return privateJson({error:"Pair observer policy denied this operation"},403)
+  return pairPolicy?.route(request,url,owner,mobile?"mobile":"observer")
 }
 const blocked=()=>Response.json({error:"CLI_OPEN interactive policy denied this operation"},{status:403})
 const readRoutes = new Set(["/api/info","/api/session","/api/session/active","/api/event",
@@ -401,8 +356,7 @@ try {
   try {
     if(mobileEnabled){
       const {createMobileHandler}=await import("./mobile_pair.mjs")
-      const authorize=(token:string)=>Boolean(pairViewer?.mobile&&pairViewer.expires>Date.now()&&pairDeadline>Date.now()&&
-        equal("Basic "+Buffer.from("opencode:"+token).toString("base64"),pairViewer.auth))
+      const authorize=(token:string)=>Boolean(pairPolicy?.authorize(token,"mobile"))
       const handler=createMobileHandler({
         origin:()=>mobileOrigin!,
         redeem:async(code:string)=>{
@@ -410,6 +364,8 @@ try {
           return (await pairRoute(new Request(url),url,false,true))!
         },
         authorize,
+        status:async(token:string)=>pairPolicy!.status(false,token,"mobile"),
+        disconnect:()=>pairPolicy!.revoke(),
         snapshot:async()=>{
           const active=(await host.runtime.runPromise(host.sessions.active)).has(sessionID)
           const result=await host.fetch(new Request("http://opencode.local"+prefix+"/message?order=desc&limit=20"))
@@ -448,7 +404,7 @@ try {
       process.stdin.once("end",resolve)
       process.stdin.resume()
     })
-  } finally {if(statusTimer)clearInterval(statusTimer);mobileServer?.stop(true);server.stop(true)}
+  } finally {pairPolicy?.revoke();if(statusTimer)clearInterval(statusTimer);mobileServer?.stop(true);server.stop(true)}
 } finally {
   if (host) {
     try {

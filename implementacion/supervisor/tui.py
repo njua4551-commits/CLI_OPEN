@@ -35,8 +35,17 @@ def launch_config(root, project, home, reports, profile, local_profile, environ,
             raise ValueError("Account launcher requires a dedicated OAuth profile.")
         options["accountLauncher"] = True
     if native_session is not None:
-        if set(native_session) != {"session", "model", "scope", "status"}:
+        required = {"session", "model", "scope", "status"}
+        if not required <= set(native_session) <= required | {"pair"}:
             raise ValueError("Invalid native session display metadata.")
+        if "pair" in native_session:
+            pair = native_session["pair"]
+            allowed_scope = ("status-only", "text-session") if native_session["scope"] == "text" else (
+                ("text-session",) if native_session["scope"] == "account-text" else ())
+            if (not isinstance(pair, dict) or set(pair) != {"scope", "port"}
+                    or pair["scope"] not in allowed_scope or type(pair["port"]) is not int
+                    or not 1 <= pair["port"] <= 65535):
+                raise ValueError("Invalid native pairing display scope.")
         if native_session["scope"] == "text":
             if preview_chat_page or not local_binding or profile is not None or native_session.get("model") != local_binding[1]:
                 raise ValueError("Native text composer requires one fixed local profile.")

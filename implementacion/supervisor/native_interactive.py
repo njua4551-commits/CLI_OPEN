@@ -223,7 +223,7 @@ def open_session(root, home, workspace, reports, binding, options, *, project=No
                          "@opencode/ai": sdk.parent / "ai", "@opencode/schema": sdk.parent / "schema",
                          "effect": sdk / "node_modules/effect"}.items():
         (stage / "node_modules" / name).symlink_to(target)
-    for module in ("native_interactive.ts", "task_sdk.ts","mobile_pair.mjs"):
+    for module in ("native_interactive.ts", "task_sdk.ts","mobile_pair.mjs","pair_scope.mjs"):
         shutil.copyfile(HERE / module, stage / module)
     clean_env = {"PATH": "/usr/bin:/bin", "HOME": str(home),
                  **{key: str(home / leaf) for key, leaf in (
@@ -302,10 +302,17 @@ def open_session(root, home, workspace, reports, binding, options, *, project=No
         publish_status(ledger, status, model, session, closed=True)
 
 
+def pair_ui_options(options, port):
+    scope = ("text-session" if getattr(options, "native_pair_mobile", False) else
+             "status-only" if getattr(options, "native_pair_observer", False) else None)
+    return {"pair": {"scope": scope, "port": port}} if scope else {}
+
+
 def launch(root, binary, home, workspace, reports, binding, options, ui_environment, *, project=None):
     with open_session(root, home, workspace, reports, binding, options, project=project) as lease:
         ui_env = ui_environment({"session": lease.session, "model": lease.model,
-                                 "scope": "text", "status": str(lease.status)})
+                                 "scope": "text", "status": str(lease.status),
+                                 **pair_ui_options(options, lease.host_port)})
         # Temporary native-server lease, not a provider credential.
         ui_env = native_ui_environment(ui_env, lease)
         args = [str(binary), "--server", "http://127.0.0.1:" + str(lease.host_port),
@@ -380,7 +387,7 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
                 (stage/"node_modules"/name).symlink_to(target)
             for name in ("native_interactive.ts","task_sdk.ts","oauth_read_probe.ts","oauth_read_probe.mjs",
                          "chatgpt_text_transport.mjs","responses_tool_guard.mjs","task_request_policy.mjs","sse_frames.mjs",
-                         "task_skills.ts","task_code_mode.ts","account_conversation.mjs","account_tool_turn.mjs","mobile_pair.mjs"):
+                         "task_skills.ts","task_code_mode.ts","account_conversation.mjs","account_tool_turn.mjs","mobile_pair.mjs","pair_scope.mjs"):
                 shutil.copyfile(HERE/name,stage/name)
             scope_env = {}
             if conversation:
@@ -431,7 +438,8 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
                 lease = SimpleNamespace(session=session,password=password)
                 ui_env = native_ui_environment(ui_environment({"session":session,"model":model,
                        "scope":"account-text" if conversation else "account-read-test",
-                       "status":str(reports/"account-live-status.json" if conversation else status)}),lease)
+                       "status":str(reports/"account-live-status.json" if conversation else status),
+                       **pair_ui_options(options, host_port)}),lease)
                 if conversation:
                     print("Enter a normal question in the native composer. Max account requests: "+str(requests)+
                           "; reported output stop threshold: "+str(output)+" (not a hard upstream cap).",file=sys.stderr)

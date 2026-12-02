@@ -1,3 +1,4 @@
+import {pairActions} from "./pair_actions.mjs"
 // Native TUI command palette adapter; no replacement renderer or model tool.
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
@@ -1078,6 +1079,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         enabled: () => !busy && !active && Boolean(config.localProfile),
         run: input => scopedTurn(mode, input),
       })),
+      ...pairActions(context),
       ...(config.nativeSession ? [{id:"cli-open.native-session",title:"CLI_OPEN reopen supervised session",
         group:"CLI_OPEN",palette:true,slash:{name:"cli-open-session"},
         run:()=>context.ui.router.navigate({type:"session",sessionID:config.nativeSession.session})}] : []),

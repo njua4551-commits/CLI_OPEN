@@ -132,6 +132,24 @@ class NativeTuiConfig(unittest.TestCase):
         self.assertEqual(cfg["nativeSession"],meta)
         self.assertIsNone(cfg["profile"])
 
+    def test_pair_display_metadata_is_scope_bound_and_contains_no_credentials(self):
+        args = (ROOT, Path("/project"), Path("/private-ui"), Path("/reports"),
+                None, Path("/local.json"), {"HOME": "/home/operator", "OPENAI_API_KEY": "private"})
+        meta = {"session": "ses_fixture", "model": "fixture", "scope": "text",
+                "status": "/reports/interactive-status.json",
+                "pair": {"scope": "status-only", "port": 1234}}
+        env = TUI["launch_config"](*args, local_binding=(8080, "fixture"), native_session=meta)
+        cfg = json.loads(env["OPENCODE_CLI_CONFIG_CONTENT"])["plugins"][0]["options"]
+        self.assertEqual(cfg["nativeSession"]["pair"], meta["pair"])
+        self.assertNotIn("OPENCODE_PASSWORD", env)
+        self.assertNotIn("OPENAI_API_KEY", env)
+        for pair in ({"scope": "admin", "port": 1234}, {"scope": "status-only", "port": True},
+                     {"scope": "status-only", "port": 65536},
+                     {"scope": "status-only", "port": 1234, "password": "private"}):
+            with self.assertRaises(ValueError):
+                TUI["launch_config"](*args, local_binding=(8080, "fixture"),
+                                     native_session={**meta, "pair": pair})
+
     def test_native_composer_is_explicit_and_display_only(self):
         args = (ROOT, Path("/project"), Path("/private-ui"), Path("/reports"),
                 None, Path("/local.json"), {"HOME": "/home/operator", "OPENAI_API_KEY": "private"})
