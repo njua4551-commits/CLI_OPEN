@@ -167,7 +167,9 @@ let host:any
 // Embedded OpenCode does not have the normal server password/session auth.
 // Reuse the pinned native single-use pairing code service, but never grant a
 // paired observer the owner's HTTP password or the model gateway credential.
-const pairEnabled = !accountTest && process.env.CLI_OPEN_INTERACTIVE_PAIR_OBSERVER === "1"
+const mobileBind=process.env.CLI_OPEN_INTERACTIVE_MOBILE_BIND
+const mobileEnabled=Boolean(mobileBind)&&!accountTest
+const pairEnabled = !accountTest && (mobileEnabled||process.env.CLI_OPEN_INTERACTIVE_PAIR_OBSERVER === "1")
 const pairing = pairEnabled
   ? (await import(pathToFileURL(join(sdk,"../server/src/pairing.ts")).href)).ServerPairing
   : undefined
@@ -176,11 +178,11 @@ if (pairEnabled && (!Number.isSafeInteger(pairSeconds) || pairSeconds < 1 || pai
   throw new Error("Invalid observer lifetime")
 const pairDeadline = Date.now() + pairSeconds * 1000
 let pairCode: {value:string;expires:number}|undefined
-let pairViewer: {auth:string;expires:number}|undefined
+let pairViewer: {auth:string;expires:number;mobile:boolean}|undefined
 let pairIssuing = false
 let pairEpoch = 0
 const privateJson = (data:unknown,status=200) => Response.json(data,{status,headers:{"Cache-Control":"no-store"}})
-async function pairRoute(request:Request,url:URL,owner:boolean):Promise<Response|undefined> {
+async function pairRoute(request:Request,url:URL,owner:boolean,mobile=false):Promise<Response|undefined> {
   const connect = /^\/auth\/connect\/([A-Za-z0-9_-]{22})$/.exec(url.pathname)
   const isPair = url.pathname === "/api/pair" || url.pathname.startsWith("/auth/connect/") ||
     url.pathname === "/api/cli-open/pair/status" || url.pathname === "/api/cli-open/pair/revoke"
@@ -213,9 +215,9 @@ async function pairRoute(request:Request,url:URL,owner:boolean):Promise<Response
     if (!consumed || epoch !== pairEpoch || pairIssuing || pairCode || pairViewer || Date.now() >= pairDeadline)
       return privateJson({error:"Pair code expired or revoked"},401)
     const token = randomBytes(32).toString("base64url")
-    const expires = Math.min(pairDeadline,Date.now()+120_000)
-    pairViewer = {auth:"Basic "+Buffer.from("opencode:"+token).toString("base64"),expires}
-    return privateJson({token,scope:"status-only",expires_in:Math.max(0,Math.floor((expires-Date.now())/1000))})
+    const expires = Math.min(pairDeadline,Date.now()+(mobile?600_000:120_000))
+    pairViewer = {auth:"Basic "+Buffer.from("opencode:"+token).toString("base64"),expires,mobile}
+    return privateJson({token,scope:mobile?"text-session":"status-only",expires_in:Math.max(0,Math.floor((expires-Date.now())/1000))})
   }
   if (url.pathname === "/api/cli-open/pair/revoke" && request.method === "POST" && owner) {
     ++pairEpoch
@@ -314,6 +316,8 @@ try {
   await host.runtime.runPromise(host.workspace.create({id:workspaceID,provider:"cli-open-memory"}))
   await host.runtime.runPromise(host.sessions.create({id:sessionID,model,agent:"build",
     title:accountChat?"CLI_OPEN ChatGPT":accountTest?"CLI_OPEN account synthetic read":"CLI_OPEN local text",location:Location.Ref.make({directory:AbsolutePath.make(directory),workspaceID})}))
+  let mobileServer:ReturnType<typeof Bun.serve>|undefined
+  let mobileOrigin:string|undefined
   const server=Bun.serve({
     hostname:"127.0.0.1",port:0,maxRequestBodySize:131072,idleTimeout:120,
     async fetch(request) {
@@ -338,6 +342,10 @@ try {
       const headers=new Headers(request.headers)
       headers.delete("authorization")
       const response=await host.fetch(new Request(request,{headers}))
+      if (response.ok && url.pathname==="/api/info" && mobileOrigin) {
+        const info=await response.json()
+        return Response.json({...info,urls:[mobileOrigin]})
+      }
       if (response.ok && ["/api/model","/api/provider","/api/model/default","/api/provider/"+providerID].includes(url.pathname)) {
         const value=await response.json()
         const accept=(item:any)=>url.pathname.includes("/model")
@@ -352,15 +360,56 @@ try {
       return response
     },
   })
-  console.log("LISTEN "+server.port)
   try {
+    if(mobileEnabled){
+      const {createMobileHandler}=await import("./mobile_pair.mjs")
+      const authorize=(token:string)=>Boolean(pairViewer?.mobile&&pairViewer.expires>Date.now()&&pairDeadline>Date.now()&&
+        equal("Basic "+Buffer.from("opencode:"+token).toString("base64"),pairViewer.auth))
+      const handler=createMobileHandler({
+        origin:()=>mobileOrigin!,
+        redeem:async(code:string)=>{
+          const url=new URL("http://opencode.local/auth/connect/"+code)
+          return (await pairRoute(new Request(url),url,false,true))!
+        },
+        authorize,
+        snapshot:async()=>{
+          const active=(await host.runtime.runPromise(host.sessions.active)).has(sessionID)
+          const result=await host.fetch(new Request("http://opencode.local"+prefix+"/message?order=desc&limit=20"))
+          if(!result.ok)throw new Error("snapshot unavailable")
+          const body=await result.json()
+          const history=Array.isArray(body.data)?body.data:[]
+          const messages=history.slice(0,20).reverse().flatMap((item:any)=>{
+            if(!["user","assistant"].includes(item?.type))return []
+            const text=typeof item.text==="string"?item.text:Array.isArray(item.content)?
+              item.content.filter((part:any)=>part?.type==="text"&&typeof part.text==="string").map((part:any)=>part.text).join("\n"):""
+            return text?[{role:item.type,text:text.slice(0,4096)}]:[]
+          })
+          return {active,messages}
+        },
+        submit:async(text:string)=>{
+          const result=await host.fetch(new Request("http://opencode.local"+prefix+"/prompt",
+            {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text})}))
+          return result.ok
+        },
+        interrupt:async()=>{
+          await host.runtime.runPromise(host.sessions.interrupt(sessionID,{resume:false}))
+          return true
+        }
+      })
+      mobileServer=Bun.serve({hostname:mobileBind!,port:0,maxRequestBodySize:16384,idleTimeout:30,
+        tls:{cert:Bun.file(required("CLI_OPEN_INTERACTIVE_MOBILE_CERT")),key:Bun.file(required("CLI_OPEN_INTERACTIVE_MOBILE_KEY"))},
+        fetch:handler})
+      mobileOrigin="https://"+mobileBind+":"+mobileServer.port
+      console.error("Mobile text pairing enabled on "+mobileOrigin+"; use the original Pair Device dialog. Only use a trusted TLS certificate.")
+    }
+    console.log("LISTEN "+server.port)
     await new Promise<void>(resolve=>{
       process.once("SIGTERM",resolve)
       process.once("SIGINT",resolve)
       process.stdin.once("end",resolve)
       process.stdin.resume()
     })
-  } finally {server.stop(true)}
+  } finally {mobileServer?.stop(true);server.stop(true)}
 } finally {
   if (host) {
     try {

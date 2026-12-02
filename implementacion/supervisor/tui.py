@@ -86,6 +86,14 @@ def launch(options, check_runtime):
     native_composer = getattr(options, "native_composer", False)
     account_chat = getattr(options, "native_account_composer", False)
     account_test = getattr(options, "native_account_read_test", False)
+    mobile = getattr(options,"native_pair_mobile",False)
+    if mobile and not (native_composer or account_chat):
+        raise ValueError("Mobile pairing requires a native text composer, not a synthetic fixture.")
+    if not mobile and any(getattr(options,k,None) is not None for k in
+                          ("native_pair_bind","native_pair_cert","native_pair_key")):
+        raise ValueError("Mobile TLS settings require explicit mobile pairing consent.")
+    if mobile and getattr(options,"native_pair_observer",False):
+        raise ValueError("Select one pairing scope at a time.")
     if getattr(options,"native_account_delegate",False) and not account_chat:
         raise ValueError("Automatic account delegation requires --native-account-composer.")
     if account_chat and getattr(options,"native_account_fixture","read") != "read":

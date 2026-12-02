@@ -226,6 +226,10 @@ def main(argv=None, *, local_stage=False):
     memory_mode.add_argument("--no-native-memory", action="store_true", help="Disable retrieval and revoke saved project consent")
     tui.add_argument("--native-memory-write", action="store_true", help="Save explicit Remember:/Recuerda: statements after a validated local response")
     tui.add_argument("--native-pair-observer", action="store_true", help="Enable experimental loopback-only paired status observer; no remote tunnel or device control")
+    tui.add_argument("--native-pair-mobile", action="store_true", help="Explicitly authorize paired browser text chat on a private LAN TLS listener")
+    tui.add_argument("--native-pair-bind", help="Explicit private IPv4 address of this PC; no wildcard")
+    tui.add_argument("--native-pair-cert", type=Path, help="TLS certificate already trusted by the mobile device")
+    tui.add_argument("--native-pair-key", type=Path, help="Owner-only TLS private key")
     tui.add_argument("--native-llama-thinking", choices=("default", "auto", "on", "off"), default="default",
                      help="Opt-in llama.cpp template thinking control; verify the local template first")
     tui.add_argument("--native-reasoning", choices=("off", "auto", "low", "medium", "high"), default="off",

@@ -25,6 +25,42 @@ from types import SimpleNamespace
 HERE = Path(__file__).resolve().parent
 
 
+def mobile_environment(options, stage):
+    """Stage only the operator-selected TLS identity for the scoped mobile listener."""
+    if not getattr(options,"native_pair_mobile",False):
+        return {}
+    import ipaddress
+    import ssl
+    import stat
+    address = ipaddress.IPv4Address(getattr(options,"native_pair_bind",None))
+    networks = tuple(ipaddress.IPv4Network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
+    if not any(address in n for n in networks):
+        raise ValueError("Mobile pairing requires an explicit RFC1918 IPv4 address.")
+    for name, target, private in (("native_pair_cert","mobile-cert.pem",False),
+                                  ("native_pair_key","mobile-key.pem",True)):
+        selected = getattr(options,name,None)
+        if selected is None:
+            raise ValueError("Mobile pairing requires a TLS certificate and private key.")
+        fd = os.open(selected.expanduser(),os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,"rb") as source:
+            info=os.fstat(source.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or
+                    not 1<=info.st_size<=131072 or (private and (info.st_mode&0o077 or info.st_nlink!=1))):
+                raise ValueError("Invalid mobile TLS file permissions or size.")
+            data=source.read(131073)
+            if len(data)>131072:
+                raise ValueError("Oversized mobile TLS file.")
+        out=os.open(stage/target,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(out,"wb") as dest:
+            dest.write(data)
+    context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(stage/"mobile-cert.pem",stage/"mobile-key.pem")
+    return {"CLI_OPEN_INTERACTIVE_MOBILE_BIND":str(address),
+            "CLI_OPEN_INTERACTIVE_MOBILE_CERT":str(stage/"mobile-cert.pem"),
+            "CLI_OPEN_INTERACTIVE_MOBILE_KEY":str(stage/"mobile-key.pem")}
+
+
+
 def wait_ready(child, seconds=15):
     end = time.monotonic() + seconds
     raw = bytearray()
@@ -187,7 +223,7 @@ def open_session(root, home, workspace, reports, binding, options, *, project=No
                          "@opencode/ai": sdk.parent / "ai", "@opencode/schema": sdk.parent / "schema",
                          "effect": sdk / "node_modules/effect"}.items():
         (stage / "node_modules" / name).symlink_to(target)
-    for module in ("native_interactive.ts", "task_sdk.ts"):
+    for module in ("native_interactive.ts", "task_sdk.ts","mobile_pair.mjs"):
         shutil.copyfile(HERE / module, stage / module)
     clean_env = {"PATH": "/usr/bin:/bin", "HOME": str(home),
                  **{key: str(home / leaf) for key, leaf in (
@@ -251,7 +287,8 @@ def open_session(root, home, workspace, reports, binding, options, *, project=No
                         "CLI_OPEN_INTERACTIVE_OUTPUT": str(budget["generation_tokens"]),
                         "CLI_OPEN_INTERACTIVE_CONTEXT": str(budget["context_tokens"]),
                         "CLI_OPEN_INTERACTIVE_PAIR_OBSERVER": "1" if getattr(options, "native_pair_observer", False) else "0",
-                        "CLI_OPEN_INTERACTIVE_PAIR_SECONDS": str(seconds)}
+                        "CLI_OPEN_INTERACTIVE_PAIR_SECONDS": str(seconds),
+                        **mobile_environment(options,stage)}
             with managed([str(bun), "--no-install", str(stage / "native_interactive.ts")],
                          graceful=True, env=host_env, cwd=workspace, stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, umask=0o077) as host:
@@ -343,7 +380,7 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
                 (stage/"node_modules"/name).symlink_to(target)
             for name in ("native_interactive.ts","task_sdk.ts","oauth_read_probe.ts","oauth_read_probe.mjs",
                          "chatgpt_text_transport.mjs","responses_tool_guard.mjs","task_request_policy.mjs","sse_frames.mjs",
-                         "task_skills.ts","task_code_mode.ts","account_conversation.mjs"):
+                         "task_skills.ts","task_code_mode.ts","account_conversation.mjs","mobile_pair.mjs"):
                 shutil.copyfile(HERE/name,stage/name)
             session, placement = "ses_"+secrets.token_hex(16), "wrk_"+secrets.token_hex(16)
             password = secrets.token_urlsafe(32)
@@ -367,7 +404,9 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
                    "CLI_OPEN_INTERACTIVE_DATABASE":str(db),"CLI_OPEN_INTERACTIVE_SDK":str(sdk),
                    "CLI_OPEN_INTERACTIVE_MODEL":model,"CLI_OPEN_INTERACTIVE_SESSION":session,
                    "CLI_OPEN_INTERACTIVE_WORKSPACE":placement,"CLI_OPEN_INTERACTIVE_PASSWORD":password,
-                   "CLI_OPEN_INTERACTIVE_OUTPUT":"512","CLI_OPEN_INTERACTIVE_CONTEXT":"16000"}
+                   "CLI_OPEN_INTERACTIVE_OUTPUT":"512","CLI_OPEN_INTERACTIVE_CONTEXT":"16000",
+                   "CLI_OPEN_INTERACTIVE_PAIR_SECONDS":str(seconds),
+                   **mobile_environment(options,stage)}
             until = time.monotonic()+seconds
             managed = owner["managed"]
             with managed([str(bun),"--no-install",str(stage/"native_interactive.ts")], graceful=True,
