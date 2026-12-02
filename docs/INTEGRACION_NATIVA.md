@@ -1,6 +1,6 @@
 # Integración nativa CLI_OPEN — plan y auditoría
 
-For the current status and next actions, use [ESTADO.md](../ESTADO.md) and [CONTINUAR.md](../CONTINUAR.md). This page preserves the mandatory completion contract and historical implementation records. Each checkpoint describes its own revision.
+For live feature status and residual work, use [MEJORAS.md](../MEJORAS.md), [ESTADO.md](../ESTADO.md) and [CONTINUAR.md](../CONTINUAR.md). Jump directly to the [mandatory completion contract](#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre). This page preserves that normative contract and historical implementation records. Each checkpoint describes its own revision; historical pending/failure statements are not live tasks.
 
 ## N18 follow-up — N16 usage regression repair
 
@@ -256,6 +256,8 @@ Este contrato recoge los requisitos actualizados del usuario. **No es una lista 
 El prompt canónico de auditoría posterior es [PROMPT_AUDITORIA_FINAL.md](PROMPT_AUDITORIA_FINAL.md). Debe utilizarse al terminar la implementación, desde la TUI normal de CLI_OPEN, con un checkout limpio y la versión efectivamente lanzada. La auditoría no autoriza modificaciones ni publicación.
 
 ## Registro de implementación por requisito
+
+> Historical implementation register, not the current status matrix. Later verification and remaining work are tracked in [MEJORAS.md](../MEJORAS.md); preserve these entries as evidence of their original increment.
 
 Estados separados: pendiente, candidato, integrado en código (sin pruebas), verificado. No equivale a cierre del contrato N01–N18.
 

@@ -1,20 +1,23 @@
-# Continue CLI_OPEN
+# Continue CLI_OPEN — current handoff
 
-## N07 guarded parent cancellation
+Read [AGENTS.md](AGENTS.md), [ESTADO.md](ESTADO.md), [MEJORAS.md](MEJORAS.md) and the [mandatory N01–N18 contract](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre). Confirm current HEAD, effective runtime and local changes; work on authorized residuals only. Do not restart Phase 0 or reimplement verified work.
 
-The guarded runtime does not automatically resume saved work or start the Node scheduler. Real OpenRouter now verifies both the authorized parent/child completion and the interrupted-child cancellation with no replay after restart. The earlier invalid-request failure was an `uncertain` settlement being treated as an owner failure; it is repaired. Leave automatic delegation blocked until concurrent child admission, descendant permissions and the full family-budget path are covered.
+## Ready on verified workstation
 
-Start with [ESTADO.md](ESTADO.md) and the [N01–N18 contract](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre).
+- Ordinary patched TUI: `bin/cli-open tui --native-token-metrics`.
+- Pinned original runtime: `bin/cli-open tui --native-only`.
+- Reprepare only when source candidate is missing or patched tree changes. See [README](README.md#native-runtime). Strict N09 requires explicit guarded route.
 
-## Ready on the verified workstation
+## Ordered residual work
 
-Open the prepared patched TUI with `bin/cli-open tui --native-token-metrics` from this checkout. The original pinned binary remains available with `bin/cli-open tui --native-only`. The verified workstation already has the source candidate and dependencies. Reprepare only if the patched tree changes or the runtime is missing. See [README](README.md#native-runtime).
+1. **N09 interactive guarded TUI:** approved compatible provider, turn, interruption and reopen without replay. Reuse successful OpenRouter private-server settlement, manual family settlement and restart evidence; no ledger rewrite. Keep strict cap and target authorization, ChatGPT OAuth denial until qualified.
+2. **N10 interactive manual review:** exercise /n10-review using approved plan, same saved session and registered linked worktree; inspect private evidence. Real proposal + native command + isolated worker already passed. Keep auto correction disabled until its gates pass.
+3. **N07 automatic delegation qualification:** manual real parent/child completion, cancellation, no replay and uncertain settlement repair already passed. Remaining concurrent child admission, descendant permissions/depth, durable aggregate family budget and cancellation/recovery across family; enable auto only after qualification.
+4. **Other N01–N18 residuals:** use [MEJORAS.md](MEJORAS.md). Preserve connections including 9Router, resolve MCP startup, qualify memory/context/reasoning/Skills/Settings in ordinary TUI, Pair Device real, Linux aggregate resources, token comparison and authorized providers. Non-Linux supervised backends remain unqualified. Automatic N10 correction is a separate gated residual.
+5. **Final audit and distribution:** [canonical read-only audit](docs/PROMPT_AUDITORIA_FINAL.md) with exact-SHA evidence. F8/F9 and updater proposals remain outside active stabilization scope absent separate approval. GO only when all mandatory gates pass.
 
-## Remaining work in order
+## After each increment
 
-1. **N09.** Real OpenRouter reservation and successful settlement already passed through the private native server using `liquid/lfm-3-1.7b:free`. Verify the interactive guarded TUI entry point and interruption/reopen without replay. Treat ChatGPT OAuth as unqualified for this strict route.
-2. **N10 manual.** Use the guarded native TUI with an approved plan, matching saved session and registered linked worktree. The native command with a real OpenRouter proposal and isolated worker passed. Exercise the interactive `/n10-review` entry point and check its private evidence. This command uses no provider tokens. Keep automatic correction disabled.
-3. **N07.** Verify aggregate parent/child budget, depth and permissions, cancellation and recovery before enabling automatic delegation.
-4. **Release audit.** Use the [canonical audit prompt](docs/PROMPT_AUDITORIA_FINAL.md) and the [remaining local acceptance gates](docs/PRUEBAS.md#n01n18-local-follow-up). Prioritize existing connections and MCP startup, real Pair Device, supervised platform limits, matched token usage and separately authorized provider qualification.
+Update affected MEJORAS rows, ESTADO and this handoff; remove resolved work from the active queue. Append scoped evidence, decisions and changes to existing registers. Match CI to exact commit. Do not reopen N16 missing-usage or N07 manual completion unless a regression is demonstrated.
 
-The historical N16 missing-usage regression is already fixed on the current base. Earlier handoffs remain in [Git history](https://github.com/njua4551-commits/CLI_OPEN/blob/54599a2/CONTINUAR.md).
+[Previous handoff](https://github.com/njua4551-commits/CLI_OPEN/blob/7452c94d50b910022d948e577e5bc3a6dfe19032/CONTINUAR.md).

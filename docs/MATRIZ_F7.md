@@ -1,5 +1,8 @@
 # F7.1 matrix — Native OpenCode V2 capabilities and F7 proposals
 
+> Baseline reuse classification, not a live implementation-status matrix. For current F0–F8 proposals, N01–N18 evidence and residual work see [MEJORAS.md](../MEJORAS.md). Preserve original classification and D24 restriction; historical ABSENT/PARTIAL labels do not request reimplementation of later verified work.
+
+
 Pinned revision: OpenCode `v2.3.2`, SHA `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`.
 Clone path: `upstream/upstream/opencode`. Classify proposals before implementation.
 

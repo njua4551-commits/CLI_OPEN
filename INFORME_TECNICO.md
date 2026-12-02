@@ -1,5 +1,8 @@
 # Informe de mejoras y fases de implementación
 
+> **Función:** conservar requisitos, investigación original y arquitectura propuesta. Para conocer qué existe hoy, qué falta y qué está aplazado, usar [MEJORAS.md](MEJORAS.md), [ESTADO.md](ESTADO.md) y [CONTINUAR.md](CONTINUAR.md). Los diagnósticos y propuestas históricos no son tareas activas por sí mismos. El [contrato N01–N18](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre) y las protecciones F0–F7 siguen vigentes.
+
+
 ## Agente CLI multiplataforma sobre OpenCode V2
 
 **Versión del documento:** 2.1 — ejecución coordinada con Codex  

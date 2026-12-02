@@ -1,5 +1,8 @@
 # Plan for building CLI_OPEN in modules with Codex
 
+> **Document role:** original phased roadmap and acceptance gates, not the live backlog. Start with [MEJORAS.md](MEJORAS.md), [ESTADO.md](ESTADO.md) and [CONTINUAR.md). Phase 0/bootstrap and prior D07/F8 checkpoint notes describe their original scope; do not restart completed work. Later scoped OpenRouter evidence qualifies only the documented N09/N07/N10 paths and does not lift general remote-provider or F8 gates. The mandatory N01–N18 contract and F0–F7 protections remain in force.
+
+
 CLI_OPEN is a secure, economical, cross-platform development, reasoning, and diagnostics agent built on OpenCode V2. Codex or Antigravity develops the project.
 
 Version 3.0 defines the phase order, gates, and acceptance criteria. `INFORME_TECNICO.md` defines the technical requirements and architecture.

@@ -1,5 +1,12 @@
 # Technical decisions
 
+> Decision history, not the active backlog. Use [MEJORAS.md](../MEJORAS.md) for live qualification and remaining work; this log retains architectural rationale and security invariants.
+
+## Single live feature-status matrix
+
+Use MEJORAS.md for feature-level evidence and residual work, ESTADO.md for checkpoint, CONTINUAR.md for execution order, and the unchanged N01–N18 contract for requirements. Preserve historical decisions and evidence at their original scope; do not reset verified work or infer qualification from code alone. Documentation decision only.
+
+
 ## N07 uncertain settlement no longer aborts the owner
 
 An `uncertain` settlement is a valid terminal outcome of the durable ledger, not a client or host failure. The trusted owner client returns `false` for it; the wire guard converts `false` into its normal denial for that request but keeps the owner alive so concurrent reservations can still settle. Killing the owner is reserved for an unavailable or protocol-invalid host. This preserves fail-closed admission without replaying or retrying the uncertain request. Automatic delegation remains blocked.

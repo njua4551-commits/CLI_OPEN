@@ -1,5 +1,8 @@
 # Prompt de auditoría funcional final de CLI_OPEN
 
+> Consulta [MEJORAS.md](../MEJORAS.md) como índice vigente de evidencia y pendientes, no como sustituto de la comprobación funcional. La auditoría sigue siendo independiente y de solo lectura: verifica los requisitos completos, no reimplementes nada ni declares cierre a partir de la matriz.
+
+
 Copia el siguiente texto en una sesión normal de CLI_OPEN cuando la implementación haya finalizado. La auditoría es independiente de la implementación; no autoriza editar nada.
 
 ---

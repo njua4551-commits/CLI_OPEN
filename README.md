@@ -1,6 +1,6 @@
 # CLI_OPEN
 
-CLI_OPEN extends OpenCode's native TUI, sessions, models and tools with explicit scopes, durable budgets, private evidence and reviewed validation. See [current status](ESTADO.md), [next steps](CONTINUAR.md) and the [N01–N18 contract](docs/INTEGRACION_NATIVA.md).
+CLI_OPEN extends OpenCode's native TUI, sessions, models and tools with explicit scopes, durable budgets, private evidence and reviewed validation. See [current status](ESTADO.md), [next steps](CONTINUAR.md), the **[live feature and residual-work matrix](MEJORAS.md)** and the [N01–N18 contract](docs/INTEGRACION_NATIVA.md). Full integration remains NO-GO; the observed ordinary read-only workflow is usable on the verified CachyOS workstation.
 
 ## Native runtime
 
@@ -70,6 +70,10 @@ Validation reports the tested commit, exit code and bounded output. It uses a di
 Run `bin/cli-open find-skills` for the catalog address or `bin/cli-open find-skills 'Python tests'` to send that public search term to Vercel. Results provide names and sources. Installing or loading a skill is a separate action. [Vercel Skills Directory](https://skills.sh/)
 
 The checkout launcher follows the Git revision in its checkout. To update a clean checkout on the release branch, use a fast-forward Git update, then rerun setup and `bin/cli-open doctor --require-ready`. To stop using the launcher, remove its bin directory from your PATH if you added it. Keep any state directories, local model files and Git reviews you want to retain.
+
+## Historical and experimental runtime references
+
+The following checkpoint and preview instructions describe their respective implementation stages. They are retained for reproduction and reference, not the current work queue or proof of qualification. Start with Native runtime above and the live matrix; use older commands only after confirming they still apply to the exact runtime.
 
 ## Native OpenCode TUI control center (preview)
 
