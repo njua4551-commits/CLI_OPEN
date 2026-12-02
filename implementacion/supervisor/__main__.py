@@ -200,6 +200,9 @@ def main(argv=None, *, local_stage=False):
     diagnosis.add_argument("--check", action="store_true", help="Verify pinned artifacts and run a fixed namespace probe")
     diagnosis.add_argument("--require-ready", action="store_true", help="Perform checks and exit nonzero if integration prerequisites are missing")
     commands.add_parser("plan", help="Mostrar capacidades del perfil activo")
+    delegation_config = commands.add_parser("native-delegation-config", help="Print opt-in native delegation policy; never edit config")
+    delegation_config.add_argument("--mode", choices=("off", "manual", "auto"), default="manual",
+                                   help="Auto remains blocked until shared N09 admission is integrated")
     reasoning_config = commands.add_parser("native-reasoning-config", help="Print opt-in native adaptive reasoning config; never edit config")
     reasoning_config.add_argument("--provider", required=True)
     reasoning_config.add_argument("--model", required=True)
@@ -551,6 +554,11 @@ def main(argv=None, *, local_stage=False):
         print(json.dumps(report, ensure_ascii=True, indent=2))
         if options.require_ready and not report["checks"]["ready_for_integration_tests"]:
             return 1
+    elif options.command == "native-delegation-config":
+        package = Path(__file__).resolve().parents[1] / "native-integration/delegation-policy"
+        fragment = {"plugins": [{"package": str(package), "options": {
+            "enabled": True, "mode": options.mode}}]}
+        print(json.dumps(fragment, ensure_ascii=True, indent=2))
     elif options.command == "native-reasoning-config":
         for value in (options.provider, options.model):
             if not value.strip() or len(value) > 256 or any(ord(char) < 32 for char in value):

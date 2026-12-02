@@ -1,6 +1,6 @@
 # Native integration — current handoff
 
-Latest implementation checkpoint: N06 native adaptive reasoning plugin increment, following `7ab9a06`. Plugin source implemented but activation and tests pending. Read [CONTINUAR.md](CONTINUAR.md) for N07 delegation and [INTEGRACION_NATIVA.md](docs/INTEGRACION_NATIVA.md) for mandatory requirements and remaining gates. Verify actual main head and exact-head CI. No complete N03–N06 qualification is asserted.
+Latest implementation checkpoint: N07 native delegation policy increment, following `26d0925`. N06 exact-head CI passed; N07 code implemented but not activated or verified. Read [CONTINUAR.md](CONTINUAR.md) for N08 and [INTEGRACION_NATIVA.md](docs/INTEGRACION_NATIVA.md) for mandatory requirements and remaining gates. Verify actual main head and CI. N03–N07 remain partially integrated.
 
 ---
 
@@ -40,3 +40,7 @@ Native server plugin source uses pinned context/compaction/generate hooks; opt-i
 ## N06 — native adaptive reasoning increment
 
 Opt-in server model.resolve plugin reads the native active context, classifies user intent locally and selects only declared variants within an operator-configured cap for exact model/provider pairs. Explicit variants and auxiliary/child sessions remain native. Read-only config generator; no activation, external requests or tests executed by editor. N06 partial; N09 admission and provider verification pending.
+
+## N07 — native delegation policy increment
+
+Optional native tool pre-execution guard and narrowing permission hook for existing subagent. Explicit manual task, root/location/model checks, bounded local admission count; auto blocked pending N09. No duplicate agent engine, no actual activation or inference. Native Job/Subagent semantics unchanged. Tests prepared, not executed by editor; N07 partial, no durable aggregate budget/cancellation qualification.

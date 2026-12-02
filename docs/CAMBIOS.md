@@ -1,5 +1,9 @@
 # Cambios
 
+## N07 — native delegation policy increment
+
+- Add opt-in guard for native subagent, explicit manual intent, root/location/model validation, bounded local admissions and narrowing permission hook. Auto denied until shared N09 budget. Add read-only config generator and portable tests; no new worker engine or activation.
+
 ## N06 — native adaptive reasoning increment
 
 - Add optional native model.resolve policy, local intent classification, exact model authorization and effort ceiling; read-only configuration generator and portable tests. No native provider/model selection replacement. Activation and validation pending.
