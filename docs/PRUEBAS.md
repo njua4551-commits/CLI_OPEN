@@ -1,5 +1,9 @@
 # Pruebas y evidencia
 
+## N09 — native family ledger increment
+
+Added `tests/test_native_family.py` to unittest discovery: shared caps, duplicate denial, scope/destination, effects, reopen uncertainty, invalid usage. Not executed by editor. Native dispatch and terminal settlement integration, POSIX qualification and exact-head CI remain required. No external requests or billing measurements.
+
 ## N08 — native Code Mode execution candidate
 
 Checked patch hunk contexts/counts against exact pinned upstream source. Added upstream regression inside patch (17 harmless tool calls, 16 dispatched). No functional tests, build or inference run by editor. Need git apply --check, pinned Bun tests, exact artifact and native host integration before claiming operation.

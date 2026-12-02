@@ -1,0 +1,87 @@
+"""N09 candidate adapter to the existing durable task ledger (POSIX only).
+
+A trusted native host must supply verified ancestry, final destination and
+operation identity. This module does not authenticate a provider or dispatch.
+"""
+from contextlib import contextmanager
+import hashlib
+import json
+from pathlib import Path
+import re
+import runpy
+
+Ledger = runpy.run_path(str(Path(__file__).with_name("task_ledger.py")))["Ledger"]
+SESSION = re.compile(r"ses_[A-Za-z0-9_-]{1,128}")
+DIGEST = re.compile(r"[a-f0-9]{64}")
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=True,
+                                     separators=(",", ":")).encode()).hexdigest()
+
+
+class NativeFamily:
+    @classmethod
+    @contextmanager
+    def open(cls, path, *, root, location_digest, targets, requests, input_bytes,
+             output_tokens, effects, seconds, create=False):
+        if (not isinstance(root, str) or not SESSION.fullmatch(root)
+                or not isinstance(location_digest, str) or not DIGEST.fullmatch(location_digest)
+                or not isinstance(targets, (tuple, list)) or not 1 <= len(targets) <= 32
+                or any(not isinstance(t, (tuple, list)) or len(t) != 3
+                       or any(not isinstance(v, str) or not v.strip() or len(v) > 256 for v in t[:2])
+                       or not isinstance(t[2], str) or not DIGEST.fullmatch(t[2]) for t in targets)):
+            raise ValueError("invalid native family scope")
+        allowed = frozenset(tuple(t) for t in targets)
+        if len(allowed) != len(targets):
+            raise ValueError("duplicate native target")
+        for value, maximum in ((requests, 1024), (input_bytes, 2**31-1),
+                               (output_tokens, 2**31-1), (effects, 1024), (seconds, 86400)):
+            if type(value) is not int or not 1 <= value <= maximum:
+                raise ValueError("invalid native family budget")
+        fingerprint = digest([root, location_digest, sorted(allowed), effects])
+        settings = (requests, input_bytes, output_tokens, "native-family:" + fingerprint, 0)
+        with Ledger.open(path, fingerprint, settings, seconds, create=create) as ledger:
+            yield cls(ledger, root, location_digest, allowed, effects)
+
+    def __init__(self, ledger, root, location_digest, targets, effects):
+        self.ledger = ledger
+        self.root = root
+        self.location_digest = location_digest
+        self.targets = targets
+        self.effects = effects
+
+    def member(self, ancestry, location_digest):
+        # Root-to-leaf chain must be resolved from native storage by the host,
+        # never taken from model text or headers. One child level initially.
+        if (not isinstance(ancestry, (tuple, list)) or not 1 <= len(ancestry) <= 2
+                or ancestry[0] != self.root or len(set(ancestry)) != len(ancestry)
+                or any(not isinstance(s, str) or not SESSION.fullmatch(s) for s in ancestry)
+                or location_digest != self.location_digest):
+            raise ValueError("native family scope mismatch")
+        return ancestry[-1]
+
+    def reserve(self, ancestry, location_digest, *, target, kind, attempt_key, size, tokens):
+        member = self.member(ancestry, location_digest)
+        if (not isinstance(target, (tuple, list)) or len(target) != 3
+                or any(not isinstance(v, str) for v in target) or tuple(target) not in self.targets
+                or not isinstance(attempt_key, str) or not DIGEST.fullmatch(attempt_key)):
+            raise ValueError("native destination or attempt not authorized")
+        # Attempt digest comes from trusted dispatch; never persist payloads.
+        key = digest([member, kind, list(target), attempt_key])
+        operation = self.ledger.native_reserve(member, kind, key, size, tokens)
+        return operation, member, key
+
+    def settle(self, receipt, *, validated_usage):
+        return self.ledger.native_settle(*receipt, validated_usage)
+
+    def reserve_effect(self, ancestry, location_digest, effect_key):
+        member = self.member(ancestry, location_digest)
+        if not isinstance(effect_key, str) or not DIGEST.fullmatch(effect_key):
+            raise ValueError("invalid native effect key")
+        key = digest([member, effect_key])
+        self.ledger.native_reserve_effect(member, key, self.effects)
+        return member, key
+
+    def settle_effect(self, receipt, *, completed):
+        self.ledger.native_settle_effect(*receipt, completed=completed)

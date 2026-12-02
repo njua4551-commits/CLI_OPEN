@@ -1,6 +1,6 @@
 # Native integration — current handoff
 
-Latest implementation checkpoint: N08 native Code Mode execution limits candidate, following `5a21fa6`. Patch context checked against pinned source; not compiled, activated or functionally tested. Read [CONTINUAR.md](CONTINUAR.md) for N09 and [INTEGRACION_NATIVA.md](docs/INTEGRACION_NATIVA.md) for gates. Verify actual main head and CI; no full N03–N08 qualification.
+Latest implementation checkpoint: N09 native family ledger increment, following `f8691a4`. Durable admission primitives implemented but not connected to native transport or tested. Read [CONTINUAR.md](CONTINUAR.md) for N10 and [INTEGRACION_NATIVA.md](docs/INTEGRACION_NATIVA.md) for gates. Verify actual main head and CI. N09 remains a blocking dependency.
 
 ---
 
@@ -48,3 +48,7 @@ Optional native tool pre-execution guard and narrowing permission hook for exist
 ## N08 — native Code Mode execution candidate
 
 Native interpreter construction limits and source bound in codemode-execution.patch; no new executor, no permission changes, no activation. Native regression fixture added within patch. Per-program limits are not an aggregate budget or complete output/network bounds. N09 remains blocking.
+
+## N09 — family budget increment
+
+Existing task ledger extended with an isolated native family profile and request/effect reservations, exact scope, conservative serial accounting and uncertain recovery. NativeFamily adapter requires trusted host identity. No native dispatch wiring, activation or inference; N09 partial and N07 auto remains blocked. Tests added, not executed.

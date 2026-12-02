@@ -633,3 +633,7 @@ Pinned packages/core/src/tool/plugin/subagent.ts owns native session creation, p
 ## N08 native Code Mode execution candidate
 
 Use the pinned CodeMode.make construction limits; RunOptions.limits exists in the type but is not used by runtimeFor/program in the pin. Preserve native execute, registered tool permission checks and direct fallback. Proposed 16 calls, 60s, 16KiB retained result/logs and 16KiB source. Native limits are not aggregate budgets, extension calls or complete payload limits. Candidate patch, not active. Review and compile in separate build copy; no changes to runtime pins. See INTEGRACION_NATIVA.md.
+
+## N09 native family ledger increment
+
+Existing gateway/task_ledger.py remains owner of transactions and private POSIX state. NativeFamily opt-in scope fingerprint and native reservation methods extend it without changing supervised admission. Root and one child, exact destination allowlist, request/effect caps and unresolved-operation denial, no release of reserved output, no replay. Trusted host must verify scope/destination/attempt and terminal usage. Pinned SessionModelRequest HTTP handler and SessionModelTransport sendText are candidate boundaries, not yet patched; include fallback, retry, auxiliary calls and tools/extensions. Do not use session hooks as admission. N09 not active, no provider inference, no auto delegation.

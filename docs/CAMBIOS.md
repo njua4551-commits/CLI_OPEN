@@ -1,5 +1,9 @@
 # Cambios
 
+## N09 — native family ledger increment
+
+- Extend existing durable ledger with opt-in family profile and native request/effect reservations; add scoped adapter and offline fixtures. No transport wiring or activation yet. Keep N07 auto blocked.
+
 ## N08 — native Code Mode execution candidate
 
 - Add candidate patch for existing native interpreter source and per-program limits, with synthetic dispatch-count regression. No runtime activation or new executor. Update next handoff to N09.

@@ -166,6 +166,9 @@ class Ledger:
         self.requests, self.input_bytes, self.output_tokens, self.model, self.port = settings
         self.fresh_instruction = binding is not None and "prompt_sha256" in json.loads(binding)
         self.interactive = self.model.endswith("|interactive")
+        self.native_family = self.model.startswith("native-family:")
+        if self.native_family and (owner is not None or binding is not None or not re.fullmatch(r"native-family:[a-f0-9]{64}", self.model)):
+            raise ValueError("invalid native family ledger profile")
         if self.interactive and (not create or owner is None or binding is not None):
             raise ValueError("interactive ledger must be fresh, owned and local")
         if db.execute("PRAGMA quick_check").fetchone() != ("ok",):
@@ -193,6 +196,18 @@ class Ledger:
                     completion_tokens INTEGER CHECK(completion_tokens >= 0)
                 );
             """)
+            if self.native_family:
+                db.execute("""CREATE TABLE native_family_request (
+                    operation INTEGER PRIMARY KEY REFERENCES operation(id),
+                    request_key TEXT NOT NULL UNIQUE,
+                    session_id TEXT NOT NULL,
+                    kind TEXT NOT NULL
+                )""")
+                db.execute("""CREATE TABLE native_family_effect (
+                    effect_key TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN ('reserved','complete','uncertain'))
+                )""")
             if self.interactive:
                 db.execute("CREATE TABLE interactive_request (digest TEXT PRIMARY KEY NOT NULL)")
                 # Only a fully validated SSE settlement can release unused output.
@@ -214,6 +229,10 @@ class Ledger:
                     )""")
                     db.execute("INSERT INTO task_owner VALUES (?, ?, ?)", (*owner, binding))
                 db.execute("CREATE TABLE listener_credential (digest BLOB NOT NULL PRIMARY KEY)")
+        if self.native_family:
+            tables = db.execute("SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('native_family_request','native_family_effect')").fetchall()
+            if len(tables) != 2:
+                raise ValueError("native family ledger schema missing")
         if db.execute("PRAGMA user_version").fetchone() != (version,):
             raise ValueError("task ownership mode mismatch")
         expires = self.validate_persisted(db, identity, settings, seconds,
@@ -228,6 +247,8 @@ class Ledger:
                 if db.execute("INSERT OR IGNORE INTO listener_credential VALUES (?)", (digest,)).rowcount != 1:
                     raise ValueError("task listener credential was already used")
             db.execute("UPDATE operation SET status = 'uncertain' WHERE status = 'reserved'")
+            if self.native_family:
+                db.execute("UPDATE native_family_effect SET status='uncertain' WHERE status='reserved'")
 
     @classmethod
     def validate_persisted(cls, db, identity, settings, seconds, *, recovery=False):
@@ -282,6 +303,8 @@ class Ledger:
             db.close()
 
     def reserve(self, size, tokens, *, responses_body=None, request_key=None, denied=lambda _: None):
+        if self.native_family:
+            raise ValueError("native family requires bound admission")
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             requests, input_bytes, output_tokens = self.reserved(db)
@@ -318,6 +341,8 @@ class Ledger:
             ).lastrowid
 
     def finish(self, operation, status, usage, *, finish_reason=None):
+        if self.native_family:
+            raise ValueError("native family requires bound settlement")
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             if self.interactive and status == "complete":
@@ -339,3 +364,82 @@ class Ledger:
                 "SELECT completion_tokens > output_limit FROM operation WHERE id = ?", (operation,)
             ).fetchone() == (1,):
                 db.execute("UPDATE task SET closed = 1")
+
+
+    def native_reserve(self, session_id, kind, request_key, size, tokens):
+        """Reserve before dispatch; the caller must bind identity via NativeFamily."""
+        if not self.native_family or kind not in ("primary", "title", "generate", "compaction"):
+            raise ValueError("invalid native admission")
+        if (not re.fullmatch(r"ses_[A-Za-z0-9_-]{1,128}", session_id)
+                or not re.fullmatch(r"[a-f0-9]{64}", request_key)
+                or type(size) is not int or type(tokens) is not int or size <= 0 or tokens <= 0):
+            raise ValueError("invalid native reservation")
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self.native_check(db)
+            if db.execute("SELECT 1 FROM native_family_request WHERE request_key=?", (request_key,)).fetchone():
+                raise ValueError("duplicate native request")
+            used = self.reserved(db)
+            if any(a + b > c for a, b, c in zip(used, (1, size, tokens),
+                                                   (self.requests, self.input_bytes, self.output_tokens))):
+                raise ValueError("native budget exhausted")
+            operation = db.execute(
+                "INSERT INTO operation(input_bytes,output_limit,status) VALUES(?,?,'reserved')",
+                (size, tokens)).lastrowid
+            db.execute("INSERT INTO native_family_request VALUES(?,?,?,?)",
+                       (operation, request_key, session_id, kind))
+            return operation
+
+    def native_check(self, db):
+        if not self.native_family or db.execute("SELECT closed FROM task").fetchone() != (0,) or time.time() >= self.expires:
+            raise ValueError("native family closed or expired")
+        # Conservative serial admission. No new dispatch while an earlier
+        # operation or side effect is unresolved, including after restart.
+        if (db.execute("SELECT 1 FROM operation WHERE status!='complete' LIMIT 1").fetchone()
+                or db.execute("SELECT 1 FROM native_family_effect WHERE status!='complete' LIMIT 1").fetchone()):
+            raise ValueError("unresolved native operation")
+
+    def native_settle(self, operation, session_id, request_key, usage):
+        if not self.native_family:
+            raise ValueError("not a native family")
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("""SELECT o.output_limit FROM operation o JOIN native_family_request n
+                ON n.operation=o.id WHERE o.id=? AND n.session_id=? AND n.request_key=? AND o.status='reserved'""",
+                             (operation, session_id, request_key)).fetchone()
+            if row is None:
+                raise ValueError("native reservation identity mismatch")
+            valid = (isinstance(usage, (tuple, list)) and len(usage) == 2
+                     and all(type(n) is int and 0 <= n < 2**31 for n in usage)
+                     and usage[1] <= row[0])
+            if valid:
+                db.execute("UPDATE operation SET status='complete',prompt_tokens=?,completion_tokens=? WHERE id=?",
+                           (*usage, operation))
+            else:
+                db.execute("UPDATE operation SET status='uncertain' WHERE id=?", (operation,))
+            # Even successful native settlements retain the original cap.
+            return valid
+
+    def native_reserve_effect(self, session_id, key, limit):
+        if (not self.native_family or type(limit) is not int or not 1 <= limit <= 1024
+                or not re.fullmatch(r"ses_[A-Za-z0-9_-]{1,128}", session_id)
+                or not re.fullmatch(r"[a-f0-9]{64}", key)):
+            raise ValueError("invalid native effect")
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self.native_check(db)
+            if db.execute("SELECT count(*) FROM native_family_effect").fetchone()[0] >= limit:
+                raise ValueError("native effect budget exhausted")
+            if db.execute("INSERT OR IGNORE INTO native_family_effect VALUES(?,?,'reserved')",
+                          (key, session_id)).rowcount != 1:
+                raise ValueError("duplicate native effect")
+
+    def native_settle_effect(self, session_id, key, *, completed):
+        if not self.native_family or type(completed) is not bool:
+            raise ValueError("invalid native effect settlement")
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("""UPDATE native_family_effect SET status=? WHERE effect_key=?
+                AND session_id=? AND status='reserved'""",
+                          ("complete" if completed else "uncertain", key, session_id)).rowcount != 1:
+                raise ValueError("native effect identity mismatch")

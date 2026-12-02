@@ -1,0 +1,79 @@
+"""Offline regression fixtures for the N09 family admission candidate."""
+import os
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+if os.name == "posix":
+    NativeFamily = runpy.run_path(str(ROOT / "implementacion/gateway/native_family.py"))["NativeFamily"]
+
+
+@unittest.skipUnless(os.name == "posix", "existing ledger requires POSIX file locks")
+class NativeFamilyTest(unittest.TestCase):
+    def test_family_shares_caps_and_rejects_replay(self):
+        scope = "a" * 64
+        target = ("fixture", "chat", "b" * 64)
+        profile = dict(root="ses_root", location_digest=scope, targets=[target],
+                       requests=2, input_bytes=100, output_tokens=20, effects=1, seconds=60)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "task.db"
+            with NativeFamily.open(path, **profile, create=True) as family:
+                def reserve(key, ancestry=("ses_root",), **change):
+                    return family.reserve(ancestry, scope, **dict(
+                        dict(target=target, kind="primary", attempt_key=key, size=30, tokens=10), **change))
+                first = reserve("c" * 64)
+                with self.assertRaisesRegex(ValueError, "unresolved"):
+                    reserve("d" * 64)
+                self.assertTrue(family.settle(first, validated_usage=(4, 2)))
+                with self.assertRaisesRegex(ValueError, "duplicate"):
+                    reserve("c" * 64)
+                with self.assertRaisesRegex(ValueError, "destination"):
+                    reserve("d" * 64, target=("other", "chat", "b" * 64))
+                with self.assertRaisesRegex(ValueError, "scope"):
+                    reserve("d" * 64, ancestry=("ses_other",))
+                second = reserve("d" * 64, ancestry=("ses_root","ses_child"), kind="title")
+                self.assertTrue(family.settle(second, validated_usage=(2, 1)))
+                with self.assertRaisesRegex(ValueError, "exhausted"):
+                    reserve("e" * 64)
+                effect = family.reserve_effect(("ses_root",), scope, "f" * 64)
+                family.settle_effect(effect, completed=True)
+                with self.assertRaisesRegex(ValueError, "effect budget"):
+                    family.reserve_effect(("ses_root",), scope, "e" * 64)
+
+    def test_restart_retains_uncertain_and_profile(self):
+        scope = "a" * 64
+        target = ("fixture", "chat", "b" * 64)
+        profile = dict(root="ses_root", location_digest=scope, targets=[target],
+                       requests=3, input_bytes=100, output_tokens=30, effects=2, seconds=60)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "task.db"
+            with NativeFamily.open(path, **profile, create=True) as family:
+                family.reserve(("ses_root",), scope, target=target, kind="generate",
+                               attempt_key="c" * 64, size=10, tokens=10)
+            with NativeFamily.open(path, **profile) as family:
+                with self.assertRaisesRegex(ValueError, "unresolved"):
+                    family.reserve(("ses_root",), scope, target=target, kind="compaction",
+                                   attempt_key="d" * 64, size=10, tokens=10)
+            with self.assertRaises(ValueError):
+                with NativeFamily.open(path, **dict(profile, effects=3)):
+                    pass
+
+    def test_invalid_usage_holds_reservation(self):
+        scope = "a" * 64
+        target = ("fixture", "chat", "b" * 64)
+        with tempfile.TemporaryDirectory() as directory:
+            with NativeFamily.open(Path(directory) / "task.db", root="ses_root",
+                                   location_digest=scope, targets=[target], requests=3,
+                                   input_bytes=100, output_tokens=30, effects=2, seconds=60,
+                                   create=True) as family:
+                receipt = family.reserve(("ses_root",), scope, target=target, kind="primary",
+                                         attempt_key="c" * 64, size=10, tokens=10)
+                self.assertFalse(family.settle(receipt, validated_usage=(2, 11)))
+                with self.assertRaisesRegex(ValueError, "unresolved"):
+                    family.reserve_effect(("ses_root",), scope, "d" * 64)
+
+
+if __name__ == "__main__":
+    unittest.main()
