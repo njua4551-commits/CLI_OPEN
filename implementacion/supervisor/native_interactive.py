@@ -121,9 +121,30 @@ def native_ui_environment(env, lease):
             "OPENCODE_ROUTE": json.dumps({"type": "session", "sessionID": lease.session})}
 
 
+def confirm_upstream(port, model):
+    """Bounded, metadata-only readiness check. No inference or retry."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request("GET", "/v1/models")
+        with connection.getresponse() as response:
+            raw = response.read(65537)
+            if response.status != 200 or len(raw) > 65536:
+                raise ValueError("Local model catalog unavailable or oversized.")
+        catalog = json.loads(raw)
+        if not isinstance(catalog, dict) or not isinstance(catalog.get("data"), list):
+            raise ValueError("Invalid local model catalog.")
+        if not any(isinstance(item, dict) and item.get("id") == model for item in catalog["data"]):
+            raise ValueError(f"Local server on port {port} does not advertise the selected model.")
+    except (OSError, http.client.HTTPException) as exc:
+        raise ValueError(f"Local model server unavailable at 127.0.0.1:{port} ({type(exc).__name__}). Start it before launching the TUI.") from None
+    finally:
+        connection.close()
+
+
 @contextmanager
 def open_session(root, home, workspace, reports, binding, options):
     upstream_port, model = binding
+    confirm_upstream(upstream_port, model)
     seconds = getattr(options, "native_session_seconds", 300)
     requests = getattr(options, "native_session_requests", 16)
     output = getattr(options, "native_session_output_tokens", 8192)

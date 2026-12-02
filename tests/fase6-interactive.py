@@ -21,9 +21,23 @@ seen = []
 
 
 class Upstream(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/v1/models":
+            self.send_error(404)
+            return
+        data = json.dumps({"data":[{"id":MODEL}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type","application/json")
+        self.send_header("Content-Length",str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         seen.append((self.path, body))
+        if len(seen) > 1:
+            self.send_error(503)
+            return
         common = {"id":"chatcmpl-fixture", "object":"chat.completion.chunk", "created":1, "model":MODEL}
         chunks = [{**common,"choices":[{"index":0,"delta":{"role":"assistant","content":MARKER},
                                       "finish_reason":None}]},
@@ -104,6 +118,15 @@ def main():
                 assert "CLI_OPEN supervisor" in json.dumps(body["messages"])
                 state=NATIVE["budget_status"](lease.ledger,MODEL,lease.session)
                 assert state["requests"]==[1,4] and state["state"]=="active",state
+                # A retryable HTTP failure must end the turn, not schedule retries.
+                code,data=call(lease,"POST",route+"/prompt",{"text":"Second synthetic request."})
+                assert code==200,(code,data[:500])
+                code,data=call(lease,"POST","/api/experimental/session/"+lease.session+"/wait",{})
+                assert code in (200,204),(code,data[:500])
+                code,data=call(lease,"GET",route+"/message")
+                assert code==200 and len(seen)==2,(code,len(seen))
+                state=NATIVE["budget_status"](lease.ledger,MODEL,lease.session)
+                assert state["requests"]==[2,4] and state["state"]=="blocked",state
             assert json.loads((reports/"interactive-status.json").read_text())["state"]=="closed"
         print("PASS native composer API -> authenticated persistent text gateway -> verified synthetic response; denied alternate routes")
     finally:

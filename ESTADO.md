@@ -1,3 +1,7 @@
+## R4 local readiness and terminal retry policy
+
+Real terminal now reaches native session and gateway. First dispatch failed with ConnectionRefusedError; second prompt produced repeated unresolved_operation retries. Candidate adds bounded local catalog preflight and explicit native no-retry hook, plus structured HTTP failure before SSE replay. Reservations remain fail-closed. Actual upstream availability and real model response remain unverified.
+
 ## R4 native TUI bootstrap and owned-session recovery
 
 Parent 8189973 synthetic CI green; actual terminal acceptance failed with native home session creation error. Candidate corrects known bootstrap read omissions, binds initial route to pre-created native session, verifies its identity before TUI startup, and exposes /cli-open-session as a navigation-only recovery command. New CI pending; real rendering and successful local model response remain unverified. Existing local server, profile and SDK pin stay unchanged.

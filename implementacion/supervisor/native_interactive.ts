@@ -145,6 +145,10 @@ try {
     })},
     models:{fetch:false},fs:{filewatcher:false,fff:false},
     workspaceProviders:{"cli-open-memory":driver},
+    plugins:[{id:"cli-open.interactive-no-retry",effect:ctx=>
+      ctx.session.hook("retry",event=>Effect.sync(()=>{
+        event.decision={retry:false}
+      }))}],
     fetch:async(input:RequestInfo|URL,init?:RequestInit)=>{
       const request=new Request(input,init)
       if (!admitted || !host || request.method!=="POST" || request.url!==endpoint ||

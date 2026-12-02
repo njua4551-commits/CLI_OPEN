@@ -1,3 +1,7 @@
+## R4 local readiness and terminal retry policy
+
+Check configured local profile port (operator reports 8099) and curl --max-time 5 http://127.0.0.1:8099/v1/models; ensure exact qwen alias is present. Stop old TUI, leave the working model server running, and launch a fresh native-composer session after updating. If the model endpoint is unavailable, do not change pins or clear ledger. Exact-head CI and actual terminal response remain pending.
+
 ## R4 native TUI bootstrap and owned-session recovery
 
 Retest after exact-head CI. Launch existing local model and `bin/cli-open tui --project "$PWD" --local-profile "$HOME/.config/cli-open/provider.json" --native-composer`. Expect existing native session rather than home; if home appears use /cli-open-session once, then one text message. If failure persists, capture terminal error and private interactive status counters (no prompt or credentials required). Do not enable session creation, change pins, or bypass supervisor. Real TUI acceptance is still pending.

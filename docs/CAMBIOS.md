@@ -1,5 +1,12 @@
 # Cambios
 
+## R4 local readiness and terminal retry policy
+
+- Check local model catalog at startup, fail before opening a new interactive lease if unavailable or mismatched.
+- Disable native session automatic retries via pinned SDK hook; mark interactive HTTP errors non-retryable.
+- Commit successful SSE headers only after validation and durable settlement. Failed connection returns a structured HTTP error rather than a malformed success stream.
+- Extend synthetic integration with model catalog and failed second turn, retaining consumed reservation.
+
 ## R4 native TUI bootstrap and owned-session recovery
 
 - Explicitly launch native session route and verify owned session/model/directory over authenticated HTTP first.

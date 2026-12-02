@@ -1,5 +1,9 @@
 # Pruebas y evidencia
 
+## R4 local readiness and terminal retry policy
+
+Operator screenshot confirms native session, prompt admission and budget display; upstream connection refused and native retry loop observed. New synthetic fixture checks metadata-only readiness, successful first turn, upstream 503 on second turn, terminal wait and blocked ledger without additional upstream requests. Exact-head CI pending; no real inference or local execution claimed here.
+
 ## R4 native TUI bootstrap and owned-session recovery
 
 Parent 8189973: hosted run 46751547202 all profiles PASS, including synthetic composer flow. Operator screenshot shows native model selection but home-screen session creation failure; no actual successful model response observed. New checks cover native session GET, exact-directory root listing, startup metadata routes, foreign directory denial, explicit initial route, and existing alternate-route rejection. New CI and real interactive terminal check pending. No local execution or real inference claimed in editor.

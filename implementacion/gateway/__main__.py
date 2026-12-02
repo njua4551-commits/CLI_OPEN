@@ -538,6 +538,8 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Connection", "close")
+            if interactive is not None and status >= 400:
+                self.send_header("X-Should-Retry", "false")
             if budget is not None:
                 self.send_header("X-CLI-Open-Budget", budget)
             self.end_headers()
@@ -583,11 +585,15 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                 if request.get("stream") is True:
                     if responses is not None or remote is not None:
                         outcome = "uncertain"
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/event-stream")
-                    self.send_header("Cache-Control", "no-cache")
-                    self.send_header("Connection", "close")
-                    self.end_headers()
+                    def start_stream():
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/event-stream")
+                        self.send_header("Cache-Control", "no-cache")
+                        self.send_header("Connection", "close")
+                        self.end_headers()
+
+                    if interactive is None:
+                        start_stream()
 
                     def sink(data):
                         self.wfile.write(data)
@@ -606,11 +612,16 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                             # Release no provider bytes before validation and durable settlement.
                             task.ledger.finish(operation, outcome, usage)
                             operation = None
-                            sink(pending)
-                    except (Rejected, ValueError, OSError, http.client.HTTPException, RecursionError) as exc:
+                    except (Rejected, ValueError, OSError, sqlite3.Error, http.client.HTTPException, RecursionError) as exc:
                         diagnostic = str(exc) if isinstance(exc, BudgetRejected) else type(exc).__name__
                         print(f"rejected: stream/{diagnostic}", file=sys.stderr, flush=True)
                         try:
+                            if interactive is not None:
+                                # Buffered mode has not committed an HTTP success yet.
+                                message = "Local model connection refused" if isinstance(exc, ConnectionRefusedError) else "Local model response rejected"
+                                self.reply(502, json.dumps({"error": {"message": message, "type": "gateway_error",
+                                    "code": "upstream_failed"}}).encode("ascii"))
+                                return
                             if responses is not None and isinstance(exc, responses["OutputLength"]):
                                 message = (b'event: error\ndata: {"type":"error","code":"output_length",'
                                            b'"message":"Responses output token limit"}\n\n')
@@ -625,6 +636,14 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                             pass
                         self.close_connection = True
                         return
+                    if pending is not None and outcome == "complete":
+                        # Once a success is committed, never append an HTTP error
+                        # to a partially delivered response.
+                        try:
+                            start_stream()
+                            sink(pending)
+                        except OSError:
+                            pass
                 else:
                     content_type, body, usage = complete(port, model, request, payload=payload)
                     outcome = "complete"
