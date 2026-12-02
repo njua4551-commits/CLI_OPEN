@@ -1,5 +1,9 @@
 # Cambios
 
+## N09 CI repair — native compaction API
+
+Run 46828615980 passed Portable and Linux but failed OpenCode in both newly registered compaction fixtures: the pinned `LLMClient` facade exposes `stream` and `generate`, not `compact`. The pinned public Effect API `ai.compact` delegates to the same native service `compactRequest`; both fixtures now use that API. The negative test additionally requires a typed InvalidRequest, exactly one reservation attempt, and zero transport dispatches, rather than accepting any typed failure. The bounded trigger fixture retains its wire cap, checkpoint, terminal usage and order assertions. No tests skipped, no runtime policy weakened, no pin or credentials changed. Exact-head CI not yet observed; N09 remains incomplete pending the documented platform, transport and host coverage and interactive TUI qualification. No N10 work or live inference.
+
 ## N09 nested ancestry, auxiliary requests and private CLI qualification
 
 Run 46827055391 passed Portable, Linux and OpenCode, including eleven focused native N09 tests (3 tool/host, 4 HTTP, 3 WebSocket, 1 actual loopback server with private SQLite owner). This increment extends the existing family scope to a verified ancestry chain of at most eight members; missing ancestors, cycles, mismatched session IDs and different locations are refused. Native Session.generate and title fallback no longer replay/switch models on failure under the budget binding; ordinary native operation is unchanged. Compaction preserves the bounded native trigger route where supported, selects the existing summary mechanism before dispatch for endpoint-only native routes without a wire output cap, and does not shrink/retry after a failed budgeted dispatch. It continues to charge the real model request and settles only with validated terminal counters. N10 owns subsequent safe retry policy.

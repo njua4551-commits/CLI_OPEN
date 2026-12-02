@@ -3536,11 +3536,10 @@ diff --git a/packages/ai/test/n09-compaction.test.ts b/packages/ai/test/n09-comp
 new file mode 100644
 --- /dev/null
 +++ b/packages/ai/test/n09-compaction.test.ts
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,69 @@
 +import { expect } from "bun:test"
 +import { Effect } from "effect"
 +import { ai, AIError, InvalidRequestError } from "../src/effect.js"
-+import { LLMClient } from "../src/route/client.js"
 +import { OpenAI } from "../src/providers.js"
 +import { it } from "./lib/effect.js"
 +import { dynamicResponse } from "./lib/http.js"
@@ -3553,9 +3552,11 @@ new file mode 100644
 +it.effect("N09 endpoint compaction without wire output cap is refused before dispatch", () =>
 +  Effect.gen(function* () {
 +    let calls = 0
-+    yield* LLMClient.compact(request, {
++    let reserves = 0
++    const error = yield* ai.compact(request, {
 +      admission: () => Effect.succeed({
 +        reserve: (wire) => Effect.gen(function* () {
++          reserves++
 +          const body = JSON.parse(new TextDecoder().decode(wire.bytes))
 +          if (typeof body.max_output_tokens !== "number") return yield* denied()
 +        }),
@@ -3566,6 +3567,8 @@ new file mode 100644
 +      calls++
 +      return input.respond("{}")
 +    }))), Effect.flip)
++    expect(error.reason._tag).toBe("InvalidRequest")
++    expect(reserves).toBe(1)
 +    expect(calls).toBe(0)
 +  }),
 +)
@@ -3574,7 +3577,7 @@ new file mode 100644
 +  Effect.gen(function* () {
 +    const seen: string[] = []
 +    const checkpoint = { type: "compaction", id: "cmp_fixture", encrypted_content: "opaque" }
-+    const response = yield* LLMClient.compact(request, {
++    const response = yield* ai.compact(request, {
 +      mechanism: "trigger",
 +      admission: () => Effect.succeed({
 +        reserve: (wire) => Effect.sync(() => {
