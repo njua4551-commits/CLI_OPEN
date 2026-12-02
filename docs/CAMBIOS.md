@@ -1,5 +1,15 @@
 # Cambios
 
+
+## N10 operator-bound native worktree validation — partial
+
+Base CLI_OPEN `869b52d`; upstream source pin `c0ad18b402eb2827fc1ee71c171b1177b3fc02d1`. The existing supervisor now exposes `native-review` as an explicit operator command. It reads only the pinned native `session_v2` / `worktree` identity (read-only SQLite, no messages or provider credentials), requires a saved idle root session registered to a linked Git worktree and an exact HEAD, binds the independently approved proposal digest and exact command/deadline to that identity, and checks the binding before and after the existing isolated candidate validator. No automatic publication, model request, job scheduling or retry. Infrastructure exit codes 125–127, high codes and signals are uncertain, never correction feedback; definite failure feedback is bounded and secret-screened with no authority. The native database is an identity check, not a security principal or a lock; checks are point-in-time. The existing Bubblewrap, Git prospective-tree and publication gates remain independent. This is an operator-side integration with persisted native state, not a connection to live Session.Service, Job.Service, native TUI or automatic correction. N09 is still partial; do not enable re-dispatch on that basis.
+
+Plan (no command execution): `bin/cli-open native-review --database /absolute/native.sqlite --session ses_ID --base BASE --approve REVIEW_DIGEST --plan /absolute/native-worktree -- python3 -m unittest`. Obtain the proposal approval through the existing `review-workspace` command. Inspect the plan, then repeat with `--approve-command COMMAND_DIGEST` instead of `--plan` and pass the same reviewed proposal JSON on stdin. The native worktree must already exist. Validation is limited to the existing Linux unprivileged Bubblewrap boundary; no dependencies are installed. A plan is not evidence that the validator ran or that its command is safe; the operator must approve it. No change to the pin, providers, credentials or original TUI. Rollback by reverting this commit.
+
+Offline regression suite `python3 -I -B -m unittest discover -s tests -p test_native_review.py` uses a real linked Git worktree and synthetic pinned-schema metadata; execution and post-run binding use a mock validator, not a sandbox or inference. Registered through the existing portable unittest discovery. Exact-head CI and native Job/TUI integration remain pending; N10 stays PARTIAL. Next work: qualify native Job/Session/Worktree service integration and bounded correction only through N09's durable admission. Do not advance to N11 on this evidence.
+
+
 ## N09 existing-session startup
 
 Require an existing explicit session in the budgeted native TUI and extend the exact-pin startup fixture to cover a saved session and a missing root.

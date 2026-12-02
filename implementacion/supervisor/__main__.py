@@ -356,6 +356,17 @@ def main(argv=None, *, local_stage=False):
     candidate.add_argument("--approve", required=True, metavar="REVIEW_DIGEST")
     candidate.add_argument("source", type=Path)
     candidate.add_argument("argv", nargs=argparse.REMAINDER, help="Operator-selected command after the project root")
+    native_review = commands.add_parser("native-review", help="Plan or validate an approved proposal for a saved native Git worktree")
+    native_review.add_argument("--database", type=Path, required=True)
+    native_review.add_argument("--session", required=True)
+    native_review.add_argument("--base", required=True)
+    native_review.add_argument("--approve", required=True, metavar="REVIEW_DIGEST")
+    native_review.add_argument("--seconds", type=int, default=90)
+    review_mode = native_review.add_mutually_exclusive_group(required=True)
+    review_mode.add_argument("--plan", action="store_true")
+    review_mode.add_argument("--approve-command", metavar="COMMAND_DIGEST")
+    native_review.add_argument("source", type=Path)
+    native_review.add_argument("argv", nargs=argparse.REMAINDER, help="Operator-selected command after the worktree root")
     develop = commands.add_parser("chatgpt-develop", help="Bounded ChatGPT proposal, test and correction without publication")
     develop.add_argument("--profile", required=True, type=Path)
     develop.add_argument("--include", required=True, action="append")
@@ -751,6 +762,28 @@ def main(argv=None, *, local_stage=False):
             return 1
         print(json.dumps(result, ensure_ascii=True))
         return 0 if result["passed"] else 1
+    elif options.command == "native-review":
+        module = runpy.run_path(str(Path(__file__).with_name("native_review.py")))
+        command = options.argv[1:] if options.argv[:1] == ["--"] else options.argv
+        try:
+            if options.plan:
+                result = module["prepare_review"](options.source, options.database, options.session,
+                                                  options.base, options.approve, command, options.seconds)
+            else:
+                workspace = runpy.run_path(str(Path(__file__).with_name("workspace.py")))
+                edits = workspace["parse_request"](sys.stdin.buffer)
+                result = module["run_bound_review"](
+                    options.source, options.database, options.session, options.base, {"edits": edits},
+                    options.approve, command, options.seconds, options.approve_command, bubblewrap_command)
+        except KeyboardInterrupt:
+            print("Native review cancelled. No automatic retry or publication.", file=sys.stderr)
+            return 130
+        except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError, RecursionError):
+            print("Native review rejected or uncertain. Check the saved session, worktree, approvals and sandbox.",
+                  file=sys.stderr)
+            return 1
+        print(json.dumps(result, ensure_ascii=True))
+        return 0 if options.plan or result["outcome"] == "passed" else 1
     elif options.command in ("validate-proposal", "chatgpt-develop"):
         development = runpy.run_path(str(Path(__file__).with_name("development_flow.py")))
         try:

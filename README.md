@@ -1,5 +1,10 @@
 # CLI_OPEN
 
+### N10 operator-bound review (partial)
+
+Use `native-review --plan` to bind a previously approved proposal and fixed validation command to a saved native root session in a registered linked Git worktree. Repeat with `--approve-command` and the same proposal on stdin to run the existing isolated validator. See [the native integration register](docs/INTEGRACION_NATIVA.md). No automatic correction or publication; native Job/TUI qualification remains pending.
+
+
 ### N09 private native budget candidate (not production-qualified)
 
 Prepare a separate exact-pin source worktree with `bin/cli-open n09-prepare --install-dependencies` only after explicitly approving frozen dependency installation. The original OpenCode executable stays untouched. To opt in, select an existing root session and an owner-only JSON file outside the runtime and project: `bin/cli-open tui --project /absolute/project --session EXACT_ROOT --native-budget-profile /private/n09.json`. The profile has exactly `state` (absolute private SQLite path) and `profile` (the NativeFamily profile with root, location_digest, targets, requests, input_bytes, output_tokens, effects, seconds, create and optional max_inflight). The target entries bind exact catalog provider, model and SHA-256 of the final destination; never enter credentials into this file. The native SessionStore resolves ancestry at dispatch. This is a narrow candidate, not a guarantee for all providers or every native action. Do not use with live accounts until the qualification gates are satisfied. No silent fallback to the ordinary binary, no automatic provider changes. See docs/N09_NATIVE_BOUNDARIES.md.
