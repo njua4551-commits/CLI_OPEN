@@ -188,6 +188,10 @@ def native_budget_candidate(bun):
     try:
         runpy.run_path(str(ROOT / "implementacion/native-integration/n09/runtime.py"))["verify_tree"](sdk)
         with tempfile.TemporaryDirectory() as home:
+            subprocess.run([str(bun), "test", "test/n07-guarded-cancellation.test.ts"],
+                           cwd=sdk / "packages/core",
+                           env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=120)
             # Independent cross-adapter compatibility checks run before the
             # older feature-specific regressions, on the exact patched pin.
             subprocess.run([str(bun), "test", "test/n18-native-compatibility.test.ts"],

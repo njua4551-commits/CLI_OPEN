@@ -1,5 +1,11 @@
 # Continue CLI_OPEN
 
+## N07 guarded parent cancellation
+
+The guarded runtime does not automatically resume saved work or start the Node scheduler. Next verify an explicit parent/child turn with the real provider and a controlled cancellation during child dispatch. Leave auto blocked until concurrent admission and recovery are covered.
+
+N07 now has native coverage for cancelling a running direct child from an interrupted guarded parent. Verify concurrent child start, recovery and durable family authorization before enabling automatic delegation.
+
 Start with [ESTADO.md](ESTADO.md) and the [N01–N18 contract](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre).
 
 ## Ready on the verified workstation

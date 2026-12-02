@@ -1,5 +1,13 @@
 # CLI_OPEN current checkpoint
 
+## N07 guarded parent cancellation
+
+OpenRouter verified an explicitly approved child using the shared ledger, parent-triggered interruption and no ledger replay on guarded restart. A separate normal-completion trial failed with native invalid-request errors. Automatic delegation remains blocked.
+
+Guarded native Node and Fetch servers now skip automatic restart recovery. The guarded Node server also skips the automation scheduler. The new local evidence verifies cancellation of a running direct child and its retained cancellation record. Concurrent child admission and the live provider interruption gate remain open.
+
+Base `4565850`, source pin `c0ad18b`. The N07 cancellation candidate passed two native synthetic tests. A guarded parent interrupt cancels its running direct child without cancelling an unrelated job. Ordinary OpenCode preserves its native behavior. Automatic delegation remains blocked.
+
 Base `433b8fb`. Release verdict **NO-GO for full N01–N18 integration**. The ordinary TUI is ready for the observed read-only workflow. Use [CONTINUAR.md](CONTINUAR.md) for the remaining work.
 
 ## Verified on the CachyOS Linux x86_64 workstation
@@ -18,7 +26,7 @@ The [real N09 OpenRouter checks](docs/PRUEBAS.md#n09-real-openrouter-rate-limit-
 See the [focused N07, N09 and N10 recheck](docs/PRUEBAS.md#n07-n09-and-n10-focused-recheck).
 
 - **N09:** complete a guarded TUI turn and cancellation/reopen with a compatible provider. The pinned OpenAI plugin documents that ChatGPT OAuth rejects requested output limits, while N09 requires a positive cap in the final request. Keep admission fail-closed. No real ChatGPT OAuth request was made for N09.
-- **N10:** a real OpenRouter proposal passed the native command and real Bubblewrap worker under N09. Interactive `/n10-review` and automatic correction remain unverified. **N07:** automatic delegation stays gated on durable parent/child limits and cancellation/recovery.
+- **N10:** a real OpenRouter proposal passed the native command and real Bubblewrap worker under N09. Interactive `/n10-review` and automatic correction remain unverified. **N07:** a real OpenRouter subagent call was explicitly denied in auto mode and created zero child sessions. Successful automatic delegation remains gated on durable parent/child limits and cancellation/recovery.
 - See the [local evidence and remaining requirements](docs/PRUEBAS.md#n01n18-local-follow-up) and [mandatory contract](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre).
 
 CI [46847376377](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46847376377) passed for `50fd113`. Run results for a published checkpoint must be matched to that commit. Earlier checkpoints remain in [Git history](https://github.com/njua4551-commits/CLI_OPEN/blob/54599a2/ESTADO.md).

@@ -1,5 +1,11 @@
 # Technical decisions
 
+## N07 guarded parent cancellation
+
+The pinned Node ServerProcess.start and ServerFetch.make installed restart continuity automatically. For N09-bound runtime startup, omit the native recovery sweep and Node automation worker and leave the ordinary path intact. This conservatively keeps parked work from being scheduled at startup. Reuse native Job cancellation and do not treat a parked session as cleared. Rollback reverts the two guarded startup conditions and restores the previous candidate; no database migration.
+
+N07 remains PARTIAL. Extend the pinned native Session.interrupt path under the existing N09 Host binding. Reuse Job.runningBackground and Job.cancel to target direct children associated with the interrupted parent. Avoid Job.cancelSession because it deletes persisted job records. The exact patch is reversible without state migration. A child registering concurrently and restart/no-replay guarantees remain outside this fixture.
+
 ## N10 isolated candidate validation regression
 
 N10 stays PARTIAL. Reuse the pinned native Git Worktree metadata contract and the existing run_bound_review → candidate_validation.validate → workspace_validation.validate_tree path. The local test uses a real linked Git worktree, a synthetic native-schema session row and actual Bubblewrap rather than another executor. Approval validation, no publication and no automatic retry remain in force. Rollback removes the fixture and Linux suite registration only.

@@ -1,5 +1,11 @@
 # Cambios
 
+## N07 guarded parent cancellation
+
+Disable automatic restart continuity on guarded Node and Fetch servers and skip the Node automation scheduler in guarded mode. Extend the N07 fixture to check child interruption and the persisted cancelled status.
+
+In the guarded native Session.interrupt path, cancel currently running direct native subagent jobs with Job.cancel. Preserve ordinary background behavior and keep N07 automatic delegation disabled.
+
 ## N10 isolated candidate validation regression
 
 Register a real Bubblewrap N10 candidate-validation regression in the Linux test suite, covering execution of approved content and absence of publication.

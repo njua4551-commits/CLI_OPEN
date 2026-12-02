@@ -1328,7 +1328,7 @@ diff --git a/packages/core/src/generate.ts b/packages/core/src/generate.ts
 diff --git a/packages/core/src/session.ts b/packages/core/src/session.ts
 --- a/packages/core/src/session.ts
 +++ b/packages/core/src/session.ts
-@@ -28,546 +28,554 @@
+@@ -28,546 +28,565 @@
  import path from "path"
  import { SessionRunner } from "./session/runner/index.js"
  import { SessionStore } from "./session/store.js"
@@ -2394,7 +2394,18 @@ diff --git a/packages/core/src/session.ts b/packages/core/src/session.ts
 +      }),
 +      resume: (sessionID) => sessions.forSession(sessionID).resume(),
 +      synthetic: (input) => sessions.forSession(input.sessionID).synthetic(input),
-+      interrupt: (sessionID, options) => sessions.forSession(sessionID).interrupt(options),
++      interrupt: (sessionID, options) => Effect.gen(function* () {
++        const interrupted = yield* sessions.forSession(sessionID).interrupt(options)
++        if (!budgetHost) return interrupted
++        // Keep durable Job cancellation records. cancelSession removes them.
++        const children = (yield* jobs.runningBackground).filter(
++          (job) => job.kind === "subagent" && job.parentSessionID === sessionID,
++        )
++        const cancelled = yield* Effect.forEach(children, (job) =>
++          job.kind === "subagent" ? jobs.cancel(job.childSessionID) : Effect.succeed(undefined),
++        )
++        return interrupted || cancelled.some((job) => job !== undefined)
++      }),
 +      revert: {
 +        stage: (input) => sessions.forSession(input.sessionID).revert.stage(input),
 +        clear: (sessionID) => sessions.forSession(sessionID).revert.clear(),
@@ -6915,3 +6926,95 @@ diff --git a/packages/cli/src/commands/handlers/default.ts b/packages/cli/src/co
 +    if (budgeted && !sessionExists)
 +      return yield* Effect.fail(new Error("N09 requires an explicit existing root session"))
      const updater = yield* Updater.Service
+diff --git a/packages/server/src/process.ts b/packages/server/src/process.ts
+--- a/packages/server/src/process.ts
++++ b/packages/server/src/process.ts
+@@ -112,3 +112,4 @@
+     )
+-    if (lifecycle) {
++    // A guarded host may only run explicitly admitted work.
++    if (lifecycle && !options.nativeBudget) {
+       yield* installRestartContinuity(Context.get(context, SessionRestart.Service)).pipe(
+@@ -118,3 +119,4 @@
+     // Automations run from any server process (`service`, `opencode serve`, or `--standalone`); the table holds all their state.
+-    yield* Effect.forkIn(Context.get(context, Automation.Service).run, applicationScope)
++    if (!options.nativeBudget)
++      yield* Effect.forkIn(Context.get(context, Automation.Service).run, applicationScope)
+     yield* Ref.set(application, Option.some(Context.get(context, HttpRouter.HttpRouter).asHttpEffect()))
+diff --git a/packages/server/src/fetch.ts b/packages/server/src/fetch.ts
+--- a/packages/server/src/fetch.ts
++++ b/packages/server/src/fetch.ts
+@@ -49,3 +49,4 @@
+   // logged and durably recorded by the execution layer.
+-  yield* Effect.forkDetach(Context.get(context, SessionRestart.Service).resumeSuspendedSessions)
++  if (!options.nativeBudget)
++    yield* Effect.forkDetach(Context.get(context, SessionRestart.Service).resumeSuspendedSessions
+   return Context.get(context, HttpRouter.HttpRouter)
+diff --git a/packages/core/test/n07-guarded-cancellation.test.ts b/packages/core/test/n07-guarded-cancellation.test.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/core/test/n07-guarded-cancellation.test.ts
+@@ -0,0 +1,63 @@
++import { expect } from "bun:test"
++import { Bus } from "@opencode/core/bus"
++import { Database } from "@opencode/core/database/database"
++import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
++import { Job } from "@opencode/core/job"
++import { Location } from "@opencode/core/location"
++import * as NativeBudget from "@opencode/core/native-budget"
++import { Project } from "@opencode/core/project"
++import { AbsolutePath } from "@opencode/core/schema"
++import { Session } from "@opencode/core/session"
++import { SessionExecution } from "@opencode/core/session/execution"
++import { SessionProjector } from "@opencode/core/session/projector"
++import { SessionStore } from "@opencode/core/session/store"
++import { LayerNode } from "@opencode/util/effect/layer-node"
++import { Effect } from "effect"
++import { testEffect } from "./lib/effect"
++import { globalProjectNode } from "./lib/project"
++
++const owner: NativeBudget.Owner = {
++  reserveEffect: async () => { throw new Error("Unexpected reservation") },
++  settleEffect: async () => { throw new Error("Unexpected settlement") },
++}
++const native = (guarded: boolean) => testEffect(AppNodeBuilder.build(
++  LayerNode.group([Database.node, Bus.node, Job.node, SessionProjector.node, SessionStore.node, Session.node]),
++  [
++    Bus.node.replace(Bus.configured({ persist: true })),
++    Project.node.replace(globalProjectNode),
++    SessionExecution.node.replace(SessionExecution.noopLayer),
++    ...(guarded ? [NativeBudget.node.replace(NativeBudget.configured(owner))] : []),
++  ],
++))
++const location = Location.Ref.make({ directory: AbsolutePath.make("/project") })
++const check = (guarded: boolean) => Effect.gen(function* () {
++  const sessions = yield* Session.Service
++  const jobs = yield* Job.Service
++  const parent = yield* sessions.create({ location })
++  const unrelated = yield* sessions.create({ location })
++  const stopped = new Set<string>()
++  const spawn = (parentSessionID: typeof parent.id) => Effect.gen(function* () {
++    const child = yield* sessions.create({ parentID: parentSessionID })
++    yield* jobs.start({
++      id: child.id,
++      type: "subagent",
++      title: "Fixture",
++      background: true,
++      recovery: { kind: "subagent", parentSessionID, childSessionID: child.id, agent: "Explore", description: "Fixture" },
++      run: Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => { stopped.add(child.id) }))),
++    })
++    return child
++  })
++  const child = yield* spawn(parent.id)
++  const other = yield* spawn(unrelated.id)
++  expect(yield* sessions.interrupt(parent.id)).toBe(guarded)
++  expect((yield* jobs.get(child.id))?.status).toBe(guarded ? "cancelled" : "running")
++  expect((yield* jobs.get(other.id))?.status).toBe("running")
++  expect(stopped.has(child.id)).toBe(guarded)
++  expect(stopped.has(other.id)).toBe(false)
++  expect((yield* jobs.pendingBackground).find((job) => job.id === child.id)?.status)
++    .toBe(guarded ? "cancelled" : "running")
++})
++
++native(true).effect("N07 guarded parent interrupt cancels only its native child jobs", () => check(true))
++native(false).effect("N07 unbound interrupt preserves native background work", () => check(false))
