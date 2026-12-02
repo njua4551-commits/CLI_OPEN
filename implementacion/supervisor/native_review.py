@@ -27,6 +27,11 @@ def validate_review(root, proposal, approval, command, seconds, sandbox, *,
     result = validator["validate"](root, proposal, approval, command, seconds, sandbox)
     if result["base"] != expected_base or result["approval"] != approval or result["published"] is not False:
         raise ValueError("review evidence mismatch")
+    tree = result["tree"]
+    if not isinstance(tree, str) or not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", tree):
+        raise ValueError("invalid candidate tree evidence")
+    if result.get("mode") != "validated-candidate":
+        raise ValueError("invalid candidate validation mode")
     code = result["exit_code"]
     if type(code) is not int:
         raise ValueError("invalid validation exit status")
@@ -39,7 +44,7 @@ def validate_review(root, proposal, approval, command, seconds, sandbox, *,
         "feedback": feedback,
         "session_id": session_id,
         "base": expected_base,
-        "tree": result["tree"],
+        "tree": tree,
         "approval": approval,
         "attempt": attempt,
         "outcome": "passed" if code == 0 else "failed" if code > 0 else "uncertain",
