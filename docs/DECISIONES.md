@@ -612,3 +612,8 @@ Verified the pinned upstream packages/plugin/src/effect/session.ts, packages/cor
 ## N03 native session selection and observation
 
 Pinned root command packages/cli/src/commands/commands.ts and handlers/default.ts own --continue and --session; the latter may create an absent ID. Pinned packages/plugin/src/tui/context.ts exposes router.current and data.session.get/status/message.list/pending.list. Reuse these through supervisor/tui.py and tui/panel.mjs, no new session store, transcript, prompt submission or provider routing. Reject selection in special supervised profiles; avoid applying startup selection again after account menu reopen. Observe counts only, explicitly cache-limited and non-authoritative. Focused Python/Node regressions added, not executed. Rollback by reverting this increment. N03 general closure still requires N09 dispatch/recovery and qualification of persistent supervised sessions.
+
+
+## N04 native memory increment
+
+Reuse memoria/__main__.py rank/context/add/open_store and supervisor/context.py validation/rendering. Native TUI location identity comes from the pinned plugin context data.session and data.location APIs. No extra store or transcript. Native prompt append event is directory-scoped (pinned packages/tui/src/component/prompt/index.tsx), not session-scoped; rejected for private memory insertion. Use explicit local draft preview and manual disclosure instead. No auto-save, provider dispatch, or permissions change. Automatic provider-bound context injection remains pending; rollback by reverting this increment. Tests added, not executed.

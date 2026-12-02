@@ -21,3 +21,8 @@ Default launch now uses the real native OpenCode environment/project and preserv
 ## N03 — native session and history integration increment
 
 Ordinary CLI_OPEN now forwards explicit --continue or --session selection to the pinned native root command, including native-only; incompatible supervised modes reject selection. The optional settings panel reads current native session/cache metadata without copying transcript text or creating storage. Native upstream may create an absent explicit session ID; no automatic prompt or migration. Code integrated for this increment; tests added, not executed by editor. Overall N03 remains partial until native persistent supervised continuity, cancellation/recovery and N09 admission equivalence are verified. No runtime/pin/provider changes. See docs/INTEGRACION_NATIVA.md.
+
+
+## N04 — native project memory increment
+
+The native settings menu now supports explicit local retrieval/preview, save and forget using the existing private store. Draft disclosure remains manual; no automatic context injection, report copy or model dispatch. Project/session location matching rejects other projects and workspaces. Code integrated for this increment, tests added but not executed; overall N04 partial. See docs/INTEGRACION_NATIVA.md.

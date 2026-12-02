@@ -20,3 +20,8 @@ Use `bin/cli-open` to see your existing native providers and models. `/cli-open-
 ## N03 native session increment
 
 Use `bin/cli-open tui --continue` or `bin/cli-open tui --session ID` for native session selection. Open CLI_OPEN Settings > Native session and history to inspect cached counts without copying history. No inference is required to inspect the UI. Do not run the final audit yet: N03 is partially integrated, not verified, and other N01–N18 gates remain open.
+
+
+## N04 memory increment
+
+Open CLI_OPEN Settings > Native project memory in the original local project. Retrieve a bounded draft, save a note explicitly or forget by entry ID. Review and manually submit only authorized text in the original composer. Do not treat this as an automatic memory hook or provider qualification.

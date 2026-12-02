@@ -415,6 +415,55 @@ def context(args):
     return result
 
 
+def native_input():
+    """Accept operator text over stdin, never command-line arguments."""
+    raw = sys.stdin.buffer.read(4097)
+    if not 1 <= len(raw) <= 4096:
+        raise Rejected("invalid native memory input size")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        raise Rejected("invalid native memory input encoding") from None
+    return check_text(text.strip())
+
+
+def native_prepare(args):
+    """Prepare an untrusted, bounded draft for manual review in the native TUI."""
+    args.query = native_input()
+    args.max_bytes = 2048
+    args.with_paths = False
+    if len(args.query) > 2048:
+        raise Rejected("native memory query too long")
+    envelope = context(args)
+    adapter = runpy.run_path(str(Path(__file__).resolve().parents[1] / "supervisor/context.py"))
+    validated = adapter["validate_envelope"](envelope, args.max_bytes)
+    return {"entries": len(validated["entries"]),
+            "draft": adapter["render_prompt"](args.query, validated) if validated["entries"] else args.query,
+            "authority": "none", "dispatched": False}
+
+
+def native_save(args):
+    args.text = native_input()
+    args.tags = ""
+    args.files = ""
+    args.deduplicate = True
+    return add(args)
+
+
+def native_forget(args):
+    identifier = native_input()
+    if not re.fullmatch(r"[a-f0-9]{16}", identifier):
+        raise Rejected("invalid memory entry ID")
+    project = resolve_project(args.project)
+    path = store_path(args.store, project)
+    with open_store(path, args.store_bytes) as store:
+        entries = store.read()
+        keep = [entry for entry in entries if entry["id"] != identifier]
+        if len(keep) != len(entries):
+            store.write(keep)
+    return {"removed": len(entries) - len(keep), "dispatched": False}
+
+
 def invalidate(args):
     project = resolve_project(args.project)
     path = store_path(args.store, project)
@@ -478,6 +527,12 @@ def main():
     doctor_parser = commands.add_parser("doctor")
     doctor_parser.add_argument("--project", required=True)
     doctor_parser.set_defaults(handler=doctor)
+
+    for name, handler in (("native-prepare", native_prepare), ("native-save", native_save),
+                          ("native-forget", native_forget)):
+        native = commands.add_parser(name)
+        native.add_argument("--project", required=True)
+        native.set_defaults(handler=handler)
 
     args = parser.parse_args()
     try:

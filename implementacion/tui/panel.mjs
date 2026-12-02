@@ -116,6 +116,12 @@ export function startSupervisor(config, argv, input = "", memory = false) {
         const raw = Buffer.concat(chunks, size)
         const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw))
         if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("invalid report")
+        // Native memory drafts may contain user text. Do not retain an extra
+        // report or transcript for these explicitly local operations.
+        if (memory && ["native-prepare", "native-save", "native-forget"].includes(argv[0])) {
+          resolve({data})
+          return
+        }
         const path = join(reports, "report-" + randomUUID() + ".json")
         writeFileSync(path, raw, { flag: "wx", mode: 0o600 })
         resolve({ data, path })
@@ -201,6 +207,23 @@ export function nativeSessionObservation(context) {
     cachedPending:Array.isArray(pending) ? pending.length : null,
     historyComplete:false, supervisorBudgetsIntegrated:false,
   }
+}
+
+// Reject workspaces and other projects rather than using a stale launcher
+// project to select memory. The native data API supplies location identity.
+export function nativeMemoryProject(context) {
+  const project = context.options?.project
+  if (typeof project !== "string" || !isAbsolute(project)) return undefined
+  const route = context.ui?.router?.current?.()
+  let location
+  if (route?.type === "session") {
+    const owner = context.data?.session?.get?.(route.sessionID)
+    if (!owner || owner.id !== route.sessionID) return undefined
+    location = owner.location
+  } else if (route?.type === "home") {
+    location = context.data?.location?.default?.()
+  }
+  return location?.directory === project && location.workspaceID === undefined ? project : undefined
 }
 
 export function registerPanel(context, execute = startSupervisor, readInterview = runtime =>
@@ -889,10 +912,47 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       await show("Reviewed development candidate", await run(argv, prompt))
     },
   }
+  async function nativeMemoryMenu(){
+    const project=nativeMemoryProject(context)
+    if(!project) throw new Error("Memory is available only in the original local project. Switch to its native session or home.")
+    const choice=await select("Native project memory — local only",[
+      {title:"Prepare a memory-enriched prompt",value:"prepare",description:"Retrieve relevant entries locally; review and manually submit"},
+      {title:"Save a memory entry",value:"save",description:"Explicit local persistence; never automatic"},
+      {title:"Forget a memory entry",value:"forget",description:"Remove an entry by its exact ID"},
+      {title:"Back",value:"back"},
+    ])
+    if(choice==="back")return
+    const input=await ask(
+      choice==="prepare"?"Question for memory retrieval":choice==="save"?"Memory to save":"Memory entry ID",
+      choice==="prepare"?"Local lookup only. Review the draft before copying it into the normal composer.":
+        choice==="save"?"Store a non-sensitive project note. Do not include credentials.":"Enter the ID from a previous memory preview.")
+    if(bytes(input)>4096)throw new Error("Memory input exceeds 4096 bytes.")
+    if(choice!=="prepare")await confirm(choice==="save"?
+      "Persist this note in the private project memory store? No model request.":
+      "Remove this exact memory entry from the project store? Previously sent messages are not deleted.")
+    if(nativeMemoryProject(context)!==project)throw new Error("Native project changed; no memory operation started.")
+    const result=await run(["native-"+choice,"--project="+project],input,true)
+    if(disposed||nativeMemoryProject(context)!==project)return
+    if(choice==="prepare"){
+      const data=result.data
+      if(data?.authority!=="none"||data.dispatched!==false||typeof data.draft!=="string"||
+          bytes(data.draft)>8192||!Number.isSafeInteger(data.entries)||data.entries<0)
+        throw new Error("Invalid memory draft.")
+      await dialog.alert({title:"Local memory draft — not submitted",message:
+        "Relevant entries: "+data.entries+"\nReview and copy only the text you authorize into the native composer. "+
+        "It may be sent to the selected provider and retained in native history. No automatic submission or report copy.\n\n"+clean(data.draft)})
+    }else if(choice==="save"){
+      await dialog.alert({title:"Local memory",message:"Stored entry ID: "+clean(result.data.stored??"unknown")})
+    }else{
+      await dialog.alert({title:"Local memory",message:"Entries removed: "+String(result.data.removed??0)+
+        ". Earlier messages and reports are unchanged."})
+    }
+  }
   async function extensionSettings(){
     for(;;){
       const choice=await select("CLI_OPEN — optional extensions",[
         {title:"Native session and history",value:"native-session",description:"Read the active native session cache without copying messages"},
+        {title:"Native project memory",value:"native-memory",description:"Retrieve, save or forget locally; manual disclosure only"},
         {title:"Context diagnostics: "+(preferences.metrics?"on":"off"),value:"metrics",description:"Display measurements in supervised reports"},
         {title:"Selective project memory: "+(preferences.memory?"on":"off"),value:"memory",description:"Preference for supervised ChatGPT; disclosure confirmed at launch"},
         {title:"Automatic analysis workers: "+(preferences.delegate?"on":"off"),value:"delegate",description:"Optional extra account requests in supervised sessions"},
@@ -904,7 +964,8 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         {title:"Back",value:"back"},
       ])
       if(choice==="back")return
-      if(choice==="native-session"){
+      if(choice==="native-memory"){await nativeMemoryMenu()}
+      else if(choice==="native-session"){
         const observation=nativeSessionObservation(context)
         await dialog.alert({title:"Native session and history",message:
           observation.status==="observed"

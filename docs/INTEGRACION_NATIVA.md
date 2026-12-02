@@ -38,8 +38,15 @@ Estados separados: pendiente, candidato, integrado en código (sin pruebas), ver
 | ID | Integración en código | Validación pendiente |
 | --- | --- | --- |
 | N03 | Ruta ordinaria: selección/reanudación nativa explícita y observación del historial desde la API de la TUI; implementadas, sin ejecutar pruebas | Persistencia/reanudación real, cancelación, recuperación incierta, migración de rutas supervisadas sin perder límites/consentimiento; N03 global sigue PARCIAL |
+| N04 | Recuperación selectiva, guardado y eliminación local desde Settings nativo; integrado en código sin pruebas | Inyección automática segura al contexto, validación de privacidad y proveedores; N04 global sigue PARCIAL |
 
 Uso: `bin/cli-open tui --continue` o `bin/cli-open tui --session ID` (OpenCode puede crear el ID si no existe); ambas opciones funcionan también con `--native-only`. En la TUI, CLI_OPEN Settings > Native session and history observa solo el caché de la sesión activa, no una copia del transcript. No se envían mensajes automáticamente. Las rutas supervisadas permanecen aisladas hasta cualificar la admisión y el ledger N09; no migrar estados privados ni permitir replays inciertos. Pruebas añadidas, no ejecutadas por el editor. El prompt final conserva el criterio de verificación completo.
+
+### N04 — incremento de memoria nativa
+
+Integrado en código, sin pruebas ejecutadas: CLI_OPEN Settings > Native project memory usa el almacén persistente original, con búsqueda selectiva y presupuesto de 2.048 bytes para el contexto, guardado explícito deduplicado y eliminación por ID. El texto viaja por stdin al helper local, no por argv; no se escribe una copia de la respuesta en los informes. La sesión/ubicación debe coincidir con el proyecto del lanzador; se rechazan otros proyectos y workspaces. El borrador se muestra como datos sin autoridad y el usuario debe copiarlo al compositor y autorizar el envío por separado. No se crean sesiones ni se despacha inferencia.
+
+N04 global sigue PARCIAL: no existe todavía inyección automática al hook de contexto ordinario con consentimiento ligado al destino y a la sesión. La API de evento tui.prompt.append del pin solo filtra por directorio; no se utiliza para transmitir memoria privada a múltiples instancias. La escritura explícita no habilita divulgación automática; olvidar un registro no elimina mensajes previos. Pendientes: pruebas de selección, persistencia, revocación, aislamiento, privacidad, y futuro hook con destino verificado (incluidos cambios de modelo/proveedor). Mantener las preferencias y rutas supervisadas existentes.
 
 ## MCP Code Mode estilo Cloudflare
 

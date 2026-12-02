@@ -642,3 +642,18 @@ test("native session observation uses current native cache without copying histo
   context.ui.router.current=()=>({type:"home"})
   assert.equal(nativeSessionObservation(context).status,"no-active-session")
 })
+
+
+test("native memory location rejects other projects and workspaces", async()=>{
+  const {nativeMemoryProject}=await import("../implementacion/tui/panel.mjs")
+  let owner={id:"ses_fixture",location:{directory:"/project"}}
+  const context={options:{project:"/project"},ui:{router:{current:()=>({type:"session",sessionID:"ses_fixture"})}},
+    data:{session:{get:()=>owner}}}
+  assert.equal(nativeMemoryProject(context),"/project")
+  owner.location={directory:"/other"}
+  assert.equal(nativeMemoryProject(context),undefined)
+  owner.location={directory:"/project",workspaceID:"work_fixture"}
+  assert.equal(nativeMemoryProject(context),undefined)
+  owner=undefined
+  assert.equal(nativeMemoryProject(context),undefined)
+})
