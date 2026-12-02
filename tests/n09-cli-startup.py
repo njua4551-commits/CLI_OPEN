@@ -1,12 +1,21 @@
-"""Hosted, synthetic startup of the real patched CLI's private stdio server."""
+"""Offline startup checks for the patched native stdio server and governed TUI."""
+import argparse
 import base64
+from contextlib import closing
+import errno
+import fcntl
 import json
 import os
 from pathlib import Path
+import pty
 import selectors
+import signal
+import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 import urllib.error
 import urllib.request
@@ -15,8 +24,7 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main():
-    bun, sdk = map(Path, sys.argv[1:])
+def server_startup(bun, sdk):
     with tempfile.TemporaryDirectory(prefix="n09-cli-fixture-") as directory:
         home = Path(directory).resolve()
         host = home / "host.json"
@@ -81,10 +89,105 @@ def main():
                 raise
             finally:
                 if process.poll() is None:
-                    import signal
                     os.killpg(process.pid, signal.SIGKILL)
                     process.wait(timeout=5)
 
 
+def tui_startup(bun, sdk):
+    with tempfile.TemporaryDirectory(prefix="n09-tui-fixture-") as directory:
+        home = Path(directory).resolve()
+        project = home / "project"
+        project.mkdir()
+        config = home / "config"
+        config.mkdir()
+        profile_path = home / "profile.json"
+        state = home / "tui.db"
+        profile_path.touch(mode=0o600)
+        profile_path.write_text(json.dumps({
+            "state": str(state),
+            "profile": {"root": "ses_fixture", "location_digest": "a" * 64,
+                        "targets": [["fixture", "chat", "b" * 64]], "requests": 2,
+                        "input_bytes": 4096, "output_tokens": 128, "effects": 4,
+                        "seconds": 60, "create": True},
+        }))
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "CI": "true",
+               "XDG_CONFIG_HOME": str(config), "XDG_DATA_HOME": str(home / "data"),
+               "XDG_CACHE_HOME": str(home / "cache"), "OPENCODE_CONFIG_DIR": str(config),
+               "OPENCODE_CONFIG_PROJECT_DISABLE": "1", "OPENCODE_DISABLE_MODELS_FETCH": "1",
+               "OPENCODE_DISABLE_AUTOUPDATE": "1", "OPENCODE_DISABLE_FILEWATCHER": "1",
+               "OPENCODE_DISABLE_FFF": "1", "TERM": "xterm-256color"}
+        pid, terminal = pty.fork()
+        if pid == 0:
+            os.chdir(ROOT)
+            os.execve(sys.executable, [sys.executable, "-I", "-B", __file__, "--tui-child",
+                                      str(bun), str(sdk), str(profile_path), str(project)], env)
+        output = bytearray()
+        exit_status = None
+        try:
+            fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 36, 120, 0, 0))
+            with selectors.DefaultSelector() as selector:
+                selector.register(terminal, selectors.EVENT_READ)
+                deadline = time.monotonic() + 45
+                sent_exit = False
+                while selector.select(max(0, deadline - time.monotonic())):
+                    try:
+                        chunk = os.read(terminal, 32768)
+                    except OSError as error:
+                        if error.errno != errno.EIO:
+                            raise
+                        break
+                    if not chunk:
+                        break
+                    output.extend(chunk)
+                    del output[:-65536]
+                    if not sent_exit and state.is_file() and b"Ask anything" in output:
+                        os.write(terminal, b"\x04")
+                        sent_exit = True
+                    if time.monotonic() >= deadline:
+                        break
+            while time.monotonic() < deadline:
+                waited, status = os.waitpid(pid, os.WNOHANG)
+                if waited:
+                    exit_status = os.waitstatus_to_exitcode(status)
+                    break
+                time.sleep(0.02)
+            if not sent_exit or exit_status != 0:
+                raise AssertionError("N09 governed TUI did not render and exit successfully")
+            if b"N09 resources:" not in output:
+                raise AssertionError("N09 governed TUI did not report cleanup")
+            with state.open("rb") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with closing(sqlite3.connect(state.as_uri() + "?mode=ro", uri=True)) as db:
+                    for table in ("native_family_request", "native_family_effect"):
+                        if db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
+                            raise AssertionError("N09 TUI startup or exit consumed a reservation")
+            print("PASS N09 governed native TUI render, zero reservations, released owner and terminal exit")
+        except BaseException:
+            sys.stderr.buffer.write(output[-12000:])
+            raise
+        finally:
+            if exit_status is None:
+                try:
+                    os.killpg(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                os.waitpid(pid, 0)
+            os.close(terminal)
+
+
+def tui_child(bun, sdk, profile_path, project):
+    import runpy
+
+    runtime = runpy.run_path(str(ROOT / "implementacion/native-integration/n09/runtime.py"))
+    launch = runtime["launch"]
+    launch.__globals__.update(BUN=bun, CANDIDATE=sdk)
+    return launch(argparse.Namespace(native_budget_profile=profile_path, session_id="ses_fixture",
+                                     continue_session=False), project)
+
+
 if __name__ == "__main__":
-    main()
+    if sys.argv[1] == "--tui-child":
+        sys.exit(tui_child(*map(Path, sys.argv[2:])))
+    bun, sdk = map(Path, sys.argv[1:])
+    server_startup(bun, sdk)
+    tui_startup(bun, sdk)

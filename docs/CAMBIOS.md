@@ -1,5 +1,9 @@
 # Cambios
 
+## N09 governed native terminal regression
+
+Extend the existing N09 startup fixture in OpenCode CI to exercise the governed TUI through a pseudo-terminal with an isolated home and private profile. Check visible prompt, terminal exit, lock release and zero reservations.
+
 ## N09 Copilot auxiliary provider dispatch and CI context repair
 
 Run 46830232618 passed all profiles. Run 46831121935 Portable failed at git diff --check because a new unified patch blank context line had a trailing space; fixed the exact line, not the whitespace gate. The pinned GitHub Copilot plugin issues utility titles and auto routing as direct requests outside the session model admission. Propagate the native binding into request-shaping and model resolution hooks. Bound Copilot titles now use the normal native budgeted title path; bound Copilot Auto is explicitly refused by the resolver and the plugin never calls its auxiliary /auto endpoint under binding. Explicit Copilot models keep normal routing, OAuth and budget admission. Unbound behavior stays unchanged. Added the real plugin fixture proving unbound utility dispatch and bound title/auto suppression and registered it in OpenCode CI. This deliberately does not claim Copilot Auto, Claude Agent SDK, arbitrary direct plugin fetch or every third-party SDK is covered; no silent fallback. User deferred Windows/macOS N09; Linux only remains the qualification target. No inference, credentials, pin or N10 changes. Exact-head CI pending.
