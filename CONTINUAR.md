@@ -1,8 +1,8 @@
 # Continue CLI_OPEN — current handoff
 
-## Stage 2 Block 15 handoff
+## Stage 2 Block 16 handoff
 
-Blocks 9–15 are implementation candidates. Smart workflows reuse native skill instructions, permissions, tool execution and existing MCP/Code Mode. See MEJORAS.md and docs/PRUEBAS.md for residuals and qualification. Next requested increment: Stage 2 Block 16 (environment understanding), only after operator request. Reuse native environment/location and existing platform/resource diagnostics; avoid unapproved probes, installation, secrets or privilege escalation. F8 remains gated.
+Blocks 9–16 are implementation candidates. Native environment hints reuse existing location, shell and executable discovery; N15 diagnostics and platform qualification remain authoritative. See MEJORAS.md and docs/PRUEBAS.md for residuals. Next requested increment: Stage 2 Block 17 (intelligent cache), only after operator request. Reuse native caches and permission checks; avoid replay, stale evidence, secrets, cross-project access or invalidating required history. F8 remains gated.
 
 Read [AGENTS.md](AGENTS.md), [ESTADO.md](ESTADO.md), [MEJORAS.md](MEJORAS.md) and the [mandatory N01–N18 contract](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre). Confirm current HEAD, effective runtime and local changes; work on authorized residuals only. Do not restart Phase 0 or reimplement verified work.
 

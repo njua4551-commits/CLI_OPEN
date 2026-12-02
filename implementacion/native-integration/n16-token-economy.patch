@@ -548,7 +548,7 @@ diff --git a/packages/core/test/n16-native-economy.test.ts b/packages/core/test/
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/test/n16-native-economy.test.ts
-@@ -0,0 +1,341 @@
+@@ -0,0 +1,361 @@
 +import { expect, test } from "bun:test"
 +import { Message, ToolDefinition, type SystemPart } from "@opencode/ai/effect"
 +import { OpenAIChat } from "@opencode/ai/protocols"
@@ -890,6 +890,27 @@ new file mode 100644
 +  expect(guidance?.text).toContain("matching native skill")
 +  expect(Buffer.byteLength(guidance!.text,"utf8")).toBeLessThanOrEqual(512)
 +  expect(N04Memory.intelligenceGuidance({...base,toolChoice:{type:"none"}},{context:200000,tools:true})?.text).not.toContain("matching native skill")
++})
+
++test("stage 2 block 16 local environment observations are bounded and do not disclose paths or unknown labels", async () => {
++  const { platformHint, distroHint, describeEnvironment, localEnvironment } = await import("../src/instructions/n16-environment.js")
++  expect(platformHint("linux","6.12",false,"cachyos")).toBe("linux/cachyos")
++  expect(platformHint("linux","microsoft-standard",false,"ubuntu")).toBe("wsl/ubuntu")
++  expect(platformHint("linux","6.12",true,"debian")).toBe("wsl/debian")
++  expect(platformHint("win32","",false,"ubuntu")).toBe("windows")
++  expect(platformHint("darwin","",false)).toBe("macos")
++  expect(distroHint('ID="fedora"\nSECRET=private')).toBe("fedora")
++  expect(distroHint("ID=private")).toBeUndefined()
++  expect(distroHint("x".repeat(4097))).toBeUndefined()
++  const result = describeEnvironment({platform:"linux",kernel:"6.12",wsl:false,arch:"x64",shell:"private",
++    marker:name=>["package.json","pnpm-lock.yaml","pom.xml"].includes(name),
++    executable:name=>["node","pnpm","java"].includes(name)})
++  expect(result).toContain("package.json, pnpm-lock.yaml, pom.xml")
++  expect(result).toContain("node, pnpm, java")
++  expect(result).not.toContain("private")
++  expect(result).toContain("default shell hint: unknown")
++  expect(result).toContain("absence is not proof")
++  expect(localEnvironment("/not-read",undefined,"remote-workspace")).toBeUndefined()
 +})
 
 diff --git a/packages/ai/test/n16-usage-observation.test.ts b/packages/ai/test/n16-usage-observation.test.ts
@@ -1630,3 +1651,162 @@ diff --git a/packages/core/test/session-runner.test.ts b/packages/core/test/sess
    scenario("retries an incomplete stream from a settled local tool defect", function* (s) {
      yield* s.admit("Continue after tool defect")
      yield* s.llm.push(
+diff --git a/packages/core/src/instructions/n16-environment.ts b/packages/core/src/instructions/n16-environment.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/core/src/instructions/n16-environment.ts
+@@ -0,0 +1,70 @@
++// Stage 2 Block 16: bounded local advisory metadata. Never execute a binary,
++// read project content, enumerate arbitrary environment variables, or inspect a remote workspace.
++import { lstatSync, openSync, fstatSync, readSync, closeSync, constants } from "node:fs"
++import { join } from "node:path"
++import { release } from "node:os"
++import { which } from "../util/which.js"
++import { ShellSelect } from "../shell/select.js"
++
++const markers = ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb",
++  "tsconfig.json", "vite.config.ts", "next.config.js", "angular.json", "pyproject.toml", "requirements.txt",
++  "uv.lock", "Pipfile", "Cargo.toml", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "global.json",
++  "Makefile", "CMakeLists.txt", "Dockerfile", "compose.yaml", "docker-compose.yml", "Gemfile", "composer.json",
++  "schema.prisma", "manage.py", "alembic.ini"] as const
++const programs = ["git", "node", "npm", "pnpm", "yarn", "bun", "python", "python3", "pip", "uv", "pytest",
++  "ruff", "tsc", "java", "javac", "mvn", "gradle", "go", "rustc", "cargo", "gcc", "g++", "clang", "cmake",
++  "make", "dotnet", "docker", "podman", "psql", "mysql", "mariadb", "sqlite3", "rg"] as const
++const distros = new Set(["cachyos", "arch", "ubuntu", "debian", "fedora", "opensuse", "opensuse-leap", "opensuse-tumbleweed",
++  "linuxmint", "manjaro", "alpine", "rhel", "rocky", "nixos"])
++const shells = new Set(["bash", "sh", "dash", "zsh", "ksh", "fish", "nu", "pwsh", "powershell", "cmd"])
++
++export function platformHint(platform: string, kernel: string, wsl: boolean, distro?: string) {
++  const family = platform === "linux" ? (wsl || /microsoft|wsl/i.test(kernel) ? "wsl" : "linux")
++    : platform === "darwin" ? "macos" : platform === "win32" ? "windows" : "unknown"
++  return (family === "linux" || family === "wsl") && distro && distros.has(distro) ? family + "/" + distro : family
++}
++export function distroHint(text: string) {
++  if (text.length > 4096) return undefined
++  const id = /^ID=(?:"([a-z0-9-]+)"|([a-z0-9-]+))\s*$/m.exec(text)
++  const value = id?.[1] ?? id?.[2]
++  return value && distros.has(value) ? value : undefined
++}
++function linuxDistro() {
++  let fd: number | undefined
++  try {
++    fd = openSync("/etc/os-release", constants.O_RDONLY | constants.O_NONBLOCK)
++    const info = fstatSync(fd)
++    if (!info.isFile() || info.size > 4096) return undefined
++    const data = Buffer.alloc(4097)
++    const length = readSync(fd, data, 0, data.length, 0)
++    if (length > 4096) return undefined
++    return distroHint(data.subarray(0, length).toString("utf8"))
++  } catch { return undefined }
++  finally { if (fd !== undefined) try { closeSync(fd) } catch {} }
++}
++type Probe = { platform: string; kernel: string; wsl: boolean; distro?: string; arch: string; shell?: string;
++  marker: (name: string) => boolean; executable: (name: string) => boolean }
++export function describeEnvironment(probe: Probe) {
++  const found = markers.filter(name => { try { return probe.marker(name) } catch { return false } })
++  const present = programs.filter(name => { try { return probe.executable(name) } catch { return false } })
++  const arch = ["x64", "arm64", "ia32", "arm", "riscv64"].includes(probe.arch) ? probe.arch : "unknown"
++  const shell = probe.shell && shells.has(probe.shell) ? probe.shell : "unknown"
++  return [
++    "  CLI_OPEN local advisory: " + platformHint(probe.platform, probe.kernel, probe.wsl, probe.distro) + "/" + arch + "; default shell hint: " + shell + ".",
++    "  Root file markers: " + (found.join(", ") || "none observed") + ".",
++    "  Executable names found on PATH: " + (present.join(", ") || "none observed") + ".",
++    "  Hints only: absence is not proof of missing dependencies. Verify actual native shell, versions, manifest contents, service state and relevant test commands with authorized tools. Never install or escalate without approval.",
++  ].join("\n")
++}
++export function localEnvironment(directory: string, bin: string | undefined, workspaceID?: string) {
++  if (workspaceID !== undefined || process.env.CLI_OPEN_N16_ECONOMY !== "1" || process.env.CLI_OPEN_N09_PROFILE) return undefined
++  let shell: string | undefined
++  try { shell = ShellSelect.name(ShellSelect.environment(bin, { compatible: true })) } catch {}
++  return describeEnvironment({
++    platform: process.platform, kernel: release(), wsl: Boolean(process.env.WSL_INTEROP || process.env.WSL_DISTRO_NAME),
++    distro: process.platform === "linux" ? linuxDistro() : undefined,
++    arch: process.arch, shell,
++    marker: name => lstatSync(join(directory, name)).isFile(),
++    executable: name => Boolean(which(name, undefined, bin)),
++  })
++}
+diff --git a/packages/core/src/instructions/builtins.ts b/packages/core/src/instructions/builtins.ts
+--- a/packages/core/src/instructions/builtins.ts
++++ b/packages/core/src/instructions/builtins.ts
+@@ -5,42 +5,44 @@
+ import { Global } from "@opencode/util/global"
+ import { Location } from "../location.js"
+ import { Instructions } from "./index.js"
+-
+-export interface Interface {
+-  readonly load: () => Effect.Effect<Instructions.List>
+-}
+-
+-export class Service extends Context.Service<Service, Interface>()("@opencode/InstructionBuiltIns") {}
+-
+-const layer = Layer.effect(
+-  Service,
+-  Effect.gen(function* () {
+-    const global = yield* Global.Service
+-    const location = yield* Location.Service
+-    return Service.of({
+-      load: () =>
+-        Effect.succeed(
+-          Instructions.combine([
+-            Instructions.make({
+-              key: Instructions.Key.make("core/date"),
+-              codec: Schema.toCodecJson(Schema.String),
+-              read: DateTime.nowAsDate.pipe(Effect.map((date) => date.toDateString())),
+-              render: {
+-                initial: (date) => `Today's date: ${date}`,
+-                changed: (_previous, date) => `Today's date is now: ${date}`,
+-              },
+-            }),
+-            Instructions.make({
+-              key: Instructions.Key.make("core/environment"),
+-              codec: Schema.toCodecJson(Schema.String),
+-              read: Effect.sync(() =>
+-                [
+-                  "<env>",
+-                  `  Working directory: ${location.directory}`,
+-                  `  Workspace root folder: ${location.project.directory}`,
+-                  `  Is directory a git repo: ${location.vcs?.type === "git" ? "yes" : "no"}`,
+-                  `  Platform: ${process.platform}`,
+-                  `  Prefer ${global.tmp} over generic system temporary directories such as /tmp; it is pre-created and approved for external access.`,
++import { localEnvironment } from "./n16-environment.js"
++
++export interface Interface {
++  readonly load: () => Effect.Effect<Instructions.List>
++}
++
++export class Service extends Context.Service<Service, Interface>()("@opencode/InstructionBuiltIns") {}
++
++const layer = Layer.effect(
++  Service,
++  Effect.gen(function* () {
++    const global = yield* Global.Service
++    const location = yield* Location.Service
++    return Service.of({
++      load: () =>
++        Effect.succeed(
++          Instructions.combine([
++            Instructions.make({
++              key: Instructions.Key.make("core/date"),
++              codec: Schema.toCodecJson(Schema.String),
++              read: DateTime.nowAsDate.pipe(Effect.map((date) => date.toDateString())),
++              render: {
++                initial: (date) => `Today's date: ${date}`,
++                changed: (_previous, date) => `Today's date is now: ${date}`,
++              },
++            }),
++            Instructions.make({
++              key: Instructions.Key.make("core/environment"),
++              codec: Schema.toCodecJson(Schema.String),
++              read: Effect.sync(() =>
++                [
++                  "<env>",
++                  `  Working directory: ${location.directory}`,
++                  `  Workspace root folder: ${location.project.directory}`,
++                  `  Is directory a git repo: ${location.vcs?.type === "git" ? "yes" : "no"}`,
++                  `  Platform: ${process.platform}`,
++                  `  Prefer ${global.tmp} over generic system temporary directories such as /tmp; it is pre-created and approved for external access.`,
++                  ...(localEnvironment(location.directory, global.bin, location.workspaceID)?.split("\n") ?? []),
+                   "</env>",
+                 ].join("\n"),
+               ),

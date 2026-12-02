@@ -1385,6 +1385,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
           {title:"Model routing advice: "+routing().mode,value:"routing-advice",description:"Local native-catalog suggestions after ordinary turns; never changes model or provider"},
           {title:"Quality evidence: "+(qualityEnabled()?"on":"off"),value:"quality-evidence",description:"Review observed changes, native validator results, unfinished work and evidence gaps"},
           {title:"Smart workflows / native Skills",value:"smart-skills",description:"Inspect relevant native skill metadata; ordinary workflow guidance uses applied Token economy"},
+          {title:"Execution environment: "+(launchedPolicy.economy?"native hints selected":"native hints off"),value:"environment",description:"Existing platform diagnostics and ordinary native environment observations"},
           {title:"Review native adaptive reasoning configuration",value:"reasoning-config",description:"Generate a model-specific native config fragment; not applied"},
           {title:"Review native delegation configuration",value:"delegation-config",description:"Generate an off/manual policy fragment; no automatic delegation"},
           {title:"Review native context plugin configuration",value:"context-config",description:"Generate the original-engine context policy fragment; not applied"},
@@ -1476,6 +1477,10 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
           await updatePreferences(draft=>{draft.reasoning=next})
           notify("Adaptive reasoning saved. Apply native runtime preferences to activate.")
         }
+      }else if(choice==="environment"){
+        await dialog.alert({title:"Execution environment",message:"Native environment hints: "+(launchedPolicy.economy?"selected at launch":"off; apply Token economy")+
+          "\nAutomatic local root markers, executable names, platform and default shell hints are advisory; no versions, dependencies or service state are guaranteed. "+
+          "Native tools retain permission checks and actual shell selection. Existing Diagnostics (doctor) reports platform/resource policy; no automatic installation or privilege escalation."})
       }else if(choice==="smart-skills"){
         const route=context.ui?.router?.current?.()
         if(!nativeMemoryProject(context))throw new Error("Open the original local project first.")

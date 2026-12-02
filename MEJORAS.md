@@ -26,6 +26,8 @@ Esta es la única matriz operativa por funcionalidad; [ESTADO](ESTADO.md) resume
 
 | Stage 2 Block 15 — smart workflows / N08/N11/N12/N16/N17/B12 | Candidate: bounded Spanish/English task workflow selection, ordinary native request guidance for six workflow types, on-demand recommendation of one matching native skill from existing permission-filtered list, recent attempt suppression, existing MCP/Code Mode preserved; read-only TUI metadata lookup. | Qualify native tests, actual skill selection, cancellation and permissions, real workflow quality and budgets. Guidance is not an enforced skill-call limit or autonomous workflow scheduler; no installation, external discovery, new registry or permission. |
 
+| Stage 2 Block 16 — native environment awareness / N15/N16/N17/N18 | Candidate: opt-in ordinary local native environment instructions include OS family/WSL, allowlisted Linux distro, architecture, compatible default shell hint, fixed root manifest markers and executable names discoverable through native which. Existing platform/resource diagnostics and native shell/path selection retained; no command execution or project content read for hints. | Qualify actual instruction rendering, tool availability, configured shell, runtime versions, project dependency/service discovery and cross-platform behavior. No remote workspace probing, installer, privilege escalation or sandbox qualification. |
+
 ## N01–N18 — alcance obligatorio
 
 Todas las filas globales siguen PARCIAL hasta satisfacer su contrato completo. La segunda columna indica qué avances no se deben repetir; la tercera es el trabajo residual.

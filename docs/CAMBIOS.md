@@ -1,5 +1,9 @@
 # Cambios
 
+## Stage 2 Block 16 candidate (base d457ec8)
+
+Added ordinary native local environment instruction hints using fixed root markers, native executable lookup, OS/WSL, allowlisted Linux distro and default shell hint; existing Settings description and deterministic native fixtures. No new dependencies, processes, provider calls or execution driver.
+
 ## Stage 2 Block 15 candidate (base 78db559)
 
 Added six bounded task-specific workflows, native on-demand skill suggestion with recent attempt suppression, local cached skill metadata search in existing Settings, native and TUI tests. Fixed Block 13 quality guidance regex escaping. No new dependency, inference, registry, installer, scheduler or scope expansion.
