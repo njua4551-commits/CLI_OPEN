@@ -1,8 +1,8 @@
 # Continue CLI_OPEN — current handoff
 
-## Stage 2 Block 19 handoff
+## Stage 2 Block 20 handoff
 
-Blocks 9–19 are implementation candidates. Existing explicitly enabled supervised mobile text-session receives activity, lease and numeric budget dashboard; read-only reconnect does not replay mutations. Ordinary Pair Device remains unchanged; remote activation and broader scopes remain gated. See MEJORAS.md and docs/PRUEBAS.md. Next requested increment: Stage 2 Block 20 (CLI_OPEN updater), only after operator request. Preserve pinned source and native UI; require explicitly approved compatible reviewed version, integrity, CI and rollback before installation. Automatic installation remains disabled.
+Blocks 1–20 now have published implementation candidates. Do not infer qualification from publication. Next step is the operator-requested integral audit of ordinary TUI automation across all blocks, then exact-head CI and authorized workstation tests. Preserve original native capabilities, grants and pending guarded write/mobile/remote/provider/platform boundaries. B22 checks exact main/CI/pins and prepares a separate checkout on approval; no automatic install or activation. Do not begin F8/F9 or additional feature blocks without separate authorization. Use MEJORAS.md and docs/PRUEBAS.md for residuals.
 
 Read [AGENTS.md](AGENTS.md), [ESTADO.md](ESTADO.md), [MEJORAS.md](MEJORAS.md) and the [mandatory N01–N18 contract](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre). Confirm current HEAD, effective runtime and local changes; work on authorized residuals only. Do not restart Phase 0 or reimplement verified work.
 
@@ -33,7 +33,7 @@ The existing mandatory N01–N18 gates remain. Do not bypass budgets or permissi
 2. **N10 interactive manual review:** exercise /n10-review using approved plan, same saved session and registered linked worktree; inspect private evidence. Real proposal + native command + isolated worker already passed. Automatic correction remains opt-in and requires controlled qualification; keep ordinary/default mode manual.
 3. **N07 automatic delegation qualification:** manual real parent/child completion, cancellation, no replay and uncertain settlement repair already passed. New durable child admission, read-only direct-child limits and cancellation gate require exact-head CI and explicit controlled qualification. Do not broaden default or routes.
 4. **Other N01–N18 residuals:** use [MEJORAS.md](MEJORAS.md). Preserve connections including 9Router, resolve MCP startup, qualify memory/context/reasoning/Skills/Settings in ordinary TUI, Pair Device real, Linux aggregate resources, token comparison and authorized providers. Non-Linux supervised backends remain unqualified. Automatic N10 correction is a separate gated residual.
-5. **Final audit and distribution:** [canonical read-only audit](docs/PROMPT_AUDITORIA_FINAL.md) with exact-SHA evidence. F8/F9 and updater proposals remain outside active stabilization scope absent separate approval. GO only when all mandatory gates pass.
+5. **Final audit and distribution:** [canonical read-only audit](docs/PROMPT_AUDITORIA_FINAL.md) with exact-SHA evidence. F8/F9 and updater activation/installation remain outside active stabilization scope absent separate approval. GO only when all mandatory gates pass.
 
 ## After each increment
 

@@ -6946,6 +6946,12 @@ diff --git a/packages/cli/src/commands/handlers/default.ts b/packages/cli/src/co
 +    if (budgeted && !sessionExists)
 +      return yield* Effect.fail(new Error("N09 requires an explicit existing root session"))
      const updater = yield* Updater.Service
+@@ -124,4 +129,4 @@
+         update: (update) => runPromise(config.update(update)),
+       },
+-      updater: {
++      updater: process.env.CLI_OPEN_MANAGED_UPDATE === "1" ? undefined : {
+         remote: requestedServer !== undefined,
 diff --git a/packages/server/src/process.ts b/packages/server/src/process.ts
 --- a/packages/server/src/process.ts
 +++ b/packages/server/src/process.ts

@@ -1,5 +1,9 @@
 # Cambios
 
+## Stage 2 Block 20 candidate (base d2ea1a0)
+
+Added project fixed-repository exact-SHA update status and separately approved candidate preparation; integrated ordinary Settings, periodic availability notices and managed-source `/update` with existing patched native handler. Pinned ordinary overlay uses `/cli-open-update` and disables background upstream checks. Added offline policy and TUI registration fixtures. No pin change, install, active checkout mutation, provider inference or automatic activation.
+
 ## Stage 2 Block 19 candidate (base 03f7873)
 
 Extended existing mobile text snapshot, pair lease observation, local/account numeric budget projections, browser reconnect and in-page activity notice, and Settings policy/status/revoke access. Added portable snapshot projection, revocation race, lease expiry, browser read-only reconnect and ordinary Settings fixtures. No new dependencies, public endpoints, remote permissions or default activation.

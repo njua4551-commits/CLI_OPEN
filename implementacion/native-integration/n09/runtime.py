@@ -326,7 +326,7 @@ def launch_selected(options, project, *, settings=None):
             overlay = runpy.run_path(str(ROOT / "implementacion/supervisor/tui.py"))["native_extension_environment"]
             env = overlay(ROOT, project, reports, profile, env,
                           show_context_metrics=getattr(options, "show_context_metrics", False),
-                          native_policy=policy, account_limits=account_limits)
+                          native_policy=policy, account_limits=account_limits, managed_update=True)
         entry = CANDIDATE / "packages/cli/src/index.ts"
         if getattr(options, "native_resource_governor", False) is True:
             # Rlimits are irreversible for a process. Put the existing governor

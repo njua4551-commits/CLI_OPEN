@@ -34,6 +34,8 @@ Esta es la única matriz operativa por funcionalidad; [ESTADO](ESTADO.md) resume
 
 | Stage 2 Block 19 — advanced scoped Pair Device / N13/B14 | Candidate: existing supervised mobile text-session dashboard automatically projects native activity, bounded recent text, lease lifetime, validated local reserved/reported output and request counters or account reported stop thresholds, completed auxiliary-worker counts, and in-page active-to-idle notices. Transient network failure retries only bounded snapshot reads with the same unexpired in-memory capability; stale responses ignored, no mutation replay. Owner Settings reuses existing status/revoke controls if available. | Qualify exact-head CI and real trusted-TLS private-LAN device; ordinary native pairing unchanged. No new public listener, remote permission approval, raw diffs, aggregate CPU/RAM, active agent roster, durable pause/resume or background notification. Remote activation stays explicit. |
 
+| Stage 2 Block 20 — CLI_OPEN updater / B22 | Candidate: automatic read-only startup/15-minute main comparison for ordinary extension; fixed repository, exact current/target SHA, clean descendant, unchanged pins and all five exact-push CI jobs required. In patched ordinary source native upstream updater is absent and original slash `/update` is supplied by CLI_OPEN; pinned binary suppresses background upstream checks but retains its original manual dialog, separate `/cli-open-update`. Explicit operator approval prepares isolated exact-SHA checkout; active checkout, credentials, native state and installed engine unchanged. | Exact-head CI, actual source TUI command registration/notification, anonymous API access/rate limit, real clone and candidate bootstrap/activation qualification pending. No automated installation, version switch, global replacement, signing trust chain or automatic rollback; retain original checkout. Non-Linux overlay remains unqualified. |
+
 ## N01–N18 — alcance obligatorio
 
 Todas las filas globales siguen PARCIAL hasta satisfacer su contrato completo. La segunda columna indica qué avances no se deben repetir; la tercera es el trabajo residual.
@@ -86,7 +88,7 @@ Fuentes: [informe técnico](INFORME_TECNICO.md), [plan original](PLAN_PARA_CODEX
 | B19 Distribución multiplataforma | PARCIAL: preparación CachyOS y runtime fijado. | Paquetes reproducibles Linux (CachyOS/Arch, Ubuntu, Debian, Fedora), otros SO después de cualificación; licencias. |
 | B20 Computer Use, visión y escritorio | APLAZADO por estabilización. | No empezar sin nueva autorización y puertas satisfechas. |
 | B21 Ejecutores remotos, snapshots del SO y distribuido (Cursor/Warp Oz) | APLAZADO F9. | Mantener desactivado hasta cualificación de autorización, aislamiento y recuperación. |
-| B22 /update propio | PENDIENTE: propuesta posterior al informe inicial, actualización manual documentada; actualizador propio sin evidencia. | Tras estabilización y autorización: versión propia independiente, solo avisos de revisiones/releases CLI_OPEN aprobadas, verificación de integridad/CI, confirmación y rollback; preservar sesiones y parches. |
+| B22 /update propio | PARCIAL: Stage 2 Block 20 exact-SHA main/CI checker, ordinary source `/update`, explicit separate candidate preparation; pinned manual updater remains distinct. | Qualify native TUI, public API and candidate preparation/activation; signed release policy, atomic activation/automatic rollback and platform equivalence remain pending. |
 
 ## Evidencia reciente que no es trabajo pendiente
 

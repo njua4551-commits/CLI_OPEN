@@ -508,6 +508,8 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
   // The active projection comes from the launcher, not a preference or a model.
   const launchedPolicy = nativePolicy(config.nativePolicy)
   let settingsBusy = false
+  const updateChannel = config.nativeExtension && ["managed","pinned"].includes(config.updateChannel) ? config.updateChannel : null
+  let updateOperation, updatePromise, updateTimer, announcedUpdate
   let approvedFiles=[],approvedSkills=[]
   const notify = (message, variant = "info") => context.ui.toast.show({ title: "CLI_OPEN", message, variant })
   // Recommendations run after a settled ordinary turn, never intercept or replay it.
@@ -559,6 +561,67 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     notify("Supervisor running. Cancel with Ctrl+P > CLI_OPEN cancel.")
     try { return await active.done }
     finally { active = undefined }
+  }
+  const updateStates = new Set(["current","available","dirty","diverged","pin-change","ci-pending","ci-failed","unavailable"])
+  const validSHA = value => typeof value==="string" && /^[0-9a-f]{40}$/.test(value)
+  function ownUpdateReport(data){
+    if(data?.repository!=="njua4551-commits/CLI_OPEN"||!updateStates.has(data.status)||
+      data.install!==false||typeof data.clean!=="boolean"||
+      ![data.current,data.target].every(value=>value===null||validSHA(value))||
+      !["unknown","pending","failed","success"].includes(data.ci))throw Error("Invalid CLI_OPEN update observation.")
+    if(data.status==="available"&&(!validSHA(data.current)||!validSHA(data.target)||
+      data.target===data.current||data.ci!=="success"||!data.clean||!Number.isSafeInteger(data.run)||data.run<1))
+      throw Error("Invalid qualified update.")
+    return data
+  }
+  async function checkOwnUpdate(automatic=false){
+    if(disposed||!updateChannel)return
+    if(!updatePromise){
+      if(automatic&&(busy||active||settingsBusy))return
+      updatePromise=(async()=>{
+        try{
+          updateOperation=execute(config,["update-check"],"",false)
+          const result=await updateOperation.done
+          return ownUpdateReport(result.data)
+        }finally{updateOperation=undefined;updatePromise=undefined}
+      })()
+    }
+    try{
+      const report=await updatePromise
+      if(disposed)return
+      if(report.status==="available"&&report.target!==announcedUpdate){
+        announcedUpdate=report.target
+        notify("CLI_OPEN revision "+report.target.slice(0,12)+" passed exact CI. "+
+          (updateChannel==="managed"?"Open /update":"Open /cli-open-update")+" to review; no installation performed.")
+      }
+      return report
+    }catch(error){if(!automatic)throw error}
+  }
+  async function ownUpdateMenu(){
+    if(!updateChannel)return
+    const data=await checkOwnUpdate()
+    if(!data||disposed)return
+    const summary="Repository: "+data.repository+"\nCurrent: "+(data.current??"unknown")+
+      "\nMain: "+(data.target??"unknown")+"\nStatus: "+data.status+"\nExact CI: "+data.ci+
+      "\nNo automatic installation or engine pin changes."+
+      (updateChannel==="pinned"?"\nThe pinned binary's original /update remains separate; do not use it for CLI_OPEN.":"")
+    await dialog.alert({title:"CLI_OPEN update",message:summary})
+    if(data.status!=="available"||disposed)return
+    const route=idleNativeRoute()
+    await confirm("Prepare the exact reviewed revision "+data.target+
+      " in a separate private sibling checkout? This downloads repository source only. "+
+      "The current installation, sessions, dependencies and credentials remain unchanged. "+
+      "You must review and qualify the candidate before switching manually.")
+    if(!sameRoute(route,idleNativeRoute()))throw Error("Native session changed; no candidate prepared.")
+    const prepared=(await run(["update-prepare","--sha",data.target,"--approve"])).data
+    if(prepared?.repository!==data.repository||prepared?.status!=="prepared"||
+      prepared?.target!==data.target||prepared?.current!==data.current||prepared?.ci!=="success"||
+      prepared?.install!==false||typeof prepared.checkout!=="string"||!isAbsolute(prepared.checkout)||
+      prepared.checkout.length>4096||clean(prepared.checkout)!==prepared.checkout)
+      throw Error("Candidate preparation not confirmed. Active checkout unchanged.")
+    await dialog.alert({title:"CLI_OPEN candidate prepared (not installed)",message:
+      "Revision: "+prepared.target+"\nCheckout: "+prepared.checkout+
+      "\nReview and qualify this separate checkout before activation. Keep the previous checkout for rollback."})
   }
   const show = async (title, result) => {
     if (disposed) return
@@ -1367,6 +1430,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       const choice=await select("CLI_OPEN Settings — "+(persistent?"saved preferences":"session preferences"),[
         {title:"Native session and history",value:"native-session",description:"Read the active native session cache without copying messages"},
         {title:"Pair Device supervision",value:"pair-supervision",description:"Read pairing policy; native Pair Device and explicitly approved supervised scope remain separate"},
+        ...(updateChannel?[{title:"CLI_OPEN updates",value:"own-update",description:"Exact main revision, CI and unchanged pins; prepare only after approval"}]:[]),
         {title:"Native project memory",value:"native-memory",description:"Retrieve, save or forget locally; authorize/revoke automatic memory in a patched source session"},
         {title:"Context diagnostics: "+(desired.metrics?"on":"off"),value:"metrics",description:"Display measurements in supervised reports"},
         {title:"Selective project memory: "+(desired.memory?"on":"off"),value:"memory",description:"Preference for supervised ChatGPT; disclosure confirmed at launch"},
@@ -1406,7 +1470,8 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         {title:"Back",value:"back"},
       ])
       if(choice==="back")return
-      if(choice==="pair-supervision"){
+      if(choice==="own-update"){await ownUpdateMenu()}
+      else if(choice==="pair-supervision"){
         const pair=pairActions(context)
         if(!pair.length){
           await dialog.alert({title:"Pair Device supervision",message:
@@ -1680,6 +1745,14 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
             if(error!==cancelled&&!disposed)notify(clipped(error instanceof Error?error.message:"Settings unavailable.",1000),"error")
           }finally{settingsBusy=false}
         }},
+      ...(updateChannel?[{id:"cli-open.update",title:"Update CLI_OPEN",group:"CLI_OPEN",palette:true,
+        slash:{name:updateChannel==="managed"?"update":"cli-open-update"},run:async()=>{
+          if(disposed||busy||active||settingsBusy)return
+          settingsBusy=true
+          try{await ownUpdateMenu()}catch(error){
+            if(error!==cancelled&&!disposed)notify(clipped(error instanceof Error?error.message:"Update unavailable.",1000),"error")
+          }finally{settingsBusy=false}
+        }}]:[]),
     ] : [
       { id: "cli-open.control", title: "CLI_OPEN control center", group: "CLI_OPEN", palette: true,
         slash: { name: "cli-open" }, run: open },
@@ -1730,6 +1803,11 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         run:()=>directView.open()}] : []),
     ],
   }))
+  if(updateChannel){
+    void checkOwnUpdate(true)
+    updateTimer=setInterval(()=>void checkOwnUpdate(true),15*60*1000)
+    updateTimer.unref?.()
+  }
   if (directView) directView.open()
   else if(config.nativeExtension) { /* Keep the ordinary native home and palette free of startup dialogs/toasts. */ }
   else if (config.accountLauncher) notify("Optional supervised account: /cli-open-connect, then /cli-open-models. Native /connect and /models are not replaced.")
@@ -1739,6 +1817,10 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     "Open /cli-open or Ctrl+P. Only CLI_OPEN actions are supervised.")
   return async () => {
     disposed = true
+    if(updateTimer)clearInterval(updateTimer)
+    const checking=updateOperation
+    checking?.cancel()
+    if(checking)await checking.done.catch(()=>{})
     if(typeof unsubscribeRouting==="function")unsubscribeRouting()
     directView?.dispose?.()
     const operation = active

@@ -104,7 +104,7 @@ def parse_cli_jsonc(source):
 
 
 def native_extension_environment(root, project, reports, profile, environ, *, show_context_metrics=False,
-                                 native_policy=None, account_limits=None):
+                                 native_policy=None, account_limits=None, managed_update=False):
     """An additive native client overlay, not an isolated supervised host.
 
     Inherit the operator's normal OpenCode configuration, provider credentials,
@@ -117,6 +117,11 @@ def native_extension_environment(root, project, reports, profile, environ, *, sh
     # "local". Use the same native storage namespace for ordinary CLI_OPEN
     # launches, honoring any explicit operator channel.
     env.setdefault("OPENCODE_TUI_CHANNEL", "latest")
+    # Pinned binary respects this for background checks, not its manual dialog.
+    env["OPENCODE_DISABLE_AUTOUPDATE"] = "1"
+    env.pop("CLI_OPEN_MANAGED_UPDATE", None)
+    if managed_update:
+        env["CLI_OPEN_MANAGED_UPDATE"] = "1"
     home = Path(env["HOME"]).resolve()
     config_dir = Path(env.get("OPENCODE_CONFIG_DIR") or
                       (Path(env.get("XDG_CONFIG_HOME") or home/".config")/"opencode"))
@@ -138,6 +143,7 @@ def native_extension_environment(root, project, reports, profile, environ, *, sh
         "runtime":str(root),"project":str(project),"reports":str(reports),"home":str(home),
         "memoryState":str(Path(env.get("XDG_STATE_HOME") or home/".local/state").resolve()),
         "profile":str(profile),"localProfile":None,"nativeExtension":True,
+        "updateChannel":"managed" if managed_update else "pinned",
         "showContextMetrics":show_context_metrics is True}}]
     if native_policy is not None:
         overlay["plugins"][-1]["options"]["nativePolicy"] = native_policy

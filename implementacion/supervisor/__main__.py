@@ -207,6 +207,10 @@ def main(argv=None, *, local_stage=False):
     diagnosis.add_argument("--check", action="store_true", help="Verify pinned artifacts and run a fixed namespace probe")
     diagnosis.add_argument("--require-ready", action="store_true", help="Perform checks and exit nonzero if integration prerequisites are missing")
     commands.add_parser("plan", help="Mostrar capacidades del perfil activo")
+    commands.add_parser("update-check", help="Read-only CLI_OPEN main revision and exact CI check")
+    update = commands.add_parser("update-prepare", help="Prepare a separate reviewed CLI_OPEN checkout; never install")
+    update.add_argument("--sha", required=True)
+    update.add_argument("--approve", action="store_true", required=True)
     delegation_config = commands.add_parser("native-delegation-config", help="Print opt-in native delegation policy; never edit config")
     delegation_config.add_argument("--mode", choices=("off", "manual", "auto"), default="manual",
                                    help="Auto remains blocked until shared N09 admission is integrated")
@@ -584,6 +588,17 @@ def main(argv=None, *, local_stage=False):
     for command in (chat_propose, ask, chat, develop):
         text_budgets["add_arguments"](command, source=command is not chat)
     options = parser.parse_args(argv)
+    if options.command in ("update-check", "update-prepare"):
+        updater = runpy.run_path(str(Path(__file__).with_name("updater.py")))
+        root = Path(__file__).resolve().parents[2]
+        try:
+            result = (updater["check"](root) if options.command == "update-check"
+                      else updater["prepare"](root, options.sha))
+            print(json.dumps(result, ensure_ascii=True))
+            return 0
+        except (ValueError, OSError, subprocess.SubprocessError):
+            print("CLI_OPEN update unavailable; active checkout unchanged.", file=sys.stderr)
+            return 1
     host = PLATFORM_POLICY["current"]()
     if options.command == "tui" and (not host["supervised_candidate"] or
                                       options.native_release_archive is not None):

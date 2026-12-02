@@ -753,6 +753,27 @@ test("N06 native settings save a model-scoped selection and apply through the ex
 })
 
 
+test("block 20 reserves /update only on managed source and checks read-only at startup",async()=>{
+  const report={repository:"njua4551-commits/CLI_OPEN",current:"a".repeat(40),target:"b".repeat(40),
+    status:"available",ci:"success",clean:true,install:false,run:42}
+  const opts={nativeExtension:true,localProfile:null,nativePolicy:{economy:true},updateChannel:"managed",
+    routeFixture:{type:"home"}}
+  const x=fixture([],[],[],[false],"ok",report,opts)
+  const update=x.commands.find(c=>c.id==="cli-open.update")
+  assert.equal(update.slash.name,"update")
+  await update.run()
+  assert(x.calls.length>=1)
+  assert(x.calls.every(call=>call.argv.join(" ")==="update-check"))
+  assert.equal(x.handoffs.length,0)
+  await x.dispose()
+  const y=fixture([],[],[],[],"ok",{...report,status:"ci-pending",ci:"pending"},{...opts,updateChannel:"pinned"})
+  assert.equal(y.commands.find(c=>c.id==="cli-open.update").slash.name,"cli-open-update")
+  await y.commands.find(c=>c.id==="cli-open.update").run()
+  assert(y.calls.every(call=>call.argv.join(" ")==="update-check"))
+  assert(!y.toasts.some(t=>t.message.includes("passed exact CI")))
+  await y.dispose()
+})
+
 test("block 19 ordinary Pair Device policy is read-only and never launches a listener",async()=>{
   const opts={nativeExtension:true,localProfile:null,nativePolicy:{economy:true,tokenMetrics:false,sourceDiscovery:true},
     routeFixture:{type:"home"}}

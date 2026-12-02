@@ -1,5 +1,9 @@
 # CLI_OPEN — current checkpoint
 
+## Stage 2 Block 20 — project-managed update candidate (base d2ea1a0)
+
+Read-only ordinary extension checks fixed CLI_OPEN main at startup and every 15 minutes when not busy. Only clean descendant SHA with unchanged pins and exact successful five-job push CI yields an availability notice. Patched ordinary source disables the upstream updater adapter and registers `/update`; pinned binary disables upstream background checks only, exposing `/cli-open-update` separately. Explicit confirmation prepares an isolated exact-SHA sibling checkout without installing or launching it; active checkout and native storage remain unchanged. No automatic activation, signature verification or rollback mechanism beyond retaining the old checkout. Anonymous API availability and exact-head CI/real TUI/clone qualification pending. All 20 stage blocks now have candidates, not closure of N01–N18 or F8.
+
 ## Stage 2 Block 19 — scoped mobile supervision candidate (base 03f7873)
 
 Extend existing N13/B14 native-code-backed supervised mobile companion. Automatic snapshot includes bounded text, native active state, remaining device lease and allowlisted numeric budget observations (fresh identity-bound local status projection or account in-process counters); account stop threshold is not a hard upstream cap. Reconnection retries read-only snapshots using the same unexpired memory-only lease and ignores stale responses. No automatic prompt or interrupt replay. In-page idle notice is not proof of success. Owner Settings reuses existing status/revoke actions; ordinary Pair Device untouched. No public exposure, remote approvals, diffs, active agent roster, aggregate resources, durable pause/resume or new service. Exact-head CI and actual private-LAN trusted-TLS qualification pending.
