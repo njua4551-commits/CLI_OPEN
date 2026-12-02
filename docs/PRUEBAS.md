@@ -1,5 +1,12 @@
 # Pruebas y evidencia
 
+## Block 8 — N18/B18 matched native adapter benchmark
+
+The exact unmodified SDK pin and verified patched source now share a temporary, identical offline OpenAI Chat/Anthropic Messages test (text and tool-schema cases). The existing F8 process sampler measures wall time, CPU and sampled tree RSS; the new comparison records actual fixture HTTP body bytes, fixture request count and normalized synthetic usage. Missing cache/reasoning/cost stays null; known zero is distinct. It validates matched cases and usage parity, rejects incomplete or invalid metrics, and does not report verified billing or edit correctness. CI runs the same fixture before and after applying the existing native patches and verifies restoration; local two-trial execution alternates order and verifies both source trees. No change to native provider selection, permissions, TUI, pins, or activation gates. Existing N18 adapter and guarded regressions remain enabled. No live inference, local Bun execution or full TUI/agent benchmark is claimed. Exact-head CI and real-provider/agent-quality qualification remain pending.
+
+Local: prepare the existing pinned SDK and candidate dependencies using the approved workflow, then `python3 -I -B tests/n18_benchmark.py`. Portable report validation: `python3 -I -B -m unittest discover -s tests -p test_n18_benchmark.py`. Full deterministic suite: `python3 -I -B tests/run-suite.py all`. Fixture scope is ordinary adapter lowering and response handling, not autonomous task completion or actual provider billing.
+
+
 ## Block 7 acceptance (base 02c5af5)
 
 Python and panel fixtures cover opt-in remember/apply, draft separation, restore on fresh launch, explicit flags/scoped exclusions, channel selection, unsafe file rejection, disable without restart, and private guarded handoff validation. On workstation: open `/cli-open-settings`, stage Efficient native preset, opt in to startup restore, explicitly apply. Exit and relaunch `bin/cli-open tui`; check selected runtime and native history; edit a draft without applying and verify last applied selection is restored. Disable restore, exit, and verify ordinary default; `--native-only` bypasses extension. From an idle exact local root choose existing guarded profile and optional plan, approve once, verify original N09/N10 checks and no automatic review or inference. Do not persist paths/grants or use paid calls without authorization. Existing source-local channel preferences are not migrated. No editor execution of Bun or real TUI.

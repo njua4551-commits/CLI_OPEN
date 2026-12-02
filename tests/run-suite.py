@@ -184,9 +184,17 @@ def native_budget_candidate(bun):
     before = status()
     if before:
         raise SystemExit("BLOCKED: N09 candidate needs a clean disposable SDK checkout")
+    matched = runpy.run_path(str(ROOT / "tests/n18_benchmark.py"))
+    baseline = matched["run_side"](sdk, bun)
+    if status() != before:
+        raise SystemExit("BLOCKED: N18 baseline fixture changed the SDK checkout")
     subprocess.run(["git", "apply", *patches], cwd=sdk, check=True, timeout=20)
     try:
-        runpy.run_path(str(ROOT / "implementacion/native-integration/n09/runtime.py"))["verify_tree"](sdk)
+        verify = runpy.run_path(str(ROOT / "implementacion/native-integration/n09/runtime.py"))["verify_tree"]
+        verify(sdk)
+        candidate = matched["run_side"](sdk, bun)
+        verify(sdk)
+        matched["report"](baseline, candidate)
         with tempfile.TemporaryDirectory() as home:
             subprocess.run([str(bun), "test", "test/n07-guarded-cancellation.test.ts"],
                            cwd=sdk / "packages/core",

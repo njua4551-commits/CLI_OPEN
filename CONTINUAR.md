@@ -19,7 +19,7 @@ Read [AGENTS.md](AGENTS.md), [ESTADO.md](ESTADO.md), [MEJORAS.md](MEJORAS.md) an
 5. N15/B16 Linux candidate implemented; qualify real delegated cgroup rate, cumulative polling, fallback, adaptive admission, cleanup and ordinary Settings route. No hard lifetime CPU or non-Linux parity claim.
 6. B07/B11 native research/coordination candidate implemented: qualify evidence quality, exact-task deduplication across reopen, ordinary and guarded TUI, no permission changes; LSP remains deferred.
 7. N17 settings candidate implemented: qualify ordinary channel persistence, explicit remember/apply/restore/disable, guarded profile handoff, native model and scope gates. No default family authorization; proposed two/three-agent policy remains limited to explicitly budgeted profiles.
-8. N18/B18 matched baseline benchmarks: tokens, wire bytes, requests, latency, retries, 429/uncertain, success, false corrections, and verified cost when available.
+8. N18/B18 matched adapter benchmark candidate: run exact-head CI and the local two-trial source comparison (`python3 -I -B tests/n18_benchmark.py`). Extend qualification to full agent/TUI tasks, real authorized providers, retries, 429/uncertain operations, false corrections and verified cost. No synthetic token-savings claim.
 
 The existing mandatory N01–N18 gates remain. Do not bypass budgets or permissions, change providers silently, or start F8/F9. Live provider qualification requires separate authorization. Stop supervised work on exhausted budgets, deadline or 429 as applicable.
 

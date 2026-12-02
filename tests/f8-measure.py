@@ -127,14 +127,14 @@ def identify_process(pid):
     return "other"
 
 
-def measure(args, home):
+def measure(args, home, *, cwd=ROOT, inherit_task_env=True):
     env = {"PATH": "/usr/bin:/bin", "HOME": home}
     for name in ("CLI_OPEN_TASK_ADAPTIVE", "CLI_OPEN_TASK_CONCURRENCY", "CLI_OPEN_TASK_RSS_BYTES"):
-        if name in os.environ:
+        if inherit_task_env and name in os.environ:
             env[name] = os.environ[name]
     with tempfile.TemporaryFile() as log:
         start = time.monotonic()
-        with subprocess.Popen(args, cwd=ROOT, stdout=log, stderr=log, start_new_session=True,
+        with subprocess.Popen(args, cwd=cwd, stdout=log, stderr=log, start_new_session=True,
                               env=env) as child:
             peak_count = peak_tree_rss = 0
             samples = 0
@@ -200,7 +200,10 @@ def measure(args, home):
                       if line.startswith(('{"production_read_restart_seconds":', '{"production_mcp_restart_seconds":'))]
         comparison = [json.loads(line) for line in output.splitlines() if line.startswith('{"read_profile":')]
         review = [json.loads(line) for line in output.splitlines() if line.startswith('{"review_profile":')]
+        adapter_rows = [json.loads(line.removeprefix("N18_MATCHED ")) for line in output.splitlines()
+                        if line.startswith("N18_MATCHED ")]
         return {
+            **({"n18_adapter_rows": adapter_rows} if adapter_rows else {}),
             "wall_seconds": round(wall, 3),
             "wait4_user_cpu_seconds": round(usage.ru_utime, 3),
             "wait4_system_cpu_seconds": round(usage.ru_stime, 3),

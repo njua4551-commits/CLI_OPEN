@@ -1,5 +1,12 @@
 # CLI_OPEN — current checkpoint
 
+## Block 8 — N18/B18 matched native adapter benchmark
+
+The exact unmodified SDK pin and verified patched source now share a temporary, identical offline OpenAI Chat/Anthropic Messages test (text and tool-schema cases). The existing F8 process sampler measures wall time, CPU and sampled tree RSS; the new comparison records actual fixture HTTP body bytes, fixture request count and normalized synthetic usage. Missing cache/reasoning/cost stays null; known zero is distinct. It validates matched cases and usage parity, rejects incomplete or invalid metrics, and does not report verified billing or edit correctness. CI runs the same fixture before and after applying the existing native patches and verifies restoration; local two-trial execution alternates order and verifies both source trees. No change to native provider selection, permissions, TUI, pins, or activation gates. Existing N18 adapter and guarded regressions remain enabled. No live inference, local Bun execution or full TUI/agent benchmark is claimed. Exact-head CI and real-provider/agent-quality qualification remain pending.
+
+Local: prepare the existing pinned SDK and candidate dependencies using the approved workflow, then `python3 -I -B tests/n18_benchmark.py`. Portable report validation: `python3 -I -B -m unittest discover -s tests -p test_n18_benchmark.py`. Full deterministic suite: `python3 -I -B tests/run-suite.py all`. Fixture scope is ordinary adapter lowering and response handling, not autonomous task completion or actual provider billing.
+
+
 ## Block 7 — N17 native Settings integration candidate (base 02c5af5)
 
 The existing native settings store now supports staged ordinary presets, explicit remember/apply, startup restore of the last approved ordinary policy (not drafts), shared ordinary release/source storage channel, and one-shot existing guarded N09 profile/optional N10 plan selection from an idle local root session. No stored consent, credentials, guarded profile paths, permission changes or inference. Existing private profile and plan checks remain authoritative; no default automatic family or correction. Exact-head CI and workstation qualification pending.

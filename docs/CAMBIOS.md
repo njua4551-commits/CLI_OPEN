@@ -1,5 +1,12 @@
 # Cambios
 
+## Block 8 — N18/B18 matched native adapter benchmark
+
+The exact unmodified SDK pin and verified patched source now share a temporary, identical offline OpenAI Chat/Anthropic Messages test (text and tool-schema cases). The existing F8 process sampler measures wall time, CPU and sampled tree RSS; the new comparison records actual fixture HTTP body bytes, fixture request count and normalized synthetic usage. Missing cache/reasoning/cost stays null; known zero is distinct. It validates matched cases and usage parity, rejects incomplete or invalid metrics, and does not report verified billing or edit correctness. CI runs the same fixture before and after applying the existing native patches and verifies restoration; local two-trial execution alternates order and verifies both source trees. No change to native provider selection, permissions, TUI, pins, or activation gates. Existing N18 adapter and guarded regressions remain enabled. No live inference, local Bun execution or full TUI/agent benchmark is claimed. Exact-head CI and real-provider/agent-quality qualification remain pending.
+
+Local: prepare the existing pinned SDK and candidate dependencies using the approved workflow, then `python3 -I -B tests/n18_benchmark.py`. Portable report validation: `python3 -I -B -m unittest discover -s tests -p test_n18_benchmark.py`. Full deterministic suite: `python3 -I -B tests/run-suite.py all`. Fixture scope is ordinary adapter lowering and response handling, not autonomous task completion or actual provider billing.
+
+
 ## Block 7 candidate (base 02c5af5)
 
 Added native ordinary presets, startup restore of explicitly applied preferences, shared release/source channel, saved versus active/available status, fresh route check before handoff, and guarded launch of existing N09 profile with optional N10 plan. Extended Python and native-panel fixtures. No new configuration store, credentials, approval authority or inference. CI and workstation verification pending.
