@@ -85,3 +85,45 @@ class NativeFamily:
 
     def settle_effect(self, receipt, *, completed):
         self.ledger.native_settle_effect(*receipt, completed=completed)
+
+
+    @contextmanager
+    def dispatch(self, ancestry, location_digest, *, target, kind, attempt_key, size, tokens):
+        """Trusted transport boundary: reserve before I/O, settle only verified terminal usage.
+
+        The caller must keep this scope open through stream completion.
+        Exceptions, cancellation and missing terminal evidence fail closed.
+        """
+        receipt = self.reserve(ancestry, location_digest, target=target, kind=kind,
+                               attempt_key=attempt_key, size=size, tokens=tokens)
+        usage = None
+        reported = False
+
+        def terminal(validated_usage):
+            nonlocal usage, reported
+            if reported:
+                usage = None
+                raise ValueError("duplicate terminal usage")
+            reported = True
+            usage = validated_usage
+
+        try:
+            yield terminal
+        except BaseException:
+            self.settle(receipt, validated_usage=None)
+            raise
+        else:
+            if not self.settle(receipt, validated_usage=usage):
+                raise ValueError("native dispatch terminal evidence uncertain")
+
+    @contextmanager
+    def effect(self, ancestry, location_digest, effect_key):
+        """Reserve a trusted tool effect before execution; exceptions fail closed."""
+        receipt = self.reserve_effect(ancestry, location_digest, effect_key)
+        try:
+            yield
+        except BaseException:
+            self.settle_effect(receipt, completed=False)
+            raise
+        else:
+            self.settle_effect(receipt, completed=True)
