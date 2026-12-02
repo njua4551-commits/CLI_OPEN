@@ -212,8 +212,12 @@ def open_session(root, home, workspace, reports, binding, options, *, project=No
         if preferences["resolve"](project, store, options):
             gateway_env.update(CLI_OPEN_INTERACTIVE_MEMORY_PROJECT=str(project.resolve(strict=True)),
                                CLI_OPEN_INTERACTIVE_MEMORY_STORE=str(store))
+            if getattr(options, "native_memory_write", False):
+                gateway_env["CLI_OPEN_INTERACTIVE_MEMORY_WRITE"] = "1"
+        elif getattr(options, "native_memory_write", False):
+            raise ValueError("Native memory writing requires enabled local retrieval.")
     elif any(getattr(options, flag, False) for flag in
-             ("native_memory", "native_memory_persist", "no_native_memory")):
+             ("native_memory", "native_memory_persist", "no_native_memory", "native_memory_write")):
         raise ValueError("Native memory requires an explicitly selected project.")
     try:
         with managed(gateway_args, env=gateway_env, stdout=subprocess.PIPE, umask=0o077) as gateway:

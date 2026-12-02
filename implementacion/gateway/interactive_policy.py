@@ -141,6 +141,60 @@ def with_memory(request, retrieve):
     return {**request, "messages": [*messages[:-1], {**messages[-1], "content": prefix + query}]}
 
 
+
+MEMORY_WRITE_BRIDGE = """
+import runpy, sys
+from types import SimpleNamespace
+path, project, store = sys.argv[1:]
+memory = runpy.run_path(path)
+text = sys.stdin.read(1025)
+if not 1 <= len(text) <= 1024:
+    raise ValueError("invalid memory statement")
+memory["add"](SimpleNamespace(project=project, store=store, text=text,
+    tags="", files="", store_bytes=memory["DEFAULT_STORE_BYTES"], deduplicate=True))
+"""
+
+def explicit_memory_statement(request):
+    """Only a single explicit operator assertion is eligible; never model text."""
+    messages = request["messages"]
+    if not messages or messages[-1]["role"] != "user":
+        return None
+    text = messages[-1]["content"]
+    match = re.fullmatch(r"(?:remember|recuerda):[ \t]+([^\r\n]+)", text, flags=re.IGNORECASE)
+    if match is None:
+        return None
+    value = match.group(1).strip()
+    policy = runpy.run_path(str(Path(__file__).resolve().parents[1] / "context_policy.py"))
+    if (not 1 <= len(value.encode("utf-8")) <= 1024
+            or policy["looks_secret"](value)
+            or policy["CREDENTIAL_NAME"].search(value)
+            or re.search(r"\b(?:token|api.?key|contrase[ñn]a|clave privada|credential)\b", value, re.I)
+            or policy["MARKER"] in value or any(ord(ch) < 32 for ch in value)):
+        return None
+    return value
+
+def memory_writer():
+    if os.environ.get("CLI_OPEN_INTERACTIVE_MEMORY_WRITE") != "1":
+        return None
+    project = os.environ.get("CLI_OPEN_INTERACTIVE_MEMORY_PROJECT")
+    store = os.environ.get("CLI_OPEN_INTERACTIVE_MEMORY_STORE")
+    if not project or not store or not Path(project).is_absolute() or not Path(store).is_absolute():
+        raise ValueError("memory writing requires a local memory binding")
+    root = Path(__file__).resolve().parents[1]
+    def save(statement):
+        if statement is None:
+            return False
+        try:
+            subprocess.run([sys.executable, "-I", "-B", "-c", MEMORY_WRITE_BRIDGE,
+                 str(root / "memoria/__main__.py"), project, store], input=statement,
+                 encoding="utf-8", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                 timeout=5, check=True)
+            return True
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return False
+    return save
+
+
 def request_key(payload):
     canonical = json.dumps(json.loads(payload), sort_keys=True, ensure_ascii=True,
                            allow_nan=False, separators=(",", ":")).encode("ascii")

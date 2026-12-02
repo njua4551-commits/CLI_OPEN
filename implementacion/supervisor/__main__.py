@@ -213,6 +213,7 @@ def main(argv=None, *, local_stage=False):
     memory_mode.add_argument("--native-memory", action="store_true", help="Opt in to selective memory for this session")
     memory_mode.add_argument("--native-memory-persist", action="store_true", help="Remember local retrieval consent for this project")
     memory_mode.add_argument("--no-native-memory", action="store_true", help="Disable retrieval and revoke saved project consent")
+    tui.add_argument("--native-memory-write", action="store_true", help="Save explicit Remember:/Recuerda: statements after a validated local response")
     tui.add_argument("--native-context-tokens", type=int, help="Operator-declared local model context window")
     tui.add_argument("--native-generation-tokens", type=int, help="Operator-declared local model output ceiling")
     tui.add_argument("--show-context-metrics", action="store_true", help="Show optional context diagnostics in this TUI session")

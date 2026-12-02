@@ -507,6 +507,7 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                    if task is not None and task.interactive else None)
 
     memory = interactive["memory_reader"]() if interactive is not None else None
+    save_memory = interactive["memory_writer"]() if interactive is not None else None
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -575,6 +576,7 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                 payload = serialize_request(model, request, stream=request.get("stream", False),
                                             responses=responses is not None)
                 request_key = interactive["request_key"](payload) if interactive else None
+                statement = interactive["explicit_memory_statement"](request) if save_memory else None
                 if memory is not None:
                     request = interactive["with_memory"](request, memory)
                     payload = serialize_request(model, request, stream=True)
@@ -619,6 +621,9 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                             # Release no provider bytes before validation and durable settlement.
                             task.ledger.finish(operation, outcome, usage, finish_reason=guard.finish_reason)
                             operation = None
+                            if save_memory and statement is not None and guard.finish_reason == "stop":
+                                saved = save_memory(statement)
+                                print("interactive memory write: " + ("saved" if saved else "not saved"), file=sys.stderr, flush=True)
                     except (Rejected, ValueError, OSError, sqlite3.Error, http.client.HTTPException, RecursionError) as exc:
                         if interactive is not None and operation is not None:
                             # Failed validation/settlement cannot release any reservation.

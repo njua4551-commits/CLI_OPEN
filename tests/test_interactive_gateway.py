@@ -119,6 +119,35 @@ class InteractiveProjection(unittest.TestCase):
             self.assertFalse(resolve(project, store, SimpleNamespace(no_native_memory=True)))
             self.assertFalse(resolve(project, store, SimpleNamespace()))
 
+    def test_explicit_memory_write_only_user_statement(self):
+        for text, expected in (("Recuerda: database SQLite", "database SQLite"),
+                               ("Remember: deployment ZAFIRO", "deployment ZAFIRO"),
+                               ("tell me about database", None),
+                               ("Recuerda: password example", None),
+                               ("Remember: api key example", None),
+                               ("Remember: first\nsecond", None)):
+            self.assertEqual(POLICY["explicit_memory_statement"](request([{"role":"user","content":text}])), expected)
+        self.assertIsNone(POLICY["explicit_memory_statement"](request([{"role":"assistant","content":"Remember: example"}])))
+
+    def test_memory_write_bridge_and_dedup(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            project = root / "project"
+            project.mkdir()
+            env = {"CLI_OPEN_INTERACTIVE_MEMORY_PROJECT":str(project),
+                   "CLI_OPEN_INTERACTIVE_MEMORY_STORE":str(root / "private")}
+            with patch.dict(os.environ, env, clear=True):
+                self.assertIsNone(POLICY["memory_writer"]())
+                os.environ["CLI_OPEN_INTERACTIVE_MEMORY_WRITE"] = "1"
+                writer = POLICY["memory_writer"]()
+                self.assertFalse(writer(None))
+                self.assertTrue(writer("database SQLite"))
+                self.assertTrue(writer("database SQLite"))
+                envelope = POLICY["memory_reader"]()("database")
+                self.assertEqual(len(envelope["entries"]), 1)
+                self.assertEqual(envelope["entries"][0]["text"], "database SQLite")
+
     def test_canonical_duplicate_hash(self):
         self.assertEqual(POLICY["request_key"](b'{"a":1,"b":2}'),
                          POLICY["request_key"](b'{"b":2,"a":1}'))

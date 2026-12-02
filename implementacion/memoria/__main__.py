@@ -287,6 +287,10 @@ def add(args):
     }
     count = 1
     with open_store(path, args.store_bytes) as store:
+        if getattr(args, "deduplicate", False):
+            for previous in store.iter_entries():
+                if previous["text"] == text and previous["tags"] == entry["tags"] and previous["files"] == digests:
+                    return {"stored": previous["id"], "deduplicated": True}
         def with_new_entry():
             nonlocal count
             for previous in store.iter_entries():

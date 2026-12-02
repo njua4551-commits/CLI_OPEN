@@ -77,7 +77,7 @@ def launch(options, check_runtime):
     preview_chat_page = getattr(options, "preview_chat_page", False)
     native_composer = getattr(options, "native_composer", False)
     if (any(getattr(options, flag, False) for flag in
-            ("native_memory", "native_memory_persist", "no_native_memory"))
+            ("native_memory", "native_memory_persist", "no_native_memory", "native_memory_write"))
             or any(getattr(options, flag, None) is not None for flag in
                    ("native_context_tokens", "native_generation_tokens"))) and not native_composer:
         raise ValueError("Native memory and model limits require --native-composer.")
