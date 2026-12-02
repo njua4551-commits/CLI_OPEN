@@ -228,6 +228,7 @@ def main(argv=None, *, local_stage=False):
     tui_mode.add_argument("--preview-chat-page", action="store_true", help="Opt in to the experimental local conversation page; original OpenCode UI is the default")
     tui_mode.add_argument("--native-composer", action="store_true", help="Experimental guarded native text composer; requires a fixed local profile")
     tui_mode.add_argument("--native-budget-profile", type=Path, help="Opt in to the N09 private native budget candidate")
+    tui.add_argument("--native-review-plan", type=Path, help="Explicit owner-only N10 one-shot review plan; requires --native-budget-profile")
     tui_mode.add_argument("--native-only", action="store_true",
                           help="Launch pinned OpenCode unchanged, without CLI_OPEN extensions")
     tui_mode.add_argument("--account-menu", action="store_true",

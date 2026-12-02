@@ -203,6 +203,11 @@ def launch(options, check_runtime):
         raise ValueError("The native composer candidate requires --local-profile, without an account profile or parallel chat page.")
     if preview_chat_page and not local_binding:
         raise ValueError("The experimental chat page requires --local-profile.")
+    if (getattr(options, "native_review_plan", None) is not None
+            and getattr(options, "native_budget_profile", None) is None):
+        raise ValueError("N10 review plan requires the private native budget candidate")
+    if os.environ.get("CLI_OPEN_N10_HOST") is not None:
+        raise ValueError("N10 host descriptor must be created by the trusted launcher")
     if getattr(options, "native_budget_profile", None) is not None:
         if profile or local_profile or account_launcher or account_chat or account_test or native_composer or preview_chat_page:
             raise ValueError("N09 candidate cannot be combined with another supervised mode")

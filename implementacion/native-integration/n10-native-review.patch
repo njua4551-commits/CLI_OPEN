@@ -1,0 +1,360 @@
+diff --git a/packages/server/src/handlers/session.ts b/packages/server/src/handlers/session.ts
+--- a/packages/server/src/handlers/session.ts
++++ b/packages/server/src/handlers/session.ts
+@@ -1,2 +1,5 @@
+-import { Instance } from "@opencode/core/instance/service"
++import { Instance } from "@opencode/core/instance/service"
++import { Job } from "@opencode/core/job"
++import * as NativeBudget from "@opencode/core/native-budget"
++import { REVIEW, CANCEL, loadHost, makeGate } from "../native-review-host"
+ import { Session } from "@opencode/core/session"
+@@ -38,3 +41,8 @@
+   Effect.gen(function* () {
+-    const session = yield* Session.Service
++    const session = yield* Session.Service
++    const jobs = yield* Job.Service
++    const reviewBinding = yield* NativeBudget.hostBinding
++    const reviewPath = process.env.CLI_OPEN_N10_HOST
++    delete process.env.CLI_OPEN_N10_HOST
++    const review = reviewPath && reviewBinding ? makeGate(loadHost(reviewPath), jobs, reviewBinding) : undefined
+     const transfer = yield* SessionTransfer.Service
+@@ -326,5 +334,18 @@
+       .handle(
+-        "session.command",
+-        Effect.fn(function* (ctx) {
+-          yield* session
++        "session.command",
++        Effect.fn(function* (ctx) {
++          if (ctx.payload.name === REVIEW || ctx.payload.name === CANCEL) {
++            const denied = () => new CommandExecutionError({
++              command: ctx.payload.name, message: "N10 approved review unavailable, rejected or uncertain",
++            })
++            if (!review || ctx.payload.files?.length || ctx.payload.agents?.length || ctx.payload.skills?.length ||
++                ctx.payload.delivery !== undefined) return yield* denied()
++            yield* requireSession(ctx.params.sessionID)
++            const action = ctx.payload.name === REVIEW
++              ? review.start(ctx.params.sessionID, ctx.payload.text)
++              : review.cancel(ctx.params.sessionID, ctx.payload.text)
++            yield* action.pipe(Effect.mapError(denied))
++            return HttpApiSchema.NoContent.make()
++          }
++          yield* session
+             .command({
+diff --git a/packages/tui/src/routes/session/index.tsx b/packages/tui/src/routes/session/index.tsx
+--- a/packages/tui/src/routes/session/index.tsx
++++ b/packages/tui/src/routes/session/index.tsx
+@@ -16,3 +16,3 @@
+ import { EOL, tmpdir } from "node:os"
+-import { mkdir, writeFile } from "node:fs/promises"
++import { mkdir, readFile, writeFile } from "node:fs/promises"
+ import { useRoute, useRouteData } from "../../context/route"
+@@ -1319,5 +1319,44 @@
+     },
+-    {
+-      title: "Copy session ID",
+-      id: "session.copy.id",
++    ...(process.env.CLI_OPEN_N10_HOST ? [{
++      title: "CLI_OPEN: Run approved review",
++      id: "cli_open.native_review.run",
++      group: "Session",
++      slash: { name: "n10-review" },
++      run: async () => {
++        dialog.clear()
++        try {
++          const host = JSON.parse(await readFile(process.env.CLI_OPEN_N10_HOST!, "utf8"))
++          if (host.session !== route.sessionID) throw new Error("Wrong session")
++          const sessionID = route.sessionID
++          toast.show({ message: "N10: approved validation running", variant: "info" })
++          await client.api.session.command({ sessionID, name: "__cli_open_n10_review_v1", text: host.token })
++          const report = JSON.parse(await readFile(host.report, "utf8"))
++          if (report.session_id !== sessionID || !["passed", "failed"].includes(report.outcome) ||
++              report.published !== false || report.retry_allowed !== false) throw new Error("Invalid evidence")
++          toast.show({ message: report.outcome === "passed" ? "N10: validation passed; nothing published" :
++            "N10: validation failed; no automatic correction", variant: report.outcome === "passed" ? "success" : "error" })
++        } catch {
++          toast.show({ message: "N10: review rejected, cancelled or uncertain; no automatic retry", variant: "error" })
++        }
++      },
++    }, {
++      title: "CLI_OPEN: Cancel approved review",
++      id: "cli_open.native_review.cancel",
++      group: "Session",
++      slash: { name: "n10-cancel" },
++      run: async () => {
++        dialog.clear()
++        try {
++          const host = JSON.parse(await readFile(process.env.CLI_OPEN_N10_HOST!, "utf8"))
++          if (host.session !== route.sessionID) throw new Error("Wrong session")
++          await client.api.session.command({ sessionID: route.sessionID, name: "__cli_open_n10_cancel_v1", text: host.token })
++          toast.show({ message: "N10: cancellation requested; no automatic retry", variant: "warning" })
++        } catch {
++          toast.show({ message: "N10: no authorized active review", variant: "error" })
++        }
++      },
++    }] : []),
++    {
++      title: "Copy session ID",
++      id: "session.copy.id",
+       group: "Session",
+diff --git a/packages/server/src/native-review-host.ts b/packages/server/src/native-review-host.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/server/src/native-review-host.ts
+@@ -0,0 +1,105 @@
++// CLI_OPEN N10: one operator-approved local review, no inference or publication.
++import { Job } from "@opencode/core/job"
++import * as NativeBudget from "@opencode/core/native-budget"
++import type { Session } from "@opencode/core/session"
++import { Effect, Exit } from "effect"
++import { createHash, timingSafeEqual } from "node:crypto"
++import { execFile } from "node:child_process"
++import { constants, closeSync, fstatSync, openSync, readFileSync, realpathSync } from "node:fs"
++import { isAbsolute } from "node:path"
++
++export const REVIEW = "__cli_open_n10_review_v1"
++export const CANCEL = "__cli_open_n10_cancel_v1"
++export type Host = {
++  session: string; directory: string; token: string; python: string; worker: string
++  plan: string; report: string; seconds: number; path: string
++}
++const denied = () => new Error("N10 review unavailable, rejected or uncertain")
++const hex = /^[a-f0-9]{64}$/
++const equal = (a: string, b: string) =>
++  hex.test(a) && hex.test(b) && timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"))
++
++export function loadHost(path: string): Host {
++  if (!process.getuid || !isAbsolute(path) || realpathSync(path) !== path) throw denied()
++  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
++  let value: Omit<Host, "path">
++  try {
++    const info = fstatSync(fd)
++    if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o777) !== 0o600 ||
++        info.nlink !== 1 || info.size < 2 || info.size > 16384) throw denied()
++    value = JSON.parse(readFileSync(fd, "utf8"))
++  } finally { closeSync(fd) }
++  if (!value || Object.keys(value).sort().join(",") !== "directory,plan,python,report,seconds,session,token,worker" ||
++      typeof value.session !== "string" || !/^ses_[A-Za-z0-9_-]{1,128}$/.test(value.session) ||
++      typeof value.token !== "string" || !hex.test(value.token) ||
++      !Number.isInteger(value.seconds) || value.seconds < 1 || value.seconds > 300 ||
++      ![value.directory, value.python, value.worker, value.plan, value.report].every(
++        (p) => typeof p === "string" && isAbsolute(p))) throw denied()
++  for (const p of [value.python, value.worker, value.plan, value.directory]) {
++    if (realpathSync(p) !== p) throw denied()
++  }
++  return { ...value, path }
++}
++
++export const runWorker = (host: Host) => Effect.tryPromise({
++  try: (signal) => new Promise<"passed" | "failed">((resolve, reject) => {
++    execFile(host.python, ["-I", "-B", host.worker, host.path], {
++      cwd: host.directory, env: { PATH: "/usr/bin:/bin", PYTHONIOENCODING: "utf-8" },
++      encoding: "utf8", signal, maxBuffer: 4096, timeout: (host.seconds + 20) * 1000,
++    }, (error, stdout) => {
++      const result = stdout.trim()
++      if (error || (result !== "passed" && result !== "failed")) reject(denied())
++      else resolve(result)
++    })
++  }),
++  catch: denied,
++})
++
++export function makeGate(host: Host, jobs: Job.Interface, binding: NativeBudget.Binding,
++                         execute = runWorker) {
++  let used = false
++  let active = false
++  const id = "cli_open_n10_" + createHash("sha256").update(host.token).digest("hex")
++  const check = (sessionID: Session.ID, token: string) =>
++    sessionID === host.session && equal(token, host.token)
++  const start = (sessionID: Session.ID, token: string) => Effect.gen(function* () {
++    if (!check(sessionID, token) || used) return yield* Effect.fail(denied())
++    // Consume before any asynchronous work; duplicate requests cannot re-run.
++    used = true
++    const info = yield* binding.lookup(sessionID)
++    if (!info || info.id !== sessionID || info.parentID || info.location.directory !== host.directory)
++      return yield* Effect.fail(denied())
++    const scope = yield* NativeBudget.resolveScope(binding, sessionID)
++    if (!binding.owner.checkScope) return yield* Effect.fail(denied())
++    yield* Effect.tryPromise({ try: () => binding.owner.checkScope!(scope), catch: denied })
++    const run = Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
++      const receipt = yield* Effect.tryPromise({
++        try: () => binding.owner.reserveEffect(scope, createHash("sha256").update(id).digest("hex")),
++        catch: denied,
++      })
++      const outcome = yield* restore(execute(host)).pipe(Effect.exit)
++      yield* Effect.tryPromise({
++        try: () => binding.owner.settleEffect(receipt, Exit.isSuccess(outcome)),
++        catch: denied,
++      })
++      if (Exit.isFailure(outcome)) return yield* Effect.failCause(outcome.cause)
++      return outcome.value
++    }))
++    // No recovery descriptor or synthetic message: restart never replays validation.
++    active = true
++    return yield* Effect.uninterruptibleMask((restore) =>
++      Effect.gen(function* () {
++        yield* jobs.start({ id, type: "cli-open-review", title: "CLI_OPEN approved validation",
++          metadata: { sessionID }, run: run.pipe(Effect.interruptible) })
++        const result = yield* restore(jobs.wait({ id })).pipe(Effect.onInterrupt(() => jobs.cancel(id)))
++        if (result.info?.status !== "completed" || (result.info.output !== "passed" && result.info.output !== "failed"))
++          return yield* Effect.fail(denied())
++        return result.info.output
++      }).pipe(Effect.ensuring(Effect.sync(() => { active = false }))))
++  })
++  const cancel = (sessionID: Session.ID, token: string) => Effect.gen(function* () {
++    if (!check(sessionID, token) || !active) return yield* Effect.fail(denied())
++    yield* jobs.cancel(id)
++  })
++  return { start, cancel }
++}
+diff --git a/packages/server/test/n10-review.test.ts b/packages/server/test/n10-review.test.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/server/test/n10-review.test.ts
+@@ -0,0 +1,75 @@
++import { describe, expect } from "bun:test"
++import { Database } from "@opencode/core/database/database"
++import { Job } from "@opencode/core/job"
++import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
++import { LayerNode } from "@opencode/util/effect/layer-node"
++import { Global } from "@opencode/util/global"
++import { Session } from "@opencode/core/session"
++import type * as NativeBudget from "@opencode/core/native-budget"
++import { Deferred, Effect, Fiber } from "effect"
++import { makeGate, type Host } from "../src/native-review-host"
++
++const layer = AppNodeBuilder.build(LayerNode.group([Job.node, Database.node, Global.node]))
++const sessionID = Session.ID.make("ses_n10_fixture")
++const host: Host = { session: sessionID, directory: "/fixture", token: "a".repeat(64),
++  python: "/python", worker: "/worker", plan: "/plan", report: "/report", seconds: 10, path: "/host" }
++function fixture() {
++  const calls: string[] = []
++  const binding: NativeBudget.Binding = {
++    lookup: (id) => Effect.succeed(id === sessionID ? {
++      id, projectID: "fixture", location: { directory: "/fixture" }
++    } as unknown as Session.Info : undefined),
++    owner: {
++      checkScope: async () => { calls.push("scope") },
++      reserveEffect: async () => { calls.push("reserve"); return 1 },
++      settleEffect: async (_, completed) => { calls.push("settle:" + completed) },
++    },
++  }
++  return { binding, calls }
++}
++
++describe("N10 native Job", () => {
++  test("one-shot approved validation uses Job.Service and a durable admission", async () => {
++    await Effect.runPromise(Effect.gen(function* () {
++      const jobs = yield* Job.Service
++      const { binding, calls } = fixture()
++      const gate = makeGate(host, jobs, binding, () => Effect.sync(() => {
++        calls.push("worker")
++        return "failed" as const
++      }))
++      expect(yield* gate.start(sessionID, "b".repeat(64)).pipe(Effect.flip)).toBeInstanceOf(Error)
++      expect(calls).toEqual([])
++      expect(yield* gate.start(sessionID, host.token)).toBe("failed")
++      expect(calls).toEqual(["scope", "reserve", "worker", "settle:true"])
++      expect(yield* gate.start(sessionID, host.token).pipe(Effect.flip)).toBeInstanceOf(Error)
++      expect(calls).toHaveLength(4)
++    }).pipe(Effect.provide(layer)))
++  })
++  test("denied effect never executes worker", async () => {
++    await Effect.runPromise(Effect.gen(function* () {
++      const jobs = yield* Job.Service
++      const { binding, calls } = fixture()
++      const gate = makeGate(host, jobs, { ...binding, owner: { ...binding.owner,
++        reserveEffect: async () => { throw new Error("denied") } } }, () =>
++        Effect.sync(() => { calls.push("worker"); return "passed" as const }))
++      expect(yield* gate.start(sessionID, host.token).pipe(Effect.flip)).toBeInstanceOf(Error)
++      expect(calls).toEqual(["scope"])
++    }).pipe(Effect.provide(layer)))
++  })
++  test("explicit cancellation retains uncertain admission and no replay", async () => {
++    await Effect.runPromise(Effect.gen(function* () {
++      const jobs = yield* Job.Service
++      const { binding, calls } = fixture()
++      const started = yield* Deferred.make<void>()
++      const gate = makeGate(host, jobs, binding, () => Deferred.succeed(started, undefined).pipe(
++        Effect.andThen(Effect.never)))
++      const fiber = yield* gate.start(sessionID, host.token).pipe(Effect.forkChild)
++      yield* Deferred.await(started)
++      yield* gate.cancel(sessionID, host.token)
++      const result = yield* Fiber.await(fiber)
++      expect(result._tag).toBe("Failure")
++      expect(calls).toEqual(["scope", "reserve", "settle:false"])
++      expect(yield* gate.start(sessionID, host.token).pipe(Effect.flip)).toBeInstanceOf(Error)
++    }).pipe(Effect.provide(layer)))
++  })
++})
+diff --git a/packages/server/test/n10-review-route.test.ts b/packages/server/test/n10-review-route.test.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/server/test/n10-review-route.test.ts
+@@ -0,0 +1,67 @@
++import { expect } from "bun:test"
++import { Effect } from "effect"
++import { HttpServer } from "effect/http"
++import { Session } from "@opencode/schema/session"
++import { tmpdir } from "../../core/test/fixture/tmpdir"
++import { it } from "../../core/test/lib/effect"
++import { ServerProcess } from "../src/process"
++import { REVIEW } from "../src/native-review-host"
++import fs from "node:fs/promises"
++import path from "node:path"
++
++it.live("N10 actual private native server command reserves once and never falls through to inference", () =>
++  Effect.gen(function* () {
++    const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("n10-server-")))
++    const directory = yield* Effect.promise(() => fs.realpath(tmp.path))
++    const config = path.join(directory, "config")
++    const host = path.join(directory, "host.json")
++    const worker = path.join(directory, "worker.py")
++    const plan = path.join(directory, "plan.json")
++    const marker = path.join(directory, "worker-ran")
++    const root = Session.ID.create()
++    const token = "a".repeat(64)
++    const calls: string[] = []
++    yield* Effect.promise(async () => {
++      await fs.mkdir(config)
++      await fs.writeFile(plan, "{}", { mode: 0o600 })
++      await fs.writeFile(worker, "from pathlib import Path\nPath(" + JSON.stringify(marker) +
++        ").open('x').close()\nprint('passed')\n", { mode: 0o600 })
++      await fs.writeFile(host, JSON.stringify({
++        session: root, directory, token, python: await fs.realpath("/usr/bin/python3"),
++        worker, plan, report: path.join(directory, "report.json"), seconds: 10,
++      }), { mode: 0o600, flag: "wx" })
++    })
++    const previous = process.env.CLI_OPEN_N10_HOST
++    yield* Effect.addFinalizer(() => Effect.sync(() => {
++      if (previous === undefined) delete process.env.CLI_OPEN_N10_HOST
++      else process.env.CLI_OPEN_N10_HOST = previous
++    }))
++    process.env.CLI_OPEN_N10_HOST = host
++    const server = yield* ServerProcess.start<never, never>({
++      hostname: "127.0.0.1", port: 0, password: "fixture-only",
++      app: { version: "test-version" }, database: { path: ":memory:" },
++      config: { directory: config }, fs: { filewatcher: false }, models: { fetch: false },
++      nativeBudget: {
++        checkScope: async () => { calls.push("scope") },
++        checkTarget: async () => { throw new Error("no model dispatch permitted") },
++        reserveEffect: async () => { calls.push("reserve"); return 1 },
++        settleEffect: async (_, completed) => { calls.push("settle:" + completed) },
++      },
++    })
++    const base = HttpServer.formatAddress(server.address)
++    const post = (route: string, body: unknown) => Effect.promise(() => fetch(base + route, {
++      method: "POST",
++      headers: { authorization: "Basic " + btoa("opencode:fixture-only"), "content-type": "application/json" },
++      body: JSON.stringify(body),
++    }))
++    expect((yield* post("/api/session", { id: root, location: { directory }, title: "N10 fixture" })).status).toBe(200)
++    const route = "/api/session/" + root + "/command"
++    expect((yield* post(route, { name: REVIEW, text: "b".repeat(64) })).status).toBeGreaterThanOrEqual(400)
++    expect(calls).toEqual([])
++    expect((yield* post(route, { name: REVIEW, text: token })).status).toBe(204)
++    expect(calls).toEqual(["scope", "reserve", "settle:true"])
++    expect(yield* Effect.promise(() => fs.stat(marker).then((info) => info.isFile()))).toBe(true)
++    expect((yield* post(route, { name: REVIEW, text: token })).status).toBeGreaterThanOrEqual(400)
++    expect(calls).toHaveLength(3)
++  }).pipe(Effect.scoped),
++)

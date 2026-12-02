@@ -21,7 +21,7 @@ import time
 ROOT = Path(__file__).resolve().parents[3]
 PINS = json.loads((ROOT / "implementacion/pins.json").read_text(encoding="utf-8"))
 PATCHES = tuple(ROOT / "implementacion/native-integration" / name for name in (
-    "n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch"))
+    "n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch", "n10-native-review.patch"))
 SDK = ROOT / ".fase1/opencode"
 # Keep previous worktrees intact; every source patch revision has its own verified tree.
 PATCH_ID = hashlib.sha256(b"".join(hashlib.sha256(p.read_bytes()).digest() for p in PATCHES)).hexdigest()
@@ -225,6 +225,24 @@ def launch(options, project):
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             json.dump(config, stream, separators=(",", ":"))
         env = dict(os.environ, CLI_OPEN_N09_PROFILE=str(host))
+        env.pop("CLI_OPEN_N10_HOST", None)
+        if getattr(options, "native_review_plan", None) is not None:
+            database = env.get("OPENCODE_DB")
+            if not database or not Path(database).is_absolute():
+                raise ValueError("N10 requires OPENCODE_DB to name the existing native database explicitly")
+            review = runpy.run_path(str(ROOT / "implementacion/native-integration/n10/job.py"))
+            reports = Path(tempfile.mkdtemp(prefix="cli-open-n10-report-")).resolve()
+            if reports.is_relative_to(project) or reports.is_relative_to(ROOT):
+                reports.rmdir()
+                raise ValueError("N10 evidence must remain outside project and runtime")
+            try:
+                review_host = review["prepare_host"](options.native_review_plan, project, root, database,
+                                                     Path(directory), reports / "review.json")
+            except BaseException:
+                reports.rmdir()
+                raise
+            env["CLI_OPEN_N10_HOST"] = str(review_host)
+            print("N10 private evidence: " + str(reports / "review.json"), file=sys.stderr)
         # No attach, daemon fallback, or unsupervised replacement. The native
         # CLI launches its own stdio server with the owner installed.
         entry = CANDIDATE / "packages/cli/src/index.ts"
