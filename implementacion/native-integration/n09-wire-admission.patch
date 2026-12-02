@@ -1,0 +1,551 @@
+diff --git a/packages/ai/src/route/wire-admission.ts b/packages/ai/src/route/wire-admission.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/ai/src/route/wire-admission.ts
+@@ -0,0 +1,132 @@
++// CLI_OPEN N09: per-invocation admission, using the native route and decoder.
++import { Effect, Stream } from "effect"
++import { FetchHttpClient, HttpClientRequest } from "effect/http"
++import { AIError, InvalidRequestError, LLMEvent, type LLMRequest, type Usage } from "../schema/index.js"
++import type { HttpMiddleware } from "./executor-service.js"
++import type { StreamOptions } from "./client.js"
++
++export type Wire = { readonly url: string; readonly bytes: Uint8Array; readonly transport: "http" | "websocket" }
++export interface Admission {
++  readonly reserve: (wire: Wire) => Effect.Effect<void, AIError>
++  readonly settle: (usage: Usage | undefined) => Effect.Effect<void, AIError>
++  readonly abort: Effect.Effect<void>
++}
++export type Factory = (request: LLMRequest) => Effect.Effect<Admission, AIError>
++export const denied = () => new AIError({
++  reason: new InvalidRequestError({ message: "CLI_OPEN N09: budget admission or terminal evidence denied" }),
++})
++const MAX_BODY = 32 * 1024 * 1024
++const supported = (request: LLMRequest) =>
++  request.model.route.transport.id === "http-json" ||
++  request.model.route.transport.id === "http-json/sse" ||
++  (request.model.route.transport.id === "ai-sdk" &&
++    /^ai-sdk:@ai-sdk\/(openai|openai-compatible|anthropic|google)$/.test(request.model.route.id))
++
++export const guard = (request: LLMRequest, options: StreamOptions) =>
++  Effect.gen(function* () {
++    if (!supported(request) || !options.admission) return yield* denied()
++    const owner = yield* options.admission(request)
++    let started = false
++    let reserved = false
++    let settled = false
++    let blocked = false
++    const reserve = (wire: Wire) => Effect.uninterruptible(Effect.gen(function* () {
++      if (started || blocked) {
++        blocked = true
++        return yield* denied()
++      }
++      started = true
++      yield* owner.reserve(wire).pipe(Effect.tapError(() => Effect.sync(() => { blocked = true })))
++      reserved = true
++    }))
++    const admissionHttp: HttpMiddleware = (req, handler) =>
++      Effect.gen(function* () {
++        const web = yield* HttpClientRequest.toWeb(req)
++        const body = req.body
++        const size = "contentLength" in body ? body.contentLength : undefined
++        if (web.method !== "POST" || typeof size !== "number" || !Number.isSafeInteger(size) ||
++            size <= 0 || size > MAX_BODY || !web.body ||
++            (web.headers.has("content-encoding") && web.headers.get("content-encoding") !== "identity")) {
++          blocked = true
++          return yield* denied()
++        }
++        const bytes = new Uint8Array(yield* Effect.tryPromise({
++          try: () => web.clone().arrayBuffer(), catch: denied,
++        }))
++        if (bytes.byteLength !== size) {
++          blocked = true
++          return yield* denied()
++        }
++        yield* reserve({ url: web.url, bytes, transport: "http" })
++        return yield* handler(req).pipe(
++          Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
++        )
++      })
++    const http: HttpMiddleware = options.http
++      ? (req, handler) => options.http!(req, (sent) => admissionHttp(sent, handler))
++      : admissionHttp
++    const websocket = options.webSocket
++    const guarded: StreamOptions = {
++      ...options,
++      admission: undefined,
++      http,
++      ...(websocket ? { webSocket: {
++        execute: (exchange) => websocket.execute({
++          ...exchange,
++          admit: (url, message) => {
++            const bytes = new TextEncoder().encode(message)
++            if (bytes.byteLength === 0 || bytes.byteLength > MAX_BODY) {
++              blocked = true
++              return Effect.fail(denied())
++            }
++            return reserve({ url, bytes, transport: "websocket" })
++          },
++        }),
++      } } : {}),
++    }
++    const finish = (usage: Usage | undefined) => Effect.uninterruptible(Effect.gen(function* () {
++      if (!reserved || blocked || settled) return yield* denied()
++      yield* owner.settle(usage)
++      settled = true
++    }))
++    const cleanup = Effect.suspend(() => settled ? Effect.void : owner.abort)
++    return { options: guarded, finish, cleanup, blocked: () => blocked }
++  })
++
++export const stream = (
++  request: LLMRequest,
++  options: StreamOptions,
++  run: (options: StreamOptions) => Stream.Stream<LLMEvent, AIError>,
++) => Stream.unwrap(guard(request, options).pipe(Effect.map((g) => {
++  let terminal: Extract<LLMEvent, { type: "finish" }> | undefined
++  return run(g.options).pipe(
++    Stream.mapEffect((event) => {
++      if (LLMEvent.is.finish(event)) {
++        if (terminal) return Effect.fail(denied())
++        terminal = event
++      } else if (terminal && !LLMEvent.is.raw(event)) return Effect.fail(denied())
++      return Effect.succeed(event)
++    }),
++    Stream.filter((event) => !LLMEvent.is.finish(event)),
++    Stream.concat(Stream.fromEffect(Effect.suspend(() => {
++      if (!terminal) return Effect.fail(denied())
++      const result = terminal
++      return g.finish(result.usage).pipe(Effect.as(result))
++    }))),
++    Stream.mapError((error) => g.blocked() ? denied() : error),
++    Stream.ensuring(g.cleanup),
++  )
++})))
++
++export const compact = <A extends { readonly usage?: Usage }>(
++  request: LLMRequest,
++  options: StreamOptions,
++  run: (options: StreamOptions) => Effect.Effect<A, AIError>,
++) => Effect.gen(function* () {
++  const g = yield* guard(request, options)
++  return yield* run(g.options).pipe(
++    Effect.tap((response) => g.finish(response.usage)),
++    Effect.mapError((error) => g.blocked() ? denied() : error),
++    Effect.ensuring(g.cleanup),
++  )
++})
+diff --git a/packages/core/src/session/native-wire-budget.ts b/packages/core/src/session/native-wire-budget.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/core/src/session/native-wire-budget.ts
+@@ -0,0 +1,92 @@
++// Host binding only; no prompt or credential data crosses the owner protocol.
++import { AIError, InvalidRequestError, type LLMRequest } from "@opencode/ai/effect"
++import type { StreamOptions } from "@opencode/ai/route"
++import { Hash } from "@opencode/util/hash"
++import { Effect } from "effect"
++import * as NativeBudget from "../native-budget.js"
++import type { SessionSchema } from "./schema.js"
++
++type RequestOwner = NativeBudget.Owner & {
++  reserveRequest(scope: NativeBudget.Scope, request: {
++    target: readonly [string, string, string]; kind: string; attemptKey: string; size: number; tokens: number
++  }): Promise<number>
++  settleRequest(receipt: number, usage: readonly [number, number] | null): Promise<unknown>
++  abort(): void
++}
++const denied = () => new AIError({
++  reason: new InvalidRequestError({ message: "CLI_OPEN N09: budget admission or terminal evidence denied" }),
++})
++const counter = (n: unknown): n is number =>
++  typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n < 2 ** 31
++const record = (value: unknown): Record<string, unknown> | undefined =>
++  typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined
++
++// Inspect the final native wire model and actual output limit, not just its catalog.
++export const projectWire = (request: LLMRequest, urlText: string, bytes: Uint8Array) => {
++  const url = new URL(urlText)
++  if (!["http:", "https:", "ws:", "wss:"].includes(url.protocol) || url.username || url.password || url.hash)
++    throw new Error("destination")
++  const body = record(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)))
++  if (!body) throw new Error("body")
++  const model = String(request.model.id)
++  if (body.model !== model && !(body.model === undefined &&
++      url.pathname.split("/").some((part) => decodeURIComponent(part).split(":")[0] === model)))
++    throw new Error("model")
++  const caps = [body.max_tokens, body.max_completion_tokens, body.max_output_tokens,
++    record(body.generationConfig)?.maxOutputTokens, record(body.inferenceConfig)?.maxTokens]
++    .filter((value) => value !== undefined)
++  if (!counter(request.maxTokens) || request.maxTokens === 0 || caps.length !== 1 ||
++      !counter(caps[0]) || caps[0] === 0 || caps[0] > request.maxTokens)
++    throw new Error("output cap")
++  if (body.n !== undefined && body.n !== 1) throw new Error("multiple choices")
++  return { destination: Hash.sha256(url.href), tokens: caps[0], size: bytes.byteLength }
++}
++
++export const factory = (
++  binding: NativeBudget.Binding,
++  sessionID: SessionSchema.ID,
++  kind: string,
++  providerID: string,
++  modelID: string,
++): NonNullable<StreamOptions["admission"]> => (request) =>
++  Effect.gen(function* () {
++    const owner = binding.owner as Partial<RequestOwner>
++    if (!owner.reserveRequest || !owner.settleRequest || !owner.abort) return yield* denied()
++    const scope = yield* NativeBudget.resolveScope(binding, sessionID).pipe(Effect.mapError(denied))
++    let receipt: number | undefined
++    let settled = false
++    return {
++      reserve: (wire) => Effect.gen(function* () {
++        if (receipt !== undefined) return yield* denied()
++        const projected = yield* Effect.try({
++          try: () => projectWire(request, wire.url, wire.bytes), catch: denied,
++        })
++        const attemptKey = Hash.sha256(JSON.stringify([wire.transport, projected.destination,
++          Hash.sha256(Buffer.from(wire.bytes))]))
++        receipt = yield* Effect.tryPromise({
++          try: () => owner.reserveRequest!(scope, {
++            target: [providerID, modelID, projected.destination], kind, attemptKey,
++            size: projected.size, tokens: projected.tokens,
++          }),
++          catch: denied,
++        })
++      }),
++      settle: (usage) => Effect.gen(function* () {
++        if (receipt === undefined || settled) return yield* denied()
++        if (!usage || !counter(usage.inputTokens) || !counter(usage.outputTokens)) return yield* denied()
++        yield* Effect.tryPromise({
++          try: () => owner.settleRequest!(receipt!, [usage.inputTokens!, usage.outputTokens!]),
++          catch: denied,
++        })
++        settled = true
++      }),
++      abort: Effect.suspend(() => {
++        if (receipt === undefined || settled) return Effect.void
++        return Effect.promise(async () => {
++          try { await owner.settleRequest!(receipt!, null) }
++          catch { owner.abort!() }
++          settled = true
++        })
++      }),
++    }
++  })
+diff --git a/packages/ai/src/route/client.ts b/packages/ai/src/route/client.ts
+--- a/packages/ai/src/route/client.ts
++++ b/packages/ai/src/route/client.ts
+@@ -1,7 +1,8 @@
+ import { Cause, Context, Effect, Layer, Option, Schema, Stream } from "effect"
+ import { Auth } from "./auth.js"
+ import { Endpoint, type EndpointPatch } from "./endpoint.js"
+-import { RequestExecutor } from "./executor.js"
++import { RequestExecutor } from "./executor.js"
++import * as WireAdmission from "./wire-admission.js"
+ import { Framing } from "./framing.js"
+ import { HttpTransport } from "./transport/index.js"
+ import type { HttpMiddleware, Transport, TransportRuntime, WebSocketChannelExecutor } from "./transport/index.js"
+@@ -143,10 +144,11 @@
+   readonly generate: GenerateMethod
+ }
+
+-export interface StreamOptions {
+-  readonly http?: HttpMiddleware
+-  readonly webSocket?: WebSocketChannelExecutor
+-}
++export interface StreamOptions {
++  readonly http?: HttpMiddleware
++  readonly webSocket?: WebSocketChannelExecutor
++  readonly admission?: WireAdmission.Factory
++}
+
+ export interface StreamMethod {
+   (request: LLMRequest, options?: StreamOptions): Stream.Stream<LLMEvent, AIError>
+@@ -174,7 +176,7 @@
+   readonly trigger?: TriggerCompactOperation
+ }
+
+-export interface EndpointCompactOptions extends Pick<StreamOptions, "http"> {
++export interface EndpointCompactOptions extends Pick<StreamOptions, "http" | "admission"> {
+   readonly mechanism?: "endpoint"
+   readonly webSocket?: never
+ }
+@@ -609,13 +611,15 @@
+   }
+ })
+
+-const streamRequestWith = (runtime: TransportRuntime) => (request: LLMRequest, options?: StreamOptions) =>
+-  Stream.unwrap(
+-    Effect.gen(function* () {
+-      const compiled = yield* compile(request, options)
+-      return compiled.route.streamPrepared(compiled.prepared, compiled.request, runtime, options)
+-    }),
+-  )
++const streamRequestWith = (runtime: TransportRuntime) => (request: LLMRequest, options?: StreamOptions) => {
++  const run = (selected?: StreamOptions) => Stream.unwrap(
++    Effect.gen(function* () {
++      const compiled = yield* compile(request, selected)
++      return compiled.route.streamPrepared(compiled.prepared, compiled.request, runtime, selected)
++    }),
++  )
++  return options?.admission ? WireAdmission.stream(request, options, run) : run(options)
++}
+
+ export const generateWith = (stream: Interface["stream"]) =>
+   Effect.fn("LLM.generate")(function* (request: LLMRequest, options?: StreamOptions) {
+@@ -675,10 +679,16 @@
+     ): Effect.Effect<CompactionResponse, AIError>
+     function compact(request: LLMRequest, options?: EndpointCompactOptions | TriggerCompactOptions) {
+       return Effect.suspend((): Effect.Effect<CompactionResponse | CompactionCheckpointResponse, AIError> => {
+-        if (options?.mechanism === "trigger" && canCompact(request, options))
+-          return request.model.route.compact.trigger(prepareRequest(request), executor, options)
+-        if ((options?.mechanism === undefined || options.mechanism === "endpoint") && canCompact(request))
+-          return request.model.route.compact.endpoint(prepareRequest(request), executor, options)
++        if (options?.mechanism === "trigger" && canCompact(request, options)) {
++          const compact = request.model.route.compact.trigger
++          const run = (selected: StreamOptions) => compact(prepareRequest(request), executor, { ...selected, mechanism: "trigger" })
++          return options.admission ? WireAdmission.compact(request, options, run) : run(options)
++        }
++        if ((options?.mechanism === undefined || options.mechanism === "endpoint") && canCompact(request)) {
++          const compact = request.model.route.compact.endpoint
++          const run = (selected?: StreamOptions) => compact(prepareRequest(request), executor, selected)
++          return options?.admission ? WireAdmission.compact(request, options, run) : run(options)
++        }
+         return unsupportedCompaction(request.model, options?.mechanism)
+       })
+     }
+diff --git a/packages/ai/src/route/transport/websocket-channel.ts b/packages/ai/src/route/transport/websocket-channel.ts
+--- a/packages/ai/src/route/transport/websocket-channel.ts
++++ b/packages/ai/src/route/transport/websocket-channel.ts
+@@ -16,8 +16,9 @@
+ }
+
+ export interface WebSocketChannelExchange {
+-  readonly id: string
+-  readonly connect: {
++  readonly id: string
++  readonly admit?: (url: string, message: string) => Effect.Effect<void, AIError>
++  readonly connect: {
+     readonly url: string
+     readonly headers: Headers.Headers
+     /** Provider-safe connection age after which the channel executor should reconnect before sending. */
+diff --git a/packages/core/src/session/model-transport.ts b/packages/core/src/session/model-transport.ts
+--- a/packages/core/src/session/model-transport.ts
++++ b/packages/core/src/session/model-transport.ts
+@@ -374,8 +374,13 @@
+         if (create.mode === "full") channel.checkpoint = undefined
+         const message = interceptor?.send
+           ? yield* interceptor.send(create.message).pipe(Effect.onInterrupt(() => closeChannel(owner, channel)))
+-          : create.message
+-        yield* Effect.logDebug("session websocket sending", {
++          : create.message
++        if (exchange.admit)
++          yield* exchange.admit(exchange.connect.url, message).pipe(
++            Effect.tapError(() => closeChannel(owner, channel)),
++            Effect.onInterrupt(() => closeChannel(owner, channel)),
++          )
++        yield* Effect.logDebug("session websocket sending", {
+           sessionTransport: "websocket",
+           phase: "send",
+           mode: create.mode,
+diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/session/model-request.ts
+--- a/packages/core/src/session/model-request.ts
++++ b/packages/core/src/session/model-request.ts
+@@ -38,7 +38,9 @@
+ import { Permission } from "../permission.js"
+ import { PluginHooks } from "../plugin/hooks.js"
+ import { QuestionTool } from "../tool/plugin/question.js"
+-import { Tool } from "../tool.js"
++import { Tool } from "../tool.js"
++import * as NativeBudget from "../native-budget.js"
++import * as NativeWireBudget from "./native-wire-budget.js"
+ import { SessionAffinity } from "./affinity.js"
+ import { SessionModelTransport } from "./model-transport.js"
+ import { SessionRunnerModel } from "./runner/model.js"
+@@ -273,8 +275,9 @@
+     const prepare = Effect.fn("SessionModelRequest.prepare")(function* <
+       S extends SessionRequest & { tools?: Definitions },
+     >(kind: SessionRequestKind, input: Input, shape: (draft: SessionRequest, tools: Definitions) => Effect.Effect<S>) {
+-      const session = input.session
+-      const model = input.model
++      const session = input.session
++      const nativeBudget = yield* NativeBudget.Current
++      const model = input.model
+       const scope = { sessionID: session.id, agent: input.agent, model: model.ref, kind }
+       const tools = input.tools ?? {
+         definitions: [],
+@@ -368,8 +371,9 @@
+           ? base.model.route.with({ endpoint: { baseURL: modelHook.baseURL } })
+           : base.model.route
+       const request = {
+-        ...base,
+-        model: route === base.model.route ? base.model : LanguageModel.update(base.model, { route }),
++        ...base,
++        ...(nativeBudget && base.maxTokens === undefined ? { maxTokens: outputLimit(model.limit) } : {}),
++        model: route === base.model.route ? base.model : LanguageModel.update(base.model, { route }),
+         headers: Object.keys(modelHook.headers).length === 0 ? undefined : modelHook.headers,
+       }
+       const hasHttpHooks =
+@@ -435,7 +439,9 @@
+       return {
+         event: shaped,
+         request,
+-        options: { ...(http ? { http } : {}), ...(webSocket ? { webSocket } : {}) },
++        options: { ...(http ? { http } : {}), ...(webSocket ? { webSocket } : {}),
++          ...(nativeBudget ? { admission: NativeWireBudget.factory(nativeBudget, session.id, kind, model.ref.providerID, model.ref.id) } : {}),
++        },
+         retry: (event: Parameters<Prepared["retry"]>[0]) =>
+           hooks.trigger("session", "retry", event).pipe(Effect.asVoid),
+         // Permission.assert and the question tool throw declines as defects so tools cannot
+diff --git a/packages/core/src/session/compaction.ts b/packages/core/src/session/compaction.ts
+--- a/packages/core/src/session/compaction.ts
++++ b/packages/core/src/session/compaction.ts
+@@ -583,7 +583,7 @@
+         }
+         if (ai.canCompact(request)) {
+           return llm
+-            .compact(request, { mechanism: "endpoint", http: prepared.options.http })
++            .compact(request, { mechanism: "endpoint", http: prepared.options.http, admission: prepared.options.admission })
+             .pipe(Effect.flatMap((response) => toResult(response.replacement, response.usage)))
+         }
+         return unsupported(`Native compaction is not supported for ${request.model.provider}/${request.model.route.id}`)
+diff --git a/packages/core/src/effect/app-node-platform.ts b/packages/core/src/effect/app-node-platform.ts
+--- a/packages/core/src/effect/app-node-platform.ts
++++ b/packages/core/src/effect/app-node-platform.ts
+@@ -14,7 +14,10 @@
+     const client = yield* HttpClient.HttpClient
+     return HttpClient.transformResponse(
+       client,
+-      Effect.provideService(FetchHttpClient.RequestInit, { timeout: false } as BunFetchRequestInit),
++      (effect) => Effect.gen(function* () {
++        const init = Option.getOrElse(yield* Effect.serviceOption(FetchHttpClient.RequestInit), () => ({}))
++        return yield* effect.pipe(Effect.provideService(FetchHttpClient.RequestInit, { ...init, timeout: false } as BunFetchRequestInit))
++      }),
+     )
+   }),
+ )
+diff --git a/packages/core/src/aisdk.ts b/packages/core/src/aisdk.ts
+--- a/packages/core/src/aisdk.ts
++++ b/packages/core/src/aisdk.ts
+@@ -212,6 +212,7 @@
+           : HttpClientRequest.fromWeb(request),
+         (sent) =>
+           Effect.gen(function* () {
+-            const web = yield* HttpClientRequest.toWeb(sent)
+-            const response = yield* Effect.tryPromise(async () =>
++            const web = yield* HttpClientRequest.toWeb(sent)
++            const requestInit = Option.getOrElse(yield* Effect.serviceOption(FetchHttpClient.RequestInit), () => ({} as RequestInit))
++            const response = yield* Effect.tryPromise(async () =>
+               send(web.url, {
+@@ -217,6 +218,7 @@
+               send(web.url, {
+-                ...init,
+-                method: web.method,
++                ...init,
++                ...(requestInit.redirect === "error" ? { redirect: "error" as const } : {}),
++                method: web.method,
+                 headers: web.headers,
+                 body: web.body ? await web.arrayBuffer() : undefined,
+               }),
+diff --git a/packages/ai/test/n09-wire-admission.test.ts b/packages/ai/test/n09-wire-admission.test.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/ai/test/n09-wire-admission.test.ts
+@@ -0,0 +1,97 @@
++import { expect } from "bun:test"
++import { Effect, Stream } from "effect"
++import { HttpClientRequest } from "effect/http"
++import { ai } from "../src/effect.js"
++import { LLMClient, type StreamOptions } from "../src/route.js"
++import { route } from "../src/protocols/openai-chat.js"
++import { denied } from "../src/route/wire-admission.js"
++import { dynamicResponse } from "./lib/http.js"
++import { deltaChunk, finishChunk, usageChunk } from "./lib/openai-chunks.js"
++import { sseEvents, sseRaw } from "./lib/sse.js"
++import { it } from "./lib/effect.js"
++
++const model = route.with({ endpoint: { baseURL: "https://provider.test/v1" } }).model({ id: "fixture" })
++const request = ai.request({ model, prompt: "Hello", maxTokens: 10 })
++const complete = sseEvents(deltaChunk({ role: "assistant", content: "Hi" }),
++  finishChunk("stop"), usageChunk({ prompt_tokens: 2, completion_tokens: 1, total_tokens: 3 }))
++
++const fixture = (events: string[], reject = false): StreamOptions => ({
++  admission: () => Effect.succeed({
++    reserve: (wire) => Effect.gen(function* () {
++      events.push("reserve:" + wire.url)
++      expect(wire.transport).toBe("http")
++      expect(JSON.parse(new TextDecoder().decode(wire.bytes)).model).toBe("fixture")
++      if (reject) return yield* denied()
++    }),
++    settle: (usage) => Effect.sync(() => {
++      expect(usage?.inputTokens).toBe(2)
++      expect(usage?.outputTokens).toBe(1)
++      events.push("settle")
++    }),
++    abort: Effect.sync(() => { events.push("abort") }),
++  }),
++})
++
++it.effect("N09 native HTTP reserves the exact wire before dispatch and settles only after terminal usage", () =>
++  Effect.gen(function* () {
++    const events: string[] = []
++    const options = fixture(events)
++    const result = yield* LLMClient.generate(request, {
++      ...options,
++      http: (req, handler) => {
++        events.push("hook")
++        return handler(HttpClientRequest.setUrl(req, "https://approved.test/v1/chat/completions"))
++      },
++    }).pipe(Effect.provide(dynamicResponse((input) => Effect.sync(() => {
++      events.push("dispatch")
++      return input.respond(complete, { headers: { "content-type": "text/event-stream" } })
++    }))))
++    expect(result.text).toBe("Hi")
++    expect(events).toEqual(["hook", "reserve:https://approved.test/v1/chat/completions", "dispatch", "settle"])
++  }),
++)
++
++it.effect("N09 denied admission never dispatches", () =>
++  Effect.gen(function* () {
++    const events: string[] = []
++    yield* LLMClient.generate(request, fixture(events, true)).pipe(
++      Effect.provide(dynamicResponse((input) => Effect.sync(() => {
++        events.push("dispatch")
++        return input.respond(complete)
++      }))),
++      Effect.flip,
++    )
++    expect(events.some((x) => x === "dispatch" || x === "settle")).toBe(false)
++    expect(events).toContain("abort")
++  }),
++)
++
++it.effect("N09 truncated stream does not settle", () =>
++  Effect.gen(function* () {
++    const events: string[] = []
++    yield* LLMClient.generate(request, fixture(events)).pipe(
++      Effect.provide(dynamicResponse((input) => Effect.succeed(input.respond(
++        sseRaw("data: " + JSON.stringify(deltaChunk({ role: "assistant", content: "partial" }))),
++        { headers: { "content-type": "text/event-stream" } },
++      )))),
++      Effect.flip,
++    )
++    expect(events).toContain("abort")
++    expect(events).not.toContain("settle")
++  }),
++)
++
++it.effect("N09 early consumer cancellation does not settle", () =>
++  Effect.gen(function* () {
++    const events: string[] = []
++    yield* LLMClient.stream(request, fixture(events)).pipe(
++      Stream.take(1),
++      Stream.runDrain,
++      Effect.provide(dynamicResponse((input) => Effect.succeed(input.respond(
++        complete, { headers: { "content-type": "text/event-stream" } },
++      )))),
++    )
++    expect(events).toContain("abort")
++    expect(events).not.toContain("settle")
++  }),
++)

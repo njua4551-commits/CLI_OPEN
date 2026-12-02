@@ -167,8 +167,15 @@ class Ledger:
         self.fresh_instruction = binding is not None and "prompt_sha256" in json.loads(binding)
         self.interactive = self.model.endswith("|interactive")
         self.native_family = self.model.startswith("native-family:")
-        if self.native_family and (owner is not None or binding is not None or not re.fullmatch(r"native-family:[a-f0-9]{64}", self.model)):
-            raise ValueError("invalid native family ledger profile")
+        self.native_inflight = 1
+        if self.native_family:
+            profile = re.fullmatch(r"native-family:[a-f0-9]{64}(?::([0-9]{1,2}))?", self.model)
+            if owner is not None or binding is not None or profile is None:
+                raise ValueError("invalid native family ledger profile")
+            if profile[1] is not None:
+                self.native_inflight = int(profile[1])
+                if not 2 <= self.native_inflight <= 32:
+                    raise ValueError("invalid native inflight limit")
         if self.interactive and (not create or owner is None or binding is not None):
             raise ValueError("interactive ledger must be fresh, owned and local")
         if db.execute("PRAGMA quick_check").fetchone() != ("ok",):
@@ -393,11 +400,15 @@ class Ledger:
     def native_check(self, db):
         if not self.native_family or db.execute("SELECT closed FROM task").fetchone() != (0,) or time.time() >= self.expires:
             raise ValueError("native family closed or expired")
-        # Conservative serial admission. No new dispatch while an earlier
-        # operation or side effect is unresolved, including after restart.
-        if (db.execute("SELECT 1 FROM operation WHERE status!='complete' LIMIT 1").fetchone()
-                or db.execute("SELECT 1 FROM native_family_effect WHERE status!='complete' LIMIT 1").fetchone()):
+        # Every pending operation holds its full budget. Uncertain operations
+        # permanently close admission, including abandoned work after restart.
+        if (db.execute("SELECT 1 FROM operation WHERE status NOT IN ('complete','reserved') LIMIT 1").fetchone()
+                or db.execute("SELECT 1 FROM native_family_effect WHERE status NOT IN ('complete','reserved') LIMIT 1").fetchone()):
             raise ValueError("unresolved native operation")
+        active = db.execute("SELECT count(*) FROM operation WHERE status='reserved'").fetchone()[0]
+        active += db.execute("SELECT count(*) FROM native_family_effect WHERE status='reserved'").fetchone()[0]
+        if active >= self.native_inflight:
+            raise ValueError("unresolved native operation: inflight limit")
 
     def native_settle(self, operation, session_id, request_key, usage):
         if not self.native_family:

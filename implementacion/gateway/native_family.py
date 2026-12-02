@@ -24,7 +24,7 @@ class NativeFamily:
     @classmethod
     @contextmanager
     def open(cls, path, *, root, location_digest, targets, requests, input_bytes,
-             output_tokens, effects, seconds, create=False):
+             output_tokens, effects, seconds, create=False, max_inflight=1):
         if (not isinstance(root, str) or not SESSION.fullmatch(root)
                 or not isinstance(location_digest, str) or not DIGEST.fullmatch(location_digest)
                 or not isinstance(targets, (tuple, list)) or not 1 <= len(targets) <= 32
@@ -39,8 +39,16 @@ class NativeFamily:
                                (output_tokens, 2**31-1), (effects, 1024), (seconds, 86400)):
             if type(value) is not int or not 1 <= value <= maximum:
                 raise ValueError("invalid native family budget")
-        fingerprint = digest([root, location_digest, sorted(allowed), effects])
-        settings = (requests, input_bytes, output_tokens, "native-family:" + fingerprint, 0)
+        if type(max_inflight) is not int or not 1 <= max_inflight <= 32:
+            raise ValueError("invalid native inflight limit")
+        identity = [root, location_digest, sorted(allowed), effects]
+        if max_inflight != 1:
+            identity.append(max_inflight)
+        fingerprint = digest(identity)
+        mode = "native-family:" + fingerprint
+        if max_inflight != 1:
+            mode += ":" + str(max_inflight)
+        settings = (requests, input_bytes, output_tokens, mode, 0)
         with Ledger.open(path, fingerprint, settings, seconds, create=create) as ledger:
             yield cls(ledger, root, location_digest, allowed, effects)
 

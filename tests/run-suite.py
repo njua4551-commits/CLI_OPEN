@@ -161,7 +161,8 @@ def preflight(skip_oauth=False):
 def native_budget_candidate(bun):
     """Check the exact pin; execute the candidate only in disposable hosted CI."""
     sdk = ROOT / ".fase1/opencode"
-    patch = ROOT / "implementacion/native-integration/n09-tool-admission.patch"
+    patches = [str(ROOT / "implementacion/native-integration" / name) for name in
+               ("n09-tool-admission.patch", "n09-wire-admission.patch")]
     if not (sdk / ".git").exists():
         print("SKIP N09 candidate patch: Git SDK checkout unavailable", flush=True)
         return
@@ -169,7 +170,7 @@ def native_budget_candidate(bun):
                                        text=True, timeout=10).strip()
     if revision != PINS["sdk_revision"]:
         raise SystemExit("BLOCKED: N09 candidate requires the exact SDK pin")
-    subprocess.run(["git", "apply", "--check", str(patch)], cwd=sdk, check=True, timeout=20)
+    subprocess.run(["git", "apply", "--check", *patches], cwd=sdk, check=True, timeout=20)
     print("PASS N09 candidate patch context at the pinned SHA", flush=True)
     if os.environ.get("GITHUB_ACTIONS") != "true":
         print("SKIP N09 patched native tests outside disposable hosted CI", flush=True)
@@ -180,15 +181,19 @@ def native_budget_candidate(bun):
     before = status()
     if before:
         raise SystemExit("BLOCKED: N09 candidate needs a clean disposable SDK checkout")
-    subprocess.run(["git", "apply", str(patch)], cwd=sdk, check=True, timeout=20)
+    subprocess.run(["git", "apply", *patches], cwd=sdk, check=True, timeout=20)
     try:
         with tempfile.TemporaryDirectory() as home:
             subprocess.run([str(bun), "test", "--test-name-pattern", "N09",
                             "test/tool-registry.test.ts"], cwd=sdk / "packages/core",
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
                            check=True, timeout=120)
+            subprocess.run([str(bun), "test", "test/n09-wire-admission.test.ts"],
+                           cwd=sdk / "packages/ai",
+                           env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=120)
     finally:
-        subprocess.run(["git", "apply", "-R", str(patch)], cwd=sdk, check=True, timeout=20)
+        subprocess.run(["git", "apply", "-R", *patches], cwd=sdk, check=True, timeout=20)
         if status() != before:
             raise SystemExit("BLOCKED: N09 candidate did not restore the pinned SDK checkout")
 

@@ -98,6 +98,51 @@ class NativeOwnerTest(unittest.TestCase):
         self.assertEqual(child.stdout.readline(), b"")
         self.assertNotEqual(child.wait(timeout=5), 0)
 
+    def test_bounded_parallel_receipts_and_aggregate_caps(self):
+        self.profile.update(max_inflight=3, effects=2)
+        child = self.start()
+        self.assertEqual(self.reserve(child, 1)["receipt"], 1)
+        self.assertEqual(self.reserve(child, 2, key="d", kind="title",
+                                      ancestry=["ses_root", "ses_child"])["receipt"], 2)
+        effect = dict(ancestry=["ses_root"], location_digest=SCOPE, effect_key="f" * 64)
+        self.assertEqual(self.call(child, 3, "reserve_effect", **effect)["receipt"], 3)
+        self.assertEqual(self.call(child, 4, "reserve_effect", **dict(effect, effect_key="e" * 64))["error"],
+                         "operation_pending")
+        self.assertTrue(self.call(child, 5, "settle_request", receipt=2, usage=[2, 1])["ok"])
+        self.assertFalse(self.reserve(child, 6, key="e")["ok"])
+        self.assertTrue(self.call(child, 7, "settle_effect", receipt=3, completed=True)["ok"])
+        self.assertTrue(self.call(child, 8, "settle_request", receipt=1, usage=[3, 2])["ok"])
+        self.assertTrue(self.call(child, 9, "close")["ok"])
+        self.assertEqual(child.wait(timeout=5), 0)
+
+    def test_parallel_uncertainty_blocks_new_admission_and_survives_restart(self):
+        self.profile.update(max_inflight=3, effects=2)
+        child = self.start()
+        self.assertTrue(self.reserve(child, 1)["ok"])
+        self.assertTrue(self.reserve(child, 2, key="d")["ok"])
+        self.assertEqual(self.call(child, 3, "settle_request", receipt=1, usage=None)["error"],
+                         "uncertain")
+        effect = dict(ancestry=["ses_root"], location_digest=SCOPE, effect_key="f" * 64)
+        self.assertFalse(self.call(child, 4, "reserve_effect", **effect)["ok"])
+        self.assertTrue(self.call(child, 5, "settle_request", receipt=2, usage=[2, 1])["ok"])
+        self.assertTrue(self.call(child, 6, "close")["ok"])
+        self.assertEqual(child.wait(timeout=5), 0)
+        reopened = self.start(create=False)
+        self.assertFalse(self.call(reopened, 1, "reserve_effect", **effect)["ok"])
+
+    def test_parallel_eof_holds_every_receipt(self):
+        self.profile.update(max_inflight=3, effects=2)
+        child = self.start()
+        self.assertTrue(self.reserve(child, 1)["ok"])
+        self.assertTrue(self.call(child, 2, "reserve_effect", ancestry=["ses_root"],
+                                  location_digest=SCOPE, effect_key="f" * 64)["ok"])
+        child.stdin.close()
+        self.assertNotEqual(child.wait(timeout=5), 0)
+        import sqlite3
+        with sqlite3.connect(self.state) as db:
+            self.assertEqual(db.execute("SELECT status FROM operation").fetchall(), [("uncertain",)])
+            self.assertEqual(db.execute("SELECT status FROM native_family_effect").fetchall(), [("uncertain",)])
+
 
 if __name__ == "__main__":
     unittest.main()

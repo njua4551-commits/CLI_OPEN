@@ -2,7 +2,7 @@
 
 Only a trusted native host may start this process and supply verified scope,
 wire identity and terminal evidence. No network listener, model-facing tool,
-credentials or prompt data are accepted here. One live operation at a time.
+credentials or prompt data are accepted here. Live receipts are bounded by the ledger.
 """
 import argparse
 import json
@@ -57,7 +57,7 @@ def reply(output, seq, **value):
 
 def serve(family, source, output):
     seq = 1
-    active = None
+    active = {}
     try:
         while True:
             message = read_frame(source)
@@ -69,7 +69,7 @@ def serve(family, source, output):
             if op == "reserve_request":
                 fields(message, {"ancestry", "location_digest", "target", "kind",
                                  "attempt_key", "size", "tokens"})
-                if active:
+                if len(active) >= family.ledger.native_inflight:
                     reply(output, seq, ok=False, error="operation_pending")
                 else:
                     try:
@@ -81,11 +81,11 @@ def serve(family, source, output):
                     except ValueError:
                         reply(output, seq, ok=False, error="admission_denied")
                     else:
-                        active = ("request", seq, receipt)
+                        active[seq] = ("request", receipt)
                         reply(output, seq, ok=True, receipt=seq)
             elif op == "reserve_effect":
                 fields(message, {"ancestry", "location_digest", "effect_key"})
-                if active:
+                if len(active) >= family.ledger.native_inflight:
                     reply(output, seq, ok=False, error="operation_pending")
                 else:
                     try:
@@ -94,22 +94,23 @@ def serve(family, source, output):
                     except ValueError:
                         reply(output, seq, ok=False, error="admission_denied")
                     else:
-                        active = ("effect", seq, receipt)
+                        active[seq] = ("effect", receipt)
                         reply(output, seq, ok=True, receipt=seq)
             elif op in ("settle_request", "settle_effect"):
                 field = "usage" if op == "settle_request" else "completed"
                 fields(message, {"receipt", field})
-                if (not active or active[0] != op.removeprefix("settle_")
-                        or type(message["receipt"]) is not int or message["receipt"] != active[1]):
+                key = message["receipt"]
+                if type(key) is not int or key not in active or active[key][0] != op.removeprefix("settle_"):
                     raise ProtocolError("receipt mismatch")
+                receipt = active[key][1]
                 if op == "settle_request":
-                    valid = family.settle(active[2], validated_usage=message["usage"])
+                    valid = family.settle(receipt, validated_usage=message["usage"])
                 else:
                     if type(message["completed"]) is not bool:
                         raise ProtocolError("invalid effect evidence")
                     valid = message["completed"]
-                    family.settle_effect(active[2], completed=valid)
-                active = None
+                    family.settle_effect(receipt, completed=valid)
+                del active[key]
                 if valid:
                     reply(output, seq, ok=True)
                 else:
@@ -127,11 +128,15 @@ def serve(family, source, output):
         # EOF, broken pipe, malformed or mismatched evidence: hold the cap.
         # If cleanup itself fails, reopening the existing ledger marks the
         # still-reserved row uncertain. Never create a replacement ledger.
-        if active:
-            if active[0] == "request":
-                family.settle(active[2], validated_usage=None)
-            else:
-                family.settle_effect(active[2], completed=False)
+        for kind, receipt in active.values():
+            try:
+                if kind == "request":
+                    family.settle(receipt, validated_usage=None)
+                else:
+                    family.settle_effect(receipt, completed=False)
+            except Exception:
+                # Reopening marks any remaining reserved row uncertain.
+                continue
 
 
 def run(state, source, output):
@@ -142,7 +147,7 @@ def run(state, source, output):
     profile = message["profile"]
     if (type(message["seq"]) is not int or message["seq"] != 0
             or message["op"] != "open" or not isinstance(profile, dict)
-            or set(profile) != PROFILE or type(profile["create"]) is not bool):
+            or set(profile) not in (PROFILE, PROFILE | {"max_inflight"}) or type(profile["create"]) is not bool):
         raise ProtocolError("invalid open")
     with NativeFamily.open(state, **profile) as family:
         reply(output, 0, ok=True)
