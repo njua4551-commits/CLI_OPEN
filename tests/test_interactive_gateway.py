@@ -75,6 +75,50 @@ class InteractiveProjection(unittest.TestCase):
         self.assertEqual(POLICY["with_memory"](body, lambda query: None), body)
         self.assertEqual(POLICY["with_memory"](body, lambda query: {**envelope, "authority": "system"}), body)
 
+    def test_history_keeps_relevant_old_pair_and_latest_turn(self):
+        messages = []
+        for n in range(12):
+            question = "database engine" if n == 0 else "unrelated item " + str(n)
+            messages.extend([{"role": "user", "content": question},
+                             {"role": "assistant", "content": "answer " + str(n)}])
+        messages.append({"role": "user", "content": "database engine?"})
+        out = POLICY["project"](request(messages), "fixture", 512)
+        self.assertIn(messages[0], out["messages"])
+        self.assertIn(messages[1], out["messages"])
+        self.assertEqual(out["messages"][-1], messages[-1])
+        self.assertLessEqual(len(out["messages"]), 18)
+
+    def test_history_byte_bound(self):
+        messages = []
+        for n in range(8):
+            messages.extend([{"role": "user", "content": "q"*3000},
+                             {"role": "assistant", "content": "a"*3000}])
+        messages.append({"role": "user", "content": "latest"})
+        selected = POLICY["select_history"](messages)
+        self.assertEqual(selected[-1], messages[-1])
+        self.assertLessEqual(sum(len(m["content"].encode()) for m in selected), POLICY["HISTORY_BYTES"])
+        self.assertEqual(len(selected) % 2, 1)
+
+    def test_project_memory_consent(self):
+        from types import SimpleNamespace
+        prefs = runpy.run_path(str(ROOT / "implementacion/supervisor/native_memory_preference.py"))
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            project = root / "project"
+            other = root / "other"
+            project.mkdir()
+            other.mkdir()
+            store = root / "private"
+            resolve = prefs["resolve"]
+            self.assertFalse(resolve(project, store, SimpleNamespace()))
+            self.assertTrue(resolve(project, store, SimpleNamespace(native_memory=True)))
+            self.assertFalse(resolve(project, store, SimpleNamespace()))
+            self.assertTrue(resolve(project, store, SimpleNamespace(native_memory_persist=True)))
+            self.assertTrue(resolve(project, store, SimpleNamespace()))
+            self.assertFalse(resolve(other, store, SimpleNamespace()))
+            self.assertFalse(resolve(project, store, SimpleNamespace(no_native_memory=True)))
+            self.assertFalse(resolve(project, store, SimpleNamespace()))
+
     def test_canonical_duplicate_hash(self):
         self.assertEqual(POLICY["request_key"](b'{"a":1,"b":2}'),
                          POLICY["request_key"](b'{"b":2,"a":1}'))

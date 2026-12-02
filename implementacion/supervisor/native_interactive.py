@@ -168,7 +168,9 @@ def open_session(root, home, workspace, reports, binding, options, *, project=No
     budgets = runpy.run_path(str(HERE / "text_budgets.py"))
     budget = budgets["native_budget"](SimpleNamespace(
         budget_profile="normal", max_requests=requests, max_output_tokens=output,
-        stream_bytes=1024 * 1024), user_instruction=True)
+        stream_bytes=1024 * 1024,
+        model_context_tokens=getattr(options, "native_context_tokens", None),
+        model_output_tokens=getattr(options, "native_generation_tokens", None)), user_instruction=True)
     managed = runpy.run_path(str(HERE / "task_owner.py"))["managed"]
     pins = json.loads((root / "implementacion/pins.json").read_text())
     bun = root / ".fase1" / pins["bun"]["relative"]
@@ -201,12 +203,18 @@ def open_session(root, home, workspace, reports, binding, options, *, project=No
     gateway_env = {**clean_env, "CLI_OPEN_GATEWAY_TASK_TOKEN": token,
                    "CLI_OPEN_GATEWAY_TIMEOUT_SECONDS": str(min(seconds, 120)),
                    **{name: str(budget[key]) for key, name in budgets["GATEWAY_ENV"].items()}}
-    if getattr(options, "native_memory", False):
-        if project is None or not project.is_dir():
-            raise ValueError("Native memory requires an explicitly selected project.")
+    if project is not None:
+        if not project.is_dir():
+            raise ValueError("Native memory requires an existing selected project.")
         state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state").resolve()
-        gateway_env.update(CLI_OPEN_INTERACTIVE_MEMORY_PROJECT=str(project.resolve(strict=True)),
-                           CLI_OPEN_INTERACTIVE_MEMORY_STORE=str(state / "cli-open/memoria"))
+        store = state / "cli-open/memoria"
+        preferences = runpy.run_path(str(HERE / "native_memory_preference.py"))
+        if preferences["resolve"](project, store, options):
+            gateway_env.update(CLI_OPEN_INTERACTIVE_MEMORY_PROJECT=str(project.resolve(strict=True)),
+                               CLI_OPEN_INTERACTIVE_MEMORY_STORE=str(store))
+    elif any(getattr(options, flag, False) for flag in
+             ("native_memory", "native_memory_persist", "no_native_memory")):
+        raise ValueError("Native memory requires an explicitly selected project.")
     try:
         with managed(gateway_args, env=gateway_env, stdout=subprocess.PIPE, umask=0o077) as gateway:
             gateway_port = wait_ready(gateway)

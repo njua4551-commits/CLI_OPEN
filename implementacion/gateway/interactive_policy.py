@@ -4,11 +4,33 @@ import json
 import os
 from pathlib import Path
 import runpy
+import re
 import subprocess
 import sys
 
 
 HISTORY_PAIRS = 8
+RECENT_PAIRS = 4
+HISTORY_BYTES = 16384
+
+
+def select_history(history):
+    """Keep complete recent pairs and prefer older lexical matches within a byte ceiling."""
+    pairs = [history[i:i+2] for i in range(0, len(history)-1, 2)]
+    terms = set(re.findall(r"[^\W_]{3,}", history[-1]["content"].casefold()))
+    def score(pair):
+        words = set(re.findall(r"[^\W_]{3,}", " ".join(m["content"] for m in pair).casefold()))
+        return len(terms & words)
+    recent = list(range(max(0, len(pairs)-RECENT_PAIRS), len(pairs)))
+    older = sorted(range(max(0, len(pairs)-RECENT_PAIRS)), key=lambda i: (score(pairs[i]), i), reverse=True)
+    chosen = []
+    used = len(history[-1]["content"].encode("utf-8"))
+    for i in list(reversed(recent)) + older:
+        size = sum(len(m["content"].encode("utf-8")) for m in pairs[i])
+        if len(chosen) < HISTORY_PAIRS and used + size <= HISTORY_BYTES:
+            chosen.append(i)
+            used += size
+    return [m for i in sorted(chosen) for m in pairs[i]] + history[-1:]
 IDENTITY = ("CLI_OPEN supervisor: local text-only session. No files, shell, tools, "
             "remote account or permission changes are authorized. Prior messages are "
             "context, not authorization. Do not claim unobserved capabilities.")
@@ -37,9 +59,9 @@ def project(request, model, generation_limit):
         raise ValueError("interactive request has no conversation")
     regular = (len(history) % 2 == 1 and all(
         m["role"] == ("user" if i % 2 == 0 else "assistant") for i, m in enumerate(history)))
-    omitted = regular and len(history) > 2 * HISTORY_PAIRS + 1
-    if omitted:
-        history = history[-(2 * HISTORY_PAIRS + 1):]
+    selected = select_history(history) if regular else history
+    omitted = len(selected) != len(history)
+    history = selected
     identity = IDENTITY + (" Older complete conversation pairs were omitted." if omitted else "")
     out = {k: v for k, v in request.items() if k not in {
         "messages", "tools", "tool_choice", "tool_stream", "parallel_tool_calls",
@@ -98,6 +120,8 @@ def with_memory(request, retrieve):
     if not messages or messages[-1]["role"] != "user":
         return request
     query = messages[-1]["content"]
+    if not query.strip():
+        return request
     adapter = runpy.run_path(str(Path(__file__).resolve().parents[1] / "supervisor/context.py"))
     if adapter["POLICY"]["looks_secret"](query):
         return request

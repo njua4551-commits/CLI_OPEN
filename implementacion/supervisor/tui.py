@@ -76,8 +76,11 @@ def launch(options, check_runtime):
                      if local_profile else None)
     preview_chat_page = getattr(options, "preview_chat_page", False)
     native_composer = getattr(options, "native_composer", False)
-    if getattr(options, "native_memory", False) and not native_composer:
-        raise ValueError("--native-memory requires --native-composer.")
+    if (any(getattr(options, flag, False) for flag in
+            ("native_memory", "native_memory_persist", "no_native_memory"))
+            or any(getattr(options, flag, None) is not None for flag in
+                   ("native_context_tokens", "native_generation_tokens"))) and not native_composer:
+        raise ValueError("Native memory and model limits require --native-composer.")
     if native_composer and (not local_binding or preview_chat_page or profile is not None):
         raise ValueError("The native composer candidate requires --local-profile, without an account profile or parallel chat page.")
     if preview_chat_page and not local_binding:
