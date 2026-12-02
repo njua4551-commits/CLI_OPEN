@@ -7,6 +7,7 @@ SECRETS = (
     re.compile(r"\b(?:sk|rk|ghp|gho|ghs|ghu|ghr|xox[baprs])[-_][A-Za-z0-9_-]{16,}"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"),
     re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+    re.compile(r"\bBearer[ \t]+[A-Za-z0-9._~+/=-]{16,}", re.IGNORECASE),
 )
 CREDENTIAL_NAME = re.compile(r"secret|credential|password|private.?key", re.IGNORECASE)
 PRIVATE_NAMES = {".aws", ".git", ".ssh", ".netrc", "_netrc", ".npmrc", ".pypirc", ".pgpass",

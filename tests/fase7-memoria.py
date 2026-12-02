@@ -130,6 +130,27 @@ def main():
                                 capture_output=True, text=True, env=env, timeout=10, check=True)
         assert Path(json.loads(result.stdout)["store"]).parent == root / ".local/state/cli-open/memoria"
 
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        project = root / "project"
+        project.mkdir()
+        store = str(root / "store")
+        first = ok(store, "add", "--project", str(project), "--text", "expiry fixture",
+                   "--ttl-days", "1")
+        records, = Path(store).glob("*.jsonl")
+        old = json.loads(records.read_text())
+        old["created"] = "2000-01-01T00:00:00+00:00"
+        records.write_text(json.dumps(old) + "\n")
+        assert ok(store, "search", "--project", str(project), "--query", "expiry")["entries"] == []
+        assert ok(store, "context", "--project", str(project), "--query", "expiry")["entries"] == []
+        assert ok(store, "invalidate", "--project", str(project))["invalid"] == [first["stored"]]
+        old.pop("ttl_days")
+        records.write_text(json.dumps(old) + "\n")
+        assert ok(store, "search", "--project", str(project), "--query", "expiry")["entries"] == []
+        assert call(store, "add", "--project", str(project), "--text", "invalid", "--ttl-days", "0").returncode == 1
+        assert call(store, "add", "--project", str(project), "--text", "Bearer " + "a" * 32).returncode == 1
+        assert ok(store, "invalidate", "--project", str(project), "--purge")["entries"] == 0
+
     print("PASS memoria: alta, recuperación selectiva, presupuesto, invalidación, purga, aislamiento y secretos")
 
 

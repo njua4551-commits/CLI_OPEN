@@ -2,7 +2,7 @@ diff --git a/packages/core/src/session/n16-economy.ts b/packages/core/src/sessio
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/src/session/n16-economy.ts
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,120 @@
 +// N16: request-only, opt-in policy over the native shaped system parts.
 +// Same adjacent/plain rule as the existing N05 external plugin. Preserve
 +// instruction metadata, cache boundaries, message/tool history, and ordering.
@@ -86,6 +86,16 @@ new file mode 100644
 +  return bytes(candidate) < bytes(text) ? candidate : text;
 +}
 +
++// Known credential shapes only, not a general DLP guarantee.
++export function redactKnownSecrets(text: string) {
++  return text
++    .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g, "[REDACTED PRIVATE KEY]")
++    .replace(/\b(?:sk|rk|ghp|gho|ghs|ghu|ghr|xox[baprs])[-_][A-Za-z0-9_-]{16,}/g, "[REDACTED TOKEN]")
++    .replace(/\bgithub_pat_[A-Za-z0-9_]{20,}/g, "[REDACTED TOKEN]")
++    .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "[REDACTED KEY]")
++    .replace(/\bBearer[ \t]+[A-Za-z0-9._~+/=-]{16,}/gi, "Bearer [REDACTED]")
++}
++
 +export function optimizeLogs(messages: LLMRequest["messages"], economy: boolean) {
 +  let remaining = 1_048_576
 +  let changed = 0
@@ -98,11 +108,12 @@ new file mode 100644
 +          part.cache !== undefined || part.providerMetadata !== undefined || part.result.type !== "text")
 +        return part
 +      const original = part.result.value
-+      if (original.length > 65536 || original.length > remaining) return part
 +      const size = Buffer.byteLength(original, "utf8")
-+      if (size > remaining || size > 65536) return part
-+      remaining -= size
-+      const value = foldLog(original)
++      // Keep the folding scan bounded; redact eligible text even when the
++      // folding budget has been exhausted. Fold exact originals only.
++      const fold = size <= remaining && size <= 65536
++      if (fold) remaining -= size
++      const value = redactKnownSecrets(fold ? foldLog(original) : original)
 +      if (value === original) return part
 +      changed++
 +      saved += size - Buffer.byteLength(value, "utf8")
@@ -160,7 +171,7 @@ diff --git a/packages/core/test/n16-native-economy.test.ts b/packages/core/test/
 new file mode 100644
 --- /dev/null
 +++ b/packages/core/test/n16-native-economy.test.ts
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,161 @@
 +import { expect, test } from "bun:test"
 +import { Message, ToolDefinition, type SystemPart } from "@opencode/ai/effect"
 +import { OpenAIChat } from "@opencode/ai/protocols"
@@ -301,6 +312,26 @@ new file mode 100644
 +  expect(N16Economy.foldLog(original + "\r")).toBe(original + "\r")
 +  expect(N16Economy.foldLog("INFO: x\nINFO: x\n")).toBe("INFO: x\nINFO: x\n")
 +  expect(N16Economy.foldLog("x".repeat(65537))).toBe("x".repeat(65537))
++})
++
++test("B09 projects known credentials without changing the original shell result", () => {
++  const token = "sk-" + "a".repeat(32)
++  const bearer = "Bearer " + "b".repeat(32)
++  const privateKey = "-----BEGIN PRIVATE KEY-----\nsynthetic\n-----END PRIVATE KEY-----"
++  const original = ["ERROR: permission denied", token, bearer, privateKey, "INFO: retained evidence"].join("\n")
++  const shell = Message.tool({ id: "redaction-fixture", name: "shell", result: { type: "text", value: original } })
++  const messages = [shell]
++  const result = N16Economy.optimizeLogs(messages, true)
++  expect(result.changed).toBe(1)
++  expect(JSON.stringify(result.messages)).not.toContain(token)
++  expect(JSON.stringify(result.messages)).not.toContain(bearer)
++  expect(JSON.stringify(result.messages)).not.toContain("synthetic")
++  expect(JSON.stringify(result.messages)).toContain("permission denied")
++  expect(JSON.stringify(result.messages)).toContain("retained evidence")
++  expect(JSON.stringify(shell)).toContain(token)
++  expect(N16Economy.optimizeLogs(messages, false).messages).toBe(messages)
++  expect(N16Economy.redactKnownSecrets("x".repeat(65537) + " " + token)).not.toContain(token)
++  expect(N16Economy.optimizeLogs(result.messages, true).messages).toBe(result.messages)
 +})
 diff --git a/packages/ai/test/n16-usage-observation.test.ts b/packages/ai/test/n16-usage-observation.test.ts
 new file mode 100644

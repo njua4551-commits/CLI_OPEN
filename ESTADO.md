@@ -2,6 +2,10 @@
 
 Evidence cut: [7452c94](https://github.com/njua4551-commits/CLI_OPEN/commit/7452c94d50b910022d948e577e5bc3a6dfe19032), 2026-12-02. Documentation consolidation only; not a new runtime or CI qualification. **NO-GO for full N01–N18 integration.** Use [MEJORAS.md](MEJORAS.md) for the single live feature-status matrix and [CONTINUAR.md](CONTINUAR.md) for execution order. The [mandatory contract](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre) remains unchanged.
 
+## Block 1 incremental checkpoint (base 1f4001cf)
+
+Added local N04 expiry and stale-secret rejection, and B09 known-credential redaction within the existing opt-in request projection. No provider calls or full TUI qualification performed. The automatic memory disclosure gate, dynamic final context budget and real comparison remain open. Exact-head CI must be checked; no release closure.
+
 ## New N05/B09 implementation checkpoint
 
 Base [5dfa3ee](https://github.com/njua4551-commits/CLI_OPEN/commit/5dfa3ee285ae887f746ae98bf0c86897fe1e0761). Economy-first order in CONTINUAR. Request-only B09 projection implemented in the patched native preparation; exact-pin CI, candidate preparation, interactive TUI and provider comparison remain pending. Previous runtime evidence below does not qualify this candidate. Pin and permission gates unchanged; N07 auto remains disabled.

@@ -1,5 +1,10 @@
 # Pruebas y evidencia
 
+## Block 1 incremental fixtures (base 1f4001cf)
+
+Added local memory fixture for expiry, legacy record expiry, purge, invalid TTL and known Bearer rejection in tests/fase7-memoria.py. Added native B09 test for credential projection, original history, opt-out and idempotence in existing N16 fixture. Exact-pin Bun and workstation TUI not run by this editor; check exact-head CI. No real provider request or billing evidence. Existing commands: `bin/cli-open n09-prepare --install-dependencies`, `bin/cli-open tui --native-token-economy --native-token-metrics`. Automatic memory disclosure is still blocked.
+
+
 > Evidence log: entries are scoped to their recorded revision, candidate, provider and test type. For live remaining acceptance work see [MEJORAS.md](../MEJORAS.md). Later evidence may supersede earlier pending or failed results; preserve historical entries for traceability. Do not repeat successful implementation or extrapolate synthetic evidence.
 
 

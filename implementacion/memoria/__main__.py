@@ -6,7 +6,7 @@ atomic and require neither network access nor external dependencies.
 """
 import argparse
 from contextlib import ExitStack, contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import fcntl
 import hashlib
 import json
@@ -31,6 +31,8 @@ MAX_FILE_BYTES = 1_048_576
 DEFAULT_STORE_BYTES = 4 * 1024 * 1024
 MAX_STORE_BYTES = 64 * 1024 * 1024
 TOKENS_PER_CHAR = 0.25
+DEFAULT_TTL_DAYS = 90
+MAX_TTL_DAYS = 365
 POLICY = runpy.run_path(str(Path(__file__).resolve().parents[1] / "context_policy.py"))
 encode_context = POLICY["encode_context"]
 TAG = re.compile(r"[a-z0-9][a-z0-9_.:/-]{0,31}")
@@ -242,7 +244,22 @@ def open_store(path, budget=DEFAULT_STORE_BYTES):
             yield Store(directory, path.name, budget)
 
 
+def expired_entry(entry, now=None):
+    """Legacy records inherit the bounded default; invalid clocks fail closed."""
+    now = now or datetime.now(timezone.utc)
+    try:
+        created = datetime.fromisoformat(entry["created"])
+        ttl = entry.get("ttl_days", DEFAULT_TTL_DAYS)
+        if created.tzinfo is None or type(ttl) is not int or not 1 <= ttl <= MAX_TTL_DAYS:
+            return True
+        return created > now or now >= created + timedelta(days=ttl)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return True
+
+
 def stale(project, entry, cache):
+    if expired_entry(entry) or POLICY["looks_secret"](entry["text"]):
+        return True
     files = entry.get("files") or {}
     if not isinstance(files, dict):
         return True
@@ -269,6 +286,9 @@ def score(entry, terms):
 def add(args):
     project = resolve_project(args.project)
     text = check_text(args.text)
+    ttl = getattr(args, "ttl_days", DEFAULT_TTL_DAYS)
+    if type(ttl) is not int or not 1 <= ttl <= MAX_TTL_DAYS:
+        raise Rejected(f"memory ttl_days must be between 1 and {MAX_TTL_DAYS}")
     tags = [tag.strip().lower() for tag in (args.tags or "").split(",") if tag.strip()]
     if len(tags) > MAX_TAGS or any(not TAG.fullmatch(tag) for tag in tags):
         raise Rejected("invalid tags")
@@ -284,12 +304,16 @@ def add(args):
         "tags": sorted(set(tags)),
         "files": digests,
         "created": created,
+        "ttl_days": ttl,
     }
     count = 1
     with open_store(path, args.store_bytes) as store:
         if getattr(args, "deduplicate", False):
             for previous in store.iter_entries():
-                if previous["text"] == text and previous["tags"] == entry["tags"] and previous["files"] == digests:
+                if (previous["text"] == text and previous["tags"] == entry["tags"]
+                        and previous["files"] == digests
+                        and previous.get("ttl_days", DEFAULT_TTL_DAYS) == ttl
+                        and not stale(project, previous, {})):
                     return {"stored": previous["id"], "deduplicated": True}
         def with_new_entry():
             nonlocal count
@@ -504,6 +528,8 @@ def main():
     add_parser.add_argument("--text", required=True)
     add_parser.add_argument("--tags", default="")
     add_parser.add_argument("--files", default="")
+    add_parser.add_argument("--ttl-days", type=int, default=DEFAULT_TTL_DAYS,
+                            help="Retention for retrieval (1–365 days; default 90)")
     add_parser.set_defaults(handler=add)
 
     search_parser = commands.add_parser("search")

@@ -1,5 +1,10 @@
 # Technical decisions
 
+## Block 1 incremental decision (base 1f4001cf)
+
+Extend the existing private JSONL memory rather than create a store: retrieval expires at 90 days by default, configurable at explicit add (1–365 days); legacy entries use creation time and the same default. Invalid/future timestamps fail closed. Expiry is exclusion, not physical deletion; existing explicit purge/forget remains authoritative. Existing N16 request projection folds exact identical logs and redacts known credential shapes in eligible native shell text; preserve original history, permission/cache/metadata boundaries and opt-out. No global DLP guarantee, no automatic memory disclosure; destination-bound consent remains a blocking residual. Rollback via revert; no pin or policy changes.
+
+
 > Decision history, not the active backlog. Use [MEJORAS.md](../MEJORAS.md) for live qualification and remaining work; this log retains architectural rationale and security invariants.
 
 ## N05/B09 native request-only log projection

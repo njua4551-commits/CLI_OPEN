@@ -1,5 +1,10 @@
 # Cambios
 
+## Block 1 incremental changes (base 1f4001cf)
+
+N04: retrieval TTL, legacy handling, stale secret filtering, explicit add TTL and stale-aware deduplication. B09: known secret redaction in existing opt-in plain shell request projection, independent of log-folding scan budget; original session tool result untouched. New deterministic fixtures; no claim of runtime or provider verification. N05 dynamic final-context budget and automatic consent remain open.
+
+
 > Historical change log. Each entry records its own checkpoint. The live list of implemented, partial, pending and deferred features is [MEJORAS.md](../MEJORAS.md).
 
 ## N05/B09 economy-first increment (base 5dfa3ee)

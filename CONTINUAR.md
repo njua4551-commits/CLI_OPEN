@@ -12,7 +12,7 @@ Read [AGENTS.md](AGENTS.md), [ESTADO.md](ESTADO.md), [MEJORAS.md](MEJORAS.md) an
 
 ### Authorized intelligence and efficiency sequence (2026-12-02)
 
-1. N05/B09 selective context and deterministic log projection (current candidate); then N04 consent, scope and retention.
+1. N05/B09 selective context and deterministic log projection (candidate now includes known credential redaction); N04 bounded retention is implemented. Remaining: session/destination-bound automatic memory consent and revocation, native final context budget and real qualification. Do not enable automatic memory disclosure yet.
 2. N06/N16 adaptive reasoning and measured economy.
 3. N09/N07 shared budgets and family autonomy; manual delegation verified, auto stays disabled until qualified.
 4. N10 bounded evidence-driven correction, auto remains disabled until qualified.
