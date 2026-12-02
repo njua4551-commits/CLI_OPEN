@@ -8,6 +8,17 @@ export type SelectedSkill = { id: string; markdown: string }
 export function skillPlugin(
   selected: readonly SelectedSkill[],
 ): NonNullable<import("@opencode/sdk/effect").OpenCode.CreateOptions["plugins"]>[number] {
+  // Validate the complete selection before touching the native registry.
+  const ids = new Set<string>()
+  let bytes = 0
+  if (selected.length > 32) throw new Error("Too many selected skills.")
+  for (const { id, markdown } of selected) {
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id) || ids.has(id))
+      throw new Error("Invalid or duplicate selected skill ID.")
+    ids.add(id)
+    bytes += Buffer.byteLength(markdown, "utf8")
+    if (bytes > 65536) throw new Error("Selected skill context exceeds budget.")
+  }
   const registered = selected.map(({ id, markdown }) => {
     const parsed = SkillFile.parse("/skills", `/skills/${id}/SKILL.md`, markdown)
     if (parsed._tag !== "Parsed" || parsed.skill.id !== id || !parsed.skill.content.trim()
