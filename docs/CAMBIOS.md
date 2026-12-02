@@ -1,5 +1,9 @@
 # Cambios
 
+## Block 7 candidate (base 02c5af5)
+
+Added native ordinary presets, startup restore of explicitly applied preferences, shared release/source channel, saved versus active/available status, fresh route check before handoff, and guarded launch of existing N09 profile with optional N10 plan. Extended Python and native-panel fixtures. No new configuration store, credentials, approval authority or inference. CI and workstation verification pending.
+
 ## Block 6 candidate (base 01931d8)
 
 Added bounded research classifier and evidence guidance within native request preparation, independent Explore scope guidance, and durable exact delegated-task digest alongside existing invocation identity. Extended offline native and ledger fixtures. Native MCP, Skills and LSP availability untouched; no extra inference or scheduler. Actual quality/consumption and CI pending.

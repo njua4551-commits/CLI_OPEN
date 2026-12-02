@@ -751,3 +751,49 @@ test("N06 native settings save a model-scoped selection and apply through the ex
   assert.equal(saved.reasoning,null)
   assert.deepEqual(off.handoffs,[{action:"native-policy",economy:false,tokenMetrics:false,sourceDiscovery:false,approved:true}])
 })
+
+
+test("N17 remembers only explicitly applied launch settings and disables restore without a restart",async()=>{
+  let saved
+  const storageFixture={store:(_key,options)=>{
+    saved??={...options.initial}
+    return [saved,async mutation=>mutation(saved)]
+  }}
+  const opts={nativeExtension:true,localProfile:null,nativePolicy:{economy:false,tokenMetrics:false,sourceDiscovery:false},
+    storageFixture,routeFixture:{type:"home"}}
+  const staged=fixture(["restore","preset","efficient","back"],[],[],[true],"ok",undefined,opts)
+  await staged.open()
+  assert.equal(saved.restoreOnLaunch,true)
+  assert.equal(saved.approvedPolicy,undefined)
+  assert.equal(staged.handoffs.length,0)
+  const applied=fixture(["apply-native"],[],[],[true],"ok",undefined,opts)
+  await applied.open()
+  assert.deepEqual(saved.approvedPolicy,{economy:true,tokenMetrics:false,sourceDiscovery:true})
+  assert.deepEqual(applied.handoffs,[{action:"native-policy",...saved.approvedPolicy,approved:true}])
+  const edited=fixture(["economy","back"],[],[],[],"ok",undefined,opts)
+  await edited.open()
+  assert.equal(saved.economy,false)
+  assert.equal(saved.approvedPolicy.economy,true)
+  const disabled=fixture(["restore","back"],[],[],[],"ok",undefined,opts)
+  await disabled.open()
+  assert.equal(saved.restoreOnLaunch,false)
+  assert.equal(saved.approvedPolicy,undefined)
+  assert.equal(disabled.handoffs.length,0)
+})
+
+test("N17 guarded profile handoff requires local root and explicit approval",async()=>{
+  const opts={nativeExtension:true,localProfile:null,nativePolicy:{economy:true,tokenMetrics:false,sourceDiscovery:false},
+    routeFixture:{type:"session",sessionID:"ses_fixture"},dataFixture:{session:{
+      get:id=>({id,location:{directory:"/project"}}),status:()=>"idle",pending:{list:()=>[]}}}}
+  const denied=fixture(["guarded-native","review"],["/private/profile.json","/private/review.json"],[],[false],"ok",undefined,opts)
+  await denied.open()
+  assert.equal(denied.handoffs.length,0)
+  const allowed=fixture(["guarded-native","review"],["/private/profile.json","/private/review.json"],[],[true],"ok",undefined,opts)
+  await allowed.open()
+  assert.deepEqual(allowed.handoffs,[{action:"guarded-native",session:"ses_fixture",budgetProfile:"/private/profile.json",
+    reviewPlan:"/private/review.json",approved:true}])
+  assert.equal(allowed.calls.length,0)
+  const home=fixture(["guarded-native"],[],[],[],"ok",undefined,{...opts,routeFixture:{type:"home"}})
+  await home.open()
+  assert.equal(home.handoffs.length,0)
+})

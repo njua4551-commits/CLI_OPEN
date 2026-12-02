@@ -15,6 +15,7 @@ export function readSettings(value) {
     economy:input.economy===true, tokenMetrics:input.tokenMetrics===true,
     sourceDiscovery:input.sourceDiscovery===true,
     resourceGovernor:input.resourceGovernor===true,
+    restoreOnLaunch:input.restoreOnLaunch===true,
     reasoning:reasoningSelection(input.reasoning),
     accountRequests:bounded(input.accountRequests,1,8,8),
     accountSeconds:bounded(input.accountSeconds,1,300,300),
@@ -26,6 +27,18 @@ export function nativePolicy(value) {
   return {economy:p.economy,tokenMetrics:p.tokenMetrics,sourceDiscovery:p.sourceDiscovery,
     ...(p.reasoning?{reasoning:p.reasoning}:{}),
     ...(p.resourceGovernor?{resourceGovernor:true}:{})}
+}
+// Applied launch preferences are separate from mutable draft preferences.
+// Exclude consent, paths, credentials, account limits and guarded profile state.
+export function approvedNativePolicy(value) {
+  if(!value || typeof value!=="object" || Array.isArray(value))return null
+  const required=["economy","tokenMetrics","sourceDiscovery"]
+  const allowed=new Set([...required,"resourceGovernor","reasoning"])
+  if(!required.every(k=>Object.hasOwn(value,k)&&typeof value[k]==="boolean") ||
+      Object.keys(value).some(k=>!allowed.has(k)) ||
+      (Object.hasOwn(value,"resourceGovernor")&&typeof value.resourceGovernor!=="boolean") ||
+      (Object.hasOwn(value,"reasoning")&&!reasoningSelection(value.reasoning)))return null
+  return nativePolicy(value)
 }
 export function accountLimits(value, ceiling) {
   const p=readSettings(value)

@@ -1,5 +1,9 @@
 # CLI_OPEN — current checkpoint
 
+## Block 7 — N17 native Settings integration candidate (base 02c5af5)
+
+The existing native settings store now supports staged ordinary presets, explicit remember/apply, startup restore of the last approved ordinary policy (not drafts), shared ordinary release/source storage channel, and one-shot existing guarded N09 profile/optional N10 plan selection from an idle local root session. No stored consent, credentials, guarded profile paths, permission changes or inference. Existing private profile and plan checks remain authoritative; no default automatic family or correction. Exact-head CI and workstation qualification pending.
+
 ## Block 6 — native research and coordination candidate (base 01931d8)
 
 B07/B11 extend the existing native model request context and N09 family admissions: bounded local research signal, source evidence guidance when native read/search tools and context headroom exist, distinct Explore tasks and durable exact task deduplication. Existing native tools, MCP and Skills selection remain unchanged. No extra classifier inference, indexer or scheduler. Old admitted child rows retain their budget and block new children when task identity is unavailable. LSP/Tree-sitter, semantic deduplication and real research quality remain unqualified. Exact-head CI and workstation tests pending.

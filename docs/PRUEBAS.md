@@ -1,5 +1,9 @@
 # Pruebas y evidencia
 
+## Block 7 acceptance (base 02c5af5)
+
+Python and panel fixtures cover opt-in remember/apply, draft separation, restore on fresh launch, explicit flags/scoped exclusions, channel selection, unsafe file rejection, disable without restart, and private guarded handoff validation. On workstation: open `/cli-open-settings`, stage Efficient native preset, opt in to startup restore, explicitly apply. Exit and relaunch `bin/cli-open tui`; check selected runtime and native history; edit a draft without applying and verify last applied selection is restored. Disable restore, exit, and verify ordinary default; `--native-only` bypasses extension. From an idle exact local root choose existing guarded profile and optional plan, approve once, verify original N09/N10 checks and no automatic review or inference. Do not persist paths/grants or use paid calls without authorization. Existing source-local channel preferences are not migrated. No editor execution of Bun or real TUI.
+
 ## Block 6 acceptance (base 01931d8)
 
 Synthetic native fixture: Spanish/English research signal, ordinary simple task, headroom/tool gating, bounded evidence guidance and no duplicate system instruction. Existing N09 native and Python fixtures cover digest normalization, unchanged case/internal text, new call IDs with same task, reopen and original family caps. Local qualification: prepare pinned source; run normal prompts about repository dependencies/callers/tests with native tools; verify actual file:line evidence and no invented LSP. With an approved guarded automatic family, submit distinct read-only Explore tasks, then attempt an identical task from another invocation; verify denial, retained slots and existing receipts. Compare request counts, latency, tokens and correctness; no semantic similarity claim. No editor execution or real provider requests.

@@ -1,5 +1,5 @@
 import {pairActions} from "./pair_actions.mjs"
-import { readSettings, nativePolicy, accountLimits, settingStatus, reasoningSelection } from "./extension_settings.mjs"
+import { readSettings, nativePolicy, accountLimits, settingStatus, reasoningSelection, approvedNativePolicy } from "./extension_settings.mjs"
 // Native TUI command palette adapter; no replacement renderer or model tool.
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
@@ -240,7 +240,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
   let showContextMetrics = config.showContextMetrics === true
   // The ordinary native UI retains its own providers, tools and permissions.
   // Preferences here affect only explicitly launched CLI_OPEN sessions.
-  const initialPreferences = readSettings({metrics:showContextMetrics,reasoning:config.nativePolicy?.reasoning})
+  const initialPreferences = readSettings({metrics:showContextMetrics,...config.nativePolicy})
   const persistent = config.nativeExtension && typeof context.storage?.store === "function"
   const [preferences,updatePreferences] = persistent
     ? context.storage.store("preferences-v1",{initial:initialPreferences})
@@ -1001,6 +1001,40 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         ". Earlier messages and reports are unchanged."})
     }
   }
+  function idleNativeRoute(){
+    const route=context.ui.router?.current?.()
+    const observation=nativeSessionObservation(context)
+    if(observation.status==="observed" && observation.activity==="idle" && observation.cachedPending===0 &&
+        route?.type==="session")return {type:"session",sessionID:route.sessionID}
+    if(observation.status==="no-active-session" && route?.type==="home")return {type:"home"}
+    throw new Error("Finish or cancel active native work and return to the native home or an idle session.")
+  }
+  const sameRoute=(a,b)=>a.type===b.type && a.sessionID===b.sessionID
+  async function guardedNativeMenu(){
+    const route=idleNativeRoute()
+    if(route.type!=="session" || !nativeMemoryProject(context))
+      throw new Error("Open the exact existing local root session first.")
+    const owner=context.data?.session?.get?.(route.sessionID)
+    if(!owner || owner.parentID)throw new Error("Select a root native session.")
+    const budgetProfile=absolute(await ask("Private N09 budget profile",
+      "Existing canonical owner-only absolute JSON path; no profile or budget is created here."))
+    const mode=await select("Guarded native mode",[
+      {title:"Shared budget / Explore (only if authorized by the profile)",value:"budget"},
+      {title:"Shared budget and existing N10 review plan",value:"review"},
+      {title:"Back",value:"back"},
+    ])
+    if(mode==="back")return false
+    const reviewPlan=mode==="review"?absolute(await ask("Private N10 review plan",
+      "Existing approved absolute plan path; validation still starts explicitly in the guarded TUI.")):null
+    await confirm("Exit the ordinary TUI and open guarded session "+route.sessionID+
+      " with the selected existing N09 profile"+(reviewPlan?" and N10 plan":"")+
+      "? All exact-target, budget, permission and plan checks remain. No new inference or review is submitted here. "+
+      "Finish other active work first; ordinary launch preferences do not carry into the guarded route.")
+    if(!sameRoute(route,idleNativeRoute()) || !nativeMemoryProject(context))
+      throw new Error("Session changed; no guarded launch.")
+    handoff(config,{action:"guarded-native",session:route.sessionID,budgetProfile,reviewPlan,approved:true},context)
+    return true
+  }
   async function extensionSettings(){
     for(;;){
       const desired=readSettings(preferences)
@@ -1014,7 +1048,10 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
           {title:"Token economy: "+settingStatus(desired.economy,launchedPolicy.economy),value:"economy",description:"Native context and speculative compaction policy"},
           {title:"Adaptive Linux resources: "+settingStatus(desired.resourceGovernor,launchedPolicy.resourceGovernor),value:"resourceGovernor",description:"Opt-in one-hour governed source TUI; CPU/RAM/process limits, admission and cleanup"},
           {title:"Native token metrics: "+settingStatus(desired.tokenMetrics,launchedPolicy.tokenMetrics),value:"tokenMetrics",description:"Numeric native observations, not billing"},
-          {title:"Prefer patched source for MCP discovery: "+settingStatus(desired.sourceDiscovery,launchedPolicy.sourceDiscovery),value:"sourceDiscovery",description:"Select patched native runtime; tool availability still follows native config"},
+          {title:"Patched source (MCP discovery / project memory): "+settingStatus(desired.sourceDiscovery,launchedPolicy.sourceDiscovery),value:"sourceDiscovery",description:"Select patched runtime only; memory consent and tool permissions remain separate"},
+          {title:"Runtime presets",value:"preset",description:"Stage ordinary preferences; never enables guarded work or disclosure"},
+          ...(persistent?[{title:"Remember applied runtime on startup: "+(desired.restoreOnLaunch?"on":"off"),value:"restore",description:"Only explicitly applied ordinary settings; never scopes or grants"}]:[]),
+          {title:"Open existing guarded budget / review session",value:"guarded-native",description:"Choose an existing private N09 profile and optional N10 plan, with explicit approval"},
           {title:"Apply native runtime preferences",value:"apply-native",description:"Explicitly reopen native UI using verified source or pinned original; no session replay"},
           {title:"Runtime policy status",value:"policy-status",description:"Compare saved preferences with launcher-selected settings; not provider qualification"},
           {title:"Adaptive reasoning: "+(desired.reasoning?desired.reasoning.maxEffort+" ceiling / saved":"off / saved")+
@@ -1049,12 +1086,44 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       }else if(["metrics","memory","delegate","economy","tokenMetrics","sourceDiscovery","resourceGovernor"].includes(choice)){
         await updatePreferences(draft=>{draft[choice]=draft[choice]!==true})
         showContextMetrics=readSettings(preferences).metrics
+      }else if(choice==="preset"){
+        const preset=await select("Stage ordinary runtime preferences",[
+          {title:"Efficient native (economy + patched discovery)",value:"efficient"},
+          {title:"Pinned original (disable launcher-managed source options)",value:"original"},
+          {title:"Back",value:"back"},
+        ])
+        if(preset!=="back"){
+          await updatePreferences(draft=>{
+            draft.economy=preset==="efficient"
+            draft.sourceDiscovery=preset==="efficient"
+            draft.tokenMetrics=false
+            draft.resourceGovernor=false
+            draft.reasoning=null
+          })
+          notify("Preset staged. Apply native runtime preferences to activate.")
+        }
+      }else if(choice==="restore"){
+        if(!persistent)throw new Error("Native preference storage unavailable.")
+        if(desired.restoreOnLaunch){
+          await updatePreferences(draft=>{draft.restoreOnLaunch=false;delete draft.approvedPolicy})
+          notify("Startup restore disabled; the current runtime is unchanged.")
+        }else{
+          await confirm("Remember only ordinary runtime preferences after you explicitly apply them? "+
+            "Later ordinary CLI_OPEN launches can restore this selection; no memory grants, budget profiles, review plans, credentials or permissions are saved.")
+          await updatePreferences(draft=>{draft.restoreOnLaunch=true;delete draft.approvedPolicy})
+          notify("Startup restore staged. Apply runtime preferences to remember the selection.")
+        }
+      }else if(choice==="guarded-native"){
+        if(await guardedNativeMenu())return
       }else if(choice==="policy-status"){
         const next=nativePolicy(desired)
         await dialog.alert({title:"Native runtime policy",message:
           "Launcher-selected: "+JSON.stringify(launchedPolicy)+"\nRuntime route: "+
           (Object.values(launchedPolicy).some(Boolean)?"patched source (progressive discovery available)":"pinned original")+
           "\nSaved for explicit apply: "+JSON.stringify(next)+
+          "\nStartup restore: "+(desired.restoreOnLaunch?JSON.stringify(approvedNativePolicy(preferences.approvedPolicy)??"awaiting explicit apply"):"off")+
+          "\nProject memory: "+(config.memoryConsentDir?"scoped consent available in a local session":"local draft only")+
+          "\nN09/N07/N10: separate guarded profile/plan; no authority in ordinary mode."+
           "\nThese are launch settings, not verified provider support, permission grants or measured savings. "+
           "Any source policy selects the verified patched runtime; native Code Mode permission and MCP configuration remain authoritative. "+
           "Automatic reasoning uses declared variants only for the exact selected model, with no extra classifier call; unsupported and manual variants stay native."})
@@ -1092,15 +1161,24 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         await show("Native context fragment — not applied",await run(["native-context-config"]))
       }else if(choice==="apply-native"){
         const next=nativePolicy(readSettings(preferences))
-        const observation=nativeSessionObservation(context)
-        if(observation.status==="observed" && (observation.activity!=="idle" || observation.cachedPending!==0))
-          throw new Error("Finish or cancel active native work before changing runtime policy.")
-        if(observation.status==="unavailable" || (observation.status==="no-active-session" &&
-            context.ui.router?.current?.()?.type!=="home"))
-          throw new Error("Native session state unavailable; return to the native home screen.")
+        const route=idleNativeRoute()
+        const restore=readSettings(preferences).restoreOnLaunch
         await confirm("Reopen the native TUI with "+JSON.stringify(next)+
+          (restore?" and remember this applied selection for future ordinary launches":"")+
           "? Finish other active work first. Any selected source option requires the prepared exact-pin candidate. "+
           "This action does not submit a prompt, replay a selected session or log in. Normal native startup behavior and permissions remain unchanged.")
+        if(!sameRoute(route,idleNativeRoute()) || JSON.stringify(nativePolicy(preferences))!==JSON.stringify(next) ||
+            readSettings(preferences).restoreOnLaunch!==restore)
+          throw new Error("Native state or staged preferences changed; no runtime handoff.")
+        if(persistent){
+          await updatePreferences(draft=>{
+            if(JSON.stringify(nativePolicy(draft))!==JSON.stringify(next) || readSettings(draft).restoreOnLaunch!==restore)
+              throw new Error("Saved preferences changed; no runtime handoff.")
+            if(restore)draft.approvedPolicy=next
+            else delete draft.approvedPolicy
+          })
+        }
+        if(!sameRoute(route,idleNativeRoute()))throw new Error("Session changed; no runtime handoff.")
         handoff(config,{action:"native-policy",...next,approved:true},context)
         return
       }else if(["accountRequests","accountSeconds","accountOutput"].includes(choice)){

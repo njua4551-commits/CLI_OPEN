@@ -75,6 +75,55 @@ class NativeSettingsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 TUI["apply_native_policy"](options, {**request(), "reasoning": bad})
 
+    def test_restore_only_explicitly_applied_ordinary_policy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            project = root / "project"
+            project.mkdir()
+            path = root / "state/opencode/latest/tui/plugin.cli-open.control-center.preferences-v1.json"
+            path.parent.mkdir(parents=True)
+            env = {"HOME": folder, "XDG_STATE_HOME": str(root / "state")}
+            options = SimpleNamespace(session_id="ses_fixture", continue_session=False)
+            restore = TUI["restore_native_policy"]
+            def save(value):
+                path.write_text(json.dumps(value))
+            policy = {"economy": True, "tokenMetrics": False, "sourceDiscovery": True}
+            save({"economy": True, "restoreOnLaunch": True})
+            self.assertIs(restore(options, project, env), options)
+            save({"restoreOnLaunch": True, "approvedPolicy": policy, "economy": False})
+            selected = restore(options, project, env)
+            self.assertEqual(TUI["native_policy_selection"](selected), policy)
+            self.assertEqual(selected.session_id, "ses_fixture")
+            self.assertIs(restore(options, project, dict(env, OPENCODE_TUI_CHANNEL="other")), options)
+            explicit = SimpleNamespace(native_token_metrics=True)
+            self.assertIs(restore(explicit, project, env), explicit)
+            scoped = SimpleNamespace(native_budget_profile=Path("private"))
+            self.assertIs(restore(scoped, project, env), scoped)
+            save({"restoreOnLaunch": True, "approvedPolicy": {**policy, "budgetProfile": "/private"}})
+            self.assertIs(restore(options, project, env), options)
+            save({"restoreOnLaunch": False, "approvedPolicy": policy})
+            self.assertIs(restore(options, project, env), options)
+            save({"restoreOnLaunch": True, "approvedPolicy": policy})
+            path.chmod(0o666)
+            self.assertIs(restore(options, project, env), options)
+
+    def test_guarded_selection_does_not_restore_or_mint_authority(self):
+        options = SimpleNamespace(native_token_economy=True, native_resource_governor=True)
+        data = {"action": "guarded-native", "session": "ses_fixture", "budgetProfile": "/private/profile.json",
+                "reviewPlan": "/private/review.json", "approved": True}
+        select = TUI["guarded_policy_selection"]
+        selected = select(options, data)
+        self.assertEqual(selected.session_id, "ses_fixture")
+        self.assertEqual(selected.native_budget_profile, Path("/private/profile.json"))
+        self.assertEqual(selected.native_review_plan, Path("/private/review.json"))
+        self.assertFalse(any(TUI["native_policy_selection"](selected).values()))
+        for bad in ({**data, "approved": False}, {**data, "budgetProfile": "relative"},
+                    {**data, "session": "--continue"}, {**data, "max_children": 3}):
+            with self.assertRaises(ValueError):
+                select(options, bad)
+        with self.assertRaises(ValueError):
+            select(SimpleNamespace(native_budget_profile=Path("/other")), data)
+
     def test_account_settings_cannot_increase_operator_bound_or_forge_types(self):
         options = SimpleNamespace(native_session_requests=4, native_session_seconds=200,
                                   native_session_output_tokens=4096)

@@ -113,6 +113,10 @@ def native_extension_environment(root, project, reports, profile, environ, *, sh
     explicitly authorized and independently isolated.
     """
     env = dict(environ)
+    # The official release is channel "latest"; source execution defaults to
+    # "local". Use the same native storage namespace for ordinary CLI_OPEN
+    # launches, honoring any explicit operator channel.
+    env.setdefault("OPENCODE_TUI_CHANNEL", "latest")
     home = Path(env["HOME"]).resolve()
     config_dir = Path(env.get("OPENCODE_CONFIG_DIR") or
                       (Path(env.get("XDG_CONFIG_HOME") or home/".config")/"opencode"))
@@ -426,6 +430,97 @@ def apply_native_policy(options, data):
     return selected
 
 
+def restore_native_policy(options, project, environ):
+    """Read only the pinned native UI's explicitly applied launch preferences.
+
+    Native storage remains the sole writer. Never restore scopes, consent,
+    credentials, review plans or N09 admissions. Explicit launch choices win.
+    """
+    import re
+    import stat
+    if any(native_policy_selection(options).values()):
+        return options
+    if (any(getattr(options, flag, None) for flag in (
+            "native_only", "native_release_archive", "native_budget_profile", "native_review_plan",
+            "native_selected_skill", "native_account_composer", "native_composer",
+            "local_profile", "profile", "account_menu", "preview_chat_page"))
+            or any(name in environ for name in ("CLI_OPEN_N09_PROFILE", "CLI_OPEN_N10_HOST",
+                                                "CLI_OPEN_N11_SNAPSHOT", "CLI_OPEN_N04_HOST"))):
+        return options
+    channel = environ.get("OPENCODE_TUI_CHANNEL", "latest")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", channel):
+        return options
+    home = environ.get("HOME")
+    if not home or not Path(home).is_absolute():
+        return options
+    state = Path(environ.get("XDG_STATE_HOME") or Path(home) / ".local/state")
+    if not state.is_absolute():
+        return options
+    file = state / "opencode" / channel / "tui/plugin.cli-open.control-center.preferences-v1.json"
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate native preference field")
+            result[key] = value
+        return result
+    try:
+        parent = file.parent.resolve(strict=True)
+        if parent != file.parent or parent.is_relative_to(Path(project).resolve()) or parent.is_relative_to(ROOT):
+            return options
+        info = parent.stat()
+        if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            return options
+        fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or info.st_nlink != 1 or info.st_mode & 0o022 or not 2 <= info.st_size <= 16384):
+                return options
+            raw = stream.read(16385)
+            if len(raw) != info.st_size:
+                return options
+        value = json.loads(raw, object_pairs_hook=unique)
+        if not isinstance(value, dict) or value.get("restoreOnLaunch") is not True:
+            return options
+        policy = value.get("approvedPolicy")
+        if (not isinstance(policy, dict) or "action" in policy or "approved" in policy):
+            return options
+        selected = apply_native_policy(options, {**policy, "action": "native-policy", "approved": True})
+        # These are the operator's fresh launch arguments, not a replay.
+        selected.continue_session = getattr(options, "continue_session", False)
+        selected.session_id = getattr(options, "session_id", None)
+        return selected
+    except (OSError, ValueError, TypeError, RecursionError):
+        # Corrupt or unavailable preferences never grant capabilities.
+        return options
+
+
+def guarded_policy_selection(options, data):
+    """Translate a one-shot ordinary UI handoff into the existing N09 launch."""
+    import re
+    fields = {"action", "session", "budgetProfile", "reviewPlan", "approved"}
+    if (not isinstance(data, dict) or set(data) != fields or data["action"] != "guarded-native"
+            or data["approved"] is not True or not isinstance(data["session"], str)
+            or not re.fullmatch(r"ses_[A-Za-z0-9_-]{1,128}", data["session"])):
+        raise ValueError("Invalid guarded native handoff.")
+    for key in ("budgetProfile", "reviewPlan"):
+        value = data[key]
+        if value is None and key == "reviewPlan":
+            continue
+        if (not isinstance(value, str) or not 1 <= len(value) <= 4096
+                or "\0" in value or not Path(value).is_absolute()):
+            raise ValueError("Guarded handoff requires explicit absolute private profile paths.")
+    selected = apply_native_policy(options, {"action": "native-policy", "approved": True,
+                  "economy": False, "tokenMetrics": False, "sourceDiscovery": False})
+    selected.native_budget_profile = Path(data["budgetProfile"])
+    selected.native_review_plan = Path(data["reviewPlan"]) if data["reviewPlan"] is not None else None
+    selected.session_id = data["session"]
+    # Existing N09/N10 launch checks exact profile, project, session, target,
+    # permissions, private plan and budget; no new profile or grant is minted.
+    return selected
+
+
 def account_limit_ceiling(options):
     defaults = (("requests", "native_session_requests", 1, 8, 8),
                 ("seconds", "native_session_seconds", 1, 300, 300),
@@ -482,6 +577,11 @@ def account_menu(options,check_runtime,binary,project,profile,home,workspace,rep
     # No silent login or inference. The launcher may reopen after explicit
     # login; a normal TUI exit exits the supervisor.
     current = SimpleNamespace(**vars(options))
+    if native:
+        restored = restore_native_policy(current, project, os.environ)
+        if restored is not current:
+            print("CLI_OPEN: restored explicitly applied ordinary runtime preferences.", file=sys.stderr)
+        current = restored
     for index in range(4):
         if native:
             policy = native_policy_selection(current)
@@ -514,6 +614,10 @@ def account_menu(options,check_runtime,binary,project,profile,home,workspace,rep
                 raise ValueError("Runtime policy changes require the ordinary native launcher.")
             current = apply_native_policy(current, data)
             continue
+        if isinstance(data, dict) and data.get("action") == "guarded-native":
+            if not native:
+                raise ValueError("Guarded native selection requires the ordinary native launcher.")
+            return launch(guarded_policy_selection(current, data), check_runtime)
         if data=={"action":"login"}:
             try:
                 auth["invoke"](SimpleNamespace(command="chatgpt-login",profile=profile,seconds=300))
