@@ -1,6 +1,6 @@
 # CLI_OPEN current checkpoint
 
-Base `f8a212c`. Release verdict **NO-GO for full N01–N18 integration**. The ordinary TUI is ready for the observed read-only workflow. Use [CONTINUAR.md](CONTINUAR.md) for the remaining work.
+Base `433b8fb`. Release verdict **NO-GO for full N01–N18 integration**. The ordinary TUI is ready for the observed read-only workflow. Use [CONTINUAR.md](CONTINUAR.md) for the remaining work.
 
 ## Verified on the CachyOS Linux x86_64 workstation
 
@@ -18,7 +18,7 @@ The [real N09 OpenRouter checks](docs/PRUEBAS.md#n09-real-openrouter-rate-limit-
 See the [focused N07, N09 and N10 recheck](docs/PRUEBAS.md#n07-n09-and-n10-focused-recheck).
 
 - **N09:** complete a guarded TUI turn and cancellation/reopen with a compatible provider. The pinned OpenAI plugin documents that ChatGPT OAuth rejects requested output limits, while N09 requires a positive cap in the final request. Keep admission fail-closed. No real ChatGPT OAuth request was made for N09.
-- **N10:** verify the combined `/n10-review` to real-worker path. Automatic correction is still pending. **N07:** automatic delegation stays gated on durable parent/child limits and cancellation/recovery.
+- **N10:** a real OpenRouter proposal passed the native command and real Bubblewrap worker under N09. Interactive `/n10-review` and automatic correction remain unverified. **N07:** automatic delegation stays gated on durable parent/child limits and cancellation/recovery.
 - See the [local evidence and remaining requirements](docs/PRUEBAS.md#n01n18-local-follow-up) and [mandatory contract](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre).
 
 CI [46847376377](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46847376377) passed for `50fd113`. Run results for a published checkpoint must be matched to that commit. Earlier checkpoints remain in [Git history](https://github.com/njua4551-commits/CLI_OPEN/blob/54599a2/ESTADO.md).

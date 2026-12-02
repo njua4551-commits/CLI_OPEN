@@ -1,5 +1,9 @@
 # Pruebas y evidencia
 
+## N10 live OpenRouter proposal and native review
+
+Base `433b8fb`, source pin `c0ad18b`. In a disposable Git repository, the native API registered a linked worktree and a fresh OpenRouter session. The exact free Liquid model returned the allowlisted text `42` with one settled N09 reservation (4,873 request bytes, 192-token output cap, 1,047 input and 55 output tokens reported). The harness bound that text to the approved candidate digest and a fixed validator, then invoked the private native command ID used by `/n10-review`. The real Bubblewrap worker passed, the N09 effect settled complete, and Git refs and original worktree files remained untouched. An earlier 96-token proposal hit the output limit, and a separate trial using the visible slash command name in the server API returned 404. Neither trial was treated as successful N10 evidence. The final test verified the server command and real worker together; interactive TUI invocation and automatic correction were not tested. Automatic N07 remains blocked by policy.
+
 ## N07 and N10 follow-up on the OpenRouter checkpoint
 
 On base `f8a212c`, the delegation policy test passed, along with four durable family-budget tests and four pinned native effect/ancestry fixtures. These verify the manual policy and relevant shared admission primitives. They do not run automatic delegation, which still denies by design. Four N10 native command/Job fixtures passed, and its independent real Bubblewrap validation passed in 5.266 seconds. The combined interactive TUI and real worker path remains open. No additional provider requests were made for N07 or N10.
