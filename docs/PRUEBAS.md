@@ -1,5 +1,11 @@
 # Pruebas y evidencia
 
+## R4 native text budget settlement and visible output limits
+
+Parent `d09c6a88abd5d6d0e55d887e0c621e1cf3d8bdb6`: [CI 46776933152](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46776933152) completed successfully in all three profiles. Operator/Freebuff reported a real Qwen native text turn (410 input, 74 output, 256 originally reserved, one dispatch, no observed retry) and a migration-status 403; these local observations are historical reports, not independently repeated here. New exact-head CI and terminal acceptance pending.
+
+New regressions in `tests/test_interactive_gateway.py`: short complex prompts retain configured ceiling, length result remains marked, invalid over-limit completion cannot release a reservation, validated settlement returns only unused tokens, failed reservation remains held. `tests/fase6-interactive.py`: native migration GET status, POST denial, exact reported/held counts for synthetic successful and failed turns, no extra upstream dispatch. No tests executed locally in this connector editing environment. Retest all three CI profiles and visual warning in original terminal before qualification.
+
 ## R4 local readiness and terminal retry policy
 
 Operator screenshot confirms native session, prompt admission and budget display; upstream connection refused and native retry loop observed. New synthetic fixture checks metadata-only readiness, successful first turn, upstream 503 on second turn, terminal wait and blocked ledger without additional upstream requests. Exact-head CI pending; no real inference or local execution claimed here.

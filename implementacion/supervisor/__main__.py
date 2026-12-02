@@ -130,6 +130,7 @@ def doctor():
             "supervised_pair_device": False,
             "remote_connection_started": False,
             "native_composer_supervised": False,
+            "native_composer_candidate": "opt-in-local-text; synthetic and prior operator real-turn evidence; current runtime qualification required",
         },
         "capabilities": {"execute": False, "write": False, "remote": False},
     }
@@ -205,9 +206,9 @@ def main(argv=None, *, local_stage=False):
     tui_mode = tui.add_mutually_exclusive_group()
     tui_mode.add_argument("--preview-chat-page", action="store_true", help="Opt in to the experimental local conversation page; original OpenCode UI is the default")
     tui_mode.add_argument("--native-composer", action="store_true", help="Experimental guarded native text composer; requires a fixed local profile")
-    tui.add_argument("--native-session-seconds", type=int, default=300, help="Native candidate lifetime (maximum 300 seconds)")
+    tui.add_argument("--native-session-seconds", type=int, default=300, help="Native candidate admission lifetime (default 300, maximum 1800 seconds)")
     tui.add_argument("--native-session-requests", type=int, default=16, help="Cumulative model dispatch limit")
-    tui.add_argument("--native-session-output-tokens", type=int, default=8192, help="Cumulative reserved output tokens")
+    tui.add_argument("--native-session-output-tokens", type=int, default=8192, help="Cumulative output budget (reported completed usage plus unresolved reservations)")
     tui.add_argument("--show-context-metrics", action="store_true", help="Show optional context diagnostics in this TUI session")
     chat_login = commands.add_parser("chatgpt-login", help="Connect a dedicated native ChatGPT OAuth profile")
     chat_login.add_argument("--profile", type=Path, required=True)

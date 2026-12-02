@@ -19,11 +19,16 @@ export function registerInteractiveStatus(context:any) {
       if(v.version!==1 || v.scope!=="text" || v.session!==config.session ||
           v.model!==config.model || !states.has(v.state)) throw new Error("invalid status")
       const state=typeof v.expires==="number" && Date.now()/1000>=v.expires?"expired":v.state
-      const budget=validPair(v.requests)&&validPair(v.output_reserved)
-        ? " · "+v.requests.join("/")+" req · "+v.output_reserved.join("/")+" output reserved"
+      const budget=validPair(v.requests)&&validPair(v.output_charged)&&
+        Number.isSafeInteger(v.output_measured)&&v.output_measured>=0&&
+        Number.isSafeInteger(v.output_held)&&v.output_held>=0&&
+        v.output_measured+v.output_held===v.output_charged[0]
+        ? " · "+v.requests.join("/")+" req · "+v.output_charged.join("/")+
+          " output ("+v.output_measured+" reported + "+v.output_held+" held)"
         : " · budget unavailable"
-      return config.model+" · text only"+budget+" · "+state
-    } catch { return config.model+" · text only · budget unavailable" }
+      return {label:config.model+" · candidate · text only"+budget+" · "+state,
+        truncated:v.last_truncated===true}
+    } catch { return {label:config.model+" · candidate · text only · budget unavailable",truncated:false} }
   }
   function Status() {
     const [label,setLabel]=createSignal(read())
@@ -31,7 +36,12 @@ export function registerInteractiveStatus(context:any) {
       const timer=setInterval(()=>setLabel(read()),1000)
       onCleanup(()=>clearInterval(timer))
     })
-    return <text fg={context.theme.text.muted} wrapMode="none" flexShrink={1}>{label()}</text>
+    return <box flexDirection="column" flexShrink={1}>
+      <Show when={label().truncated}>
+        <text fg={context.theme.text.muted}>Warning: last response reached its output limit; it may be incomplete.</text>
+      </Show>
+      <text fg={context.theme.text.muted} wrapMode="none" flexShrink={1}>{label().label}</text>
+    </box>
   }
   // Append rather than replace: native errors, approval and usage indicators
   // remain owned by the original TUI.

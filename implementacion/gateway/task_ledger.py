@@ -195,6 +195,11 @@ class Ledger:
             """)
             if self.interactive:
                 db.execute("CREATE TABLE interactive_request (digest TEXT PRIMARY KEY NOT NULL)")
+                # Only a fully validated SSE settlement can release unused output.
+                db.execute("""CREATE TABLE interactive_completion (
+                    operation INTEGER PRIMARY KEY REFERENCES operation(id),
+                    finish_reason TEXT NOT NULL CHECK(finish_reason IN ('stop','length'))
+                )""")
             db.execute("INSERT INTO task VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
                        (identity, *settings, seconds, now, now + seconds))
             if owner is not None:
@@ -249,6 +254,19 @@ class Ledger:
 
     @staticmethod
     def reserved(db):
+        # Keep historical/noninteractive accounting unchanged. For fresh
+        # interactive ledgers, complete validated usage replaces the held cap;
+        # missing, inconsistent, failed and uncertain outcomes retain it.
+        if db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='interactive_completion'").fetchone():
+            return db.execute("""
+                SELECT count(*), coalesce(sum(input_bytes), 0),
+                       coalesce(sum(CASE WHEN o.status='complete'
+                           AND c.operation IS NOT NULL
+                           AND typeof(o.completion_tokens)='integer'
+                           AND o.completion_tokens BETWEEN 0 AND o.output_limit
+                           THEN o.completion_tokens ELSE o.output_limit END), 0)
+                FROM operation o LEFT JOIN interactive_completion c ON c.operation=o.id
+            """).fetchone()
         return db.execute("""
             SELECT count(*), coalesce(sum(input_bytes), 0), coalesce(sum(output_limit), 0)
             FROM operation
@@ -299,8 +317,19 @@ class Ledger:
                 (size, tokens),
             ).lastrowid
 
-    def finish(self, operation, status, usage):
+    def finish(self, operation, status, usage, *, finish_reason=None):
         with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if self.interactive and status == "complete":
+                row = db.execute("SELECT output_limit FROM operation WHERE id=? AND status='reserved'",
+                                 (operation,)).fetchone()
+                if (row is None or finish_reason not in ("stop", "length")
+                        or len(usage) != 2 or any(type(n) is not int or not 0 <= n < 2**31 for n in usage)
+                        or usage[1] > row[0]):
+                    raise ValueError("interactive completion has no validated usage")
+                db.execute("INSERT INTO interactive_completion VALUES (?, ?)", (operation, finish_reason))
+            elif finish_reason is not None:
+                raise ValueError("unexpected interactive terminal reason")
             if db.execute(
                 """UPDATE operation SET status = ?, prompt_tokens = ?, completion_tokens = ?
                    WHERE id = ? AND status = 'reserved'""", (status, *usage, operation)

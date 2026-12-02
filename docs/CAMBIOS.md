@@ -1,5 +1,13 @@
 # Cambios
 
+## R4 native text budget settlement and visible output limits
+
+- Remove the text-length output heuristic and recognize explicit length termination without treating validated usage as a failure.
+- Settle fresh interactive reservations transactionally against verified provider usage; preserve original caps for evidence and retain failed/uncertain reservations.
+- Report charged, reported and held output in native footer; visibly mark candidate and last truncated reply.
+- Admit only the native read-only V1 status GET in the authenticated host; test that POST remains denied.
+- Allow explicit local interactive admission lifetime up to 1800 seconds, clarify doctor and README; no SDK update or inference.
+
 ## R4 local readiness and terminal retry policy
 
 - Check local model catalog at startup, fail before opening a new interactive lease if unavailable or mismatched.

@@ -48,7 +48,8 @@ class InteractiveProjection(unittest.TestCase):
         self.assertEqual(out["messages"][-1], messages[-1])
         self.assertIn("omitted", out["messages"][1]["content"])
         self.assertNotIn({"role": "user", "content": "q0"}, out["messages"])
-        self.assertEqual(out["max_tokens"], 256)
+        self.assertEqual(out["max_tokens"], 512)
+        self.assertEqual(POLICY["project"](request([{"role":"user","content":"Explain database normalization in detail."}]), "fixture",512)["max_tokens"],512)
         self.assertEqual(out["stream_options"], {"include_usage": True})
         self.assertIs(out["store"], False)
         self.assertEqual(POLICY["project"](request([{"role":"user", "content":"x"*200}]), "fixture", 512)["max_tokens"], 512)
@@ -78,6 +79,13 @@ class InteractiveStream(unittest.TestCase):
                       "usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}})
         self.assertEqual(self.relay(data), ("complete", (3,2), data))
 
+    def test_length_is_valid_usage_but_marked_truncated(self):
+        guard = POLICY["StreamGuard"]("fixture", 10)
+        guard.observe(chunk({"content":"partial"}))
+        guard.observe(chunk({}, "length", usage={"prompt_tokens":3,"completion_tokens":10}))
+        self.assertEqual(guard.finish(),(3,10))
+        self.assertEqual(guard.finish_reason,"length")
+
     def test_missing_usage_tool_delta_overbudget_and_frame_rejected(self):
         bad = [
             frames(chunk({"content":"partial"})),
@@ -105,7 +113,14 @@ class InteractiveLedger(unittest.TestCase):
                 one = state.reserve(100, 10, request_key="a"*64, denied=denied)
                 with self.assertRaisesRegex(ValueError, "unresolved_operation"):
                     state.reserve(100, 10, request_key="b"*64, denied=denied)
-                state.finish(one, "complete", (3,2))
+                with self.assertRaises(ValueError):
+                    state.finish(one, "complete", (3,11), finish_reason="stop")
+                with state.connection() as db:
+                    self.assertEqual(state.reserved(db), (1,100,10))
+                state.finish(one, "complete", (3,2), finish_reason="length")
+                with state.connection() as db:
+                    self.assertEqual(state.reserved(db), (1,100,2))
+                    self.assertEqual(db.execute("SELECT finish_reason FROM interactive_completion").fetchone(),("length",))
                 with self.assertRaisesRegex(ValueError, "duplicate_request"):
                     state.reserve(100, 10, request_key="a"*64, denied=denied)
                 two = state.reserve(100, 10, request_key="b"*64, denied=denied)
@@ -113,7 +128,7 @@ class InteractiveLedger(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unresolved_operation"):
                     state.reserve(100, 10, request_key="c"*64, denied=denied)
                 with state.connection() as db:
-                    self.assertEqual(state.reserved(db), (2,200,20))
+                    self.assertEqual(state.reserved(db), (2,200,12))
             with self.assertRaises(ValueError):
                 with ledger.open(path, "fixture", (3,65536,1024,"fixture|interactive",8080),30,
                                  owner=("ses_fixture","wrk_fixture"), credential=b"rotated"):

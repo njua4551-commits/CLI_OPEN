@@ -1,3 +1,7 @@
+## R4 native text budget settlement and visible output limits
+
+After CI passes, use existing Qwen server and profile, original `--native-composer` command; optionally set `--native-session-seconds 1800`. Check footer charged/reported/held values and no retries; verify migration warning and length termination. Do not infer real success from synthetic tests. Next gated block: move context shaping into native extension points, connect authorized selective memory, and qualify native model variants. Parent `d09c6a88abd5d6d0e55d887e0c621e1cf3d8bdb6`: [CI 46776933152](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46776933152) completed successfully in all three profiles. Operator/Freebuff reported a real Qwen native text turn (410 input, 74 output, 256 originally reserved, one dispatch, no observed retry) and a migration-status 403; these local observations are historical reports, not independently repeated here. New exact-head CI and terminal acceptance pending.
+
 ## R4 local readiness and terminal retry policy
 
 Check configured local profile port (operator reports 8099) and curl --max-time 5 http://127.0.0.1:8099/v1/models; ensure exact qwen alias is present. Stop old TUI, leave the working model server running, and launch a fresh native-composer session after updating. If the model endpoint is unavailable, do not change pins or clear ledger. Exact-head CI and actual terminal response remain pending.

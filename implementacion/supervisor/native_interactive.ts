@@ -109,7 +109,10 @@ const readRoutes = new Set(["/api/info","/api/session","/api/session/active","/a
   "/api/experimental/job","/api/config/shell",
   // Fixed read-only startup queries used by the pinned native TUI.
   "/api/vcs","/api/config","/api/integration","/api/mcp","/api/mcp/resource",
-  "/api/reference","/api/form"])
+  "/api/reference","/api/form",
+  // The pinned handler only reads migration state from this private DB.
+  // No import, migration trigger or mutation route is admitted.
+  "/api/experimental/migration/v1"])
 const prefix="/api/session/"+sessionID
 const readSession=new Set(["","/message","/inbox","/context","/form","/permission","/diff"])
 const writes=new Set(["/prompt","/model","/agent","/interrupt","/view"])

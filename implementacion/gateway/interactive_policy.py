@@ -23,7 +23,8 @@ def project(request, model, generation_limit):
                 or not isinstance(message.get("content"), str)):
             raise ValueError("interactive non-text history denied")
         clean.append({"role": message["role"], "content": message["content"]})
-    clean = [m for m in clean if m != {"role": "system", "content": IDENTITY}]
+    clean = [m for m in clean if not (m["role"] == "system" and m["content"] in
+             (IDENTITY, IDENTITY + " Older complete conversation pairs were omitted."))]
     first = next((i for i, m in enumerate(clean) if m["role"] not in ("system", "developer")), len(clean))
     history = clean[first:]
     if not history:
@@ -38,9 +39,9 @@ def project(request, model, generation_limit):
         "messages", "tools", "tool_choice", "tool_stream", "parallel_tool_calls",
         "max_completion_tokens", "reasoning_effort", "stream_options"}}
     out["messages"] = [*clean[:first], {"role": "system", "content": identity}, *history]
-    # This adjusts a token ceiling, not a verified model reasoning variant.
-    adaptive = 256 if regular and len(history[-1]["content"].encode("utf-8")) <= 160 else generation_limit
-    out["max_tokens"] = min(request["max_tokens"], generation_limit, adaptive)
+    # Short questions can demand long answers. Respect the configured
+    # native limit; do not infer reasoning effort from character count.
+    out["max_tokens"] = min(request["max_tokens"], generation_limit)
     out["store"] = False
     out["stream_options"] = {"include_usage": True}
     return out
@@ -60,6 +61,7 @@ class StreamGuard:
         self.output_limit = output_limit
         self.stream_id = None
         self.terminal = False
+        self.finish_reason = None
         self.usage = None
         self.content = False
 
@@ -95,6 +97,7 @@ class StreamGuard:
                 if finish not in ("stop", "length"):
                     raise ValueError("interactive invalid terminal reason")
                 self.terminal = True
+                self.finish_reason = finish
         elif not self.terminal or chunk.get("usage") is None:
             raise ValueError("interactive unexpected empty choice")
         usage = chunk.get("usage")

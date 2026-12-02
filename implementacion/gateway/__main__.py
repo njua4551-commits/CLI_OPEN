@@ -601,18 +601,22 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
 
                     try:
                         pending = bytearray() if interactive is not None else None
+                        guard = interactive["StreamGuard"](model, tokens) if interactive else None
                         outcome, usage = complete_streaming(
                             port, model, request, pending.extend if pending is not None else sink,
                             self.connection, require_done=task is not None,
                             responses=responses, payload=payload,
                             **({"remote": remote} if remote is not None else {}),
-                            **({"text_guard": interactive["StreamGuard"](model, tokens)} if interactive else {}),
+                            **({"text_guard": guard} if guard is not None else {}),
                         )
                         if pending is not None and outcome == "complete":
                             # Release no provider bytes before validation and durable settlement.
-                            task.ledger.finish(operation, outcome, usage)
+                            task.ledger.finish(operation, outcome, usage, finish_reason=guard.finish_reason)
                             operation = None
                     except (Rejected, ValueError, OSError, sqlite3.Error, http.client.HTTPException, RecursionError) as exc:
+                        if interactive is not None and operation is not None:
+                            # Failed validation/settlement cannot release any reservation.
+                            outcome, usage = "failed", UNKNOWN_USAGE
                         diagnostic = str(exc) if isinstance(exc, BudgetRejected) else type(exc).__name__
                         print(f"rejected: stream/{diagnostic}", file=sys.stderr, flush=True)
                         try:
@@ -773,7 +777,7 @@ def main():
     parser.add_argument("--task-budget", type=int, nargs=3, metavar=("REQUESTS", "INPUT_BYTES", "OUTPUT_TOKENS"),
                         help="Cumulative budget for an authenticated listener (CLI_OPEN_GATEWAY_TASK_TOKEN)")
     parser.add_argument("--task-seconds", type=int, metavar="SECONDS",
-                        help="Maximum lifetime of the authenticated listener (1–300, default 120)")
+                        help="Admission lifetime (1–300; interactive local only 1–1800; default 120)")
     parser.add_argument("--task-state", type=Path, help="Private SQLite task ledger")
     parser.add_argument("--task-id", help="Verifiable persistent task identity")
     parser.add_argument("--task-owner", nargs=2, metavar=("SESSION", "WORKSPACE"),
@@ -819,7 +823,7 @@ def main():
             raise Rejected("interactive mode requires a fresh owned local text ledger")
         responses = runpy.run_path(str(Path(__file__).with_name("responses.py"))) if args.responses else None
         seconds = 120 if args.task_seconds is None else args.task_seconds
-        if args.task_seconds is not None and (args.task_budget is None or not 1 <= seconds <= 300):
+        if args.task_seconds is not None and (args.task_budget is None or not 1 <= seconds <= (1800 if args.interactive else 300)):
             raise Rejected("invalid task deadline")
         if args.task_budget is not None:
             if args.listen is None:

@@ -4,6 +4,7 @@ The upstream is a separately started loopback model; the supervisor never
 starts, reconfigures or kills an unrelated model server. No remote credentials.
 """
 from contextlib import closing, contextmanager
+from functools import lru_cache
 import base64
 import http.client
 import json
@@ -42,6 +43,11 @@ def wait_ready(child, seconds=15):
     raise ValueError("Interactive child failed readiness; no fallback started.")
 
 
+@lru_cache(maxsize=1)
+def ledger_type():
+    return runpy.run_path(str(HERE.parent / "gateway/task_ledger.py"))["Ledger"]
+
+
 def budget_status(ledger, model, session):
     """Read-only presentation; the live ledger remains the authority."""
     with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True, timeout=0.2)) as db:
@@ -51,17 +57,26 @@ def budget_status(ledger, model, session):
             if len(limits) != 1:
                 raise ValueError("Invalid interactive ledger")
             requests, size, tokens, expires, closed = limits[0]
-            used, input_bytes, output_tokens, pending, failed = db.execute("""
-                SELECT count(*),coalesce(sum(input_bytes),0),coalesce(sum(output_limit),0),
-                       coalesce(sum(status='reserved'),0),
-                       coalesce(sum(status NOT IN ('reserved','complete')),0) FROM operation
+            # Use the same accounting predicate as gateway admission.
+            used, input_bytes, output_tokens = ledger_type().reserved(db)
+            measured, held, pending, failed = db.execute("""
+                SELECT coalesce(sum(CASE WHEN o.status='complete' AND c.operation IS NOT NULL
+                           THEN o.completion_tokens ELSE 0 END),0),
+                       coalesce(sum(CASE WHEN o.status!='complete' OR c.operation IS NULL
+                           THEN o.output_limit ELSE 0 END),0),
+                       coalesce(sum(o.status='reserved'),0),
+                       coalesce(sum(o.status NOT IN ('reserved','complete')),0)
+                FROM operation o LEFT JOIN interactive_completion c ON c.operation=o.id
             """).fetchone()
+            last = db.execute("SELECT finish_reason FROM interactive_completion ORDER BY operation DESC LIMIT 1").fetchone()
+            truncated = last == ("length",)
     state = ("expired" if time.time() >= expires else "closed" if closed else
              "blocked" if failed else "pending" if pending else
              "exhausted" if used >= requests or input_bytes >= size or output_tokens >= tokens else "active")
     return {"version": 1, "session": session, "model": model, "scope": "text",
             "state": state, "expires": expires, "requests": [used, requests],
-            "input_bytes": [input_bytes, size], "output_reserved": [output_tokens, tokens]}
+            "input_bytes": [input_bytes, size], "output_charged": [output_tokens, tokens],
+            "output_measured": measured, "output_held": held, "last_truncated": truncated}
 
 
 def publish_status(ledger, target, model, session, *, closed=False):
@@ -148,8 +163,8 @@ def open_session(root, home, workspace, reports, binding, options):
     seconds = getattr(options, "native_session_seconds", 300)
     requests = getattr(options, "native_session_requests", 16)
     output = getattr(options, "native_session_output_tokens", 8192)
-    if type(seconds) is not int or not 1 <= seconds <= 300:
-        raise ValueError("Interactive lifetime must be between 1 and 300 seconds.")
+    if type(seconds) is not int or not 1 <= seconds <= 1800:
+        raise ValueError("Interactive admission lifetime must be between 1 and 1800 seconds.")
     budgets = runpy.run_path(str(HERE / "text_budgets.py"))
     budget = budgets["native_budget"](SimpleNamespace(
         budget_profile="normal", max_requests=requests, max_output_tokens=output,

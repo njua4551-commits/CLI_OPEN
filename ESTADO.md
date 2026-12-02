@@ -1,3 +1,9 @@
+## R4 native text budget settlement and visible output limits
+
+Parent `d09c6a88abd5d6d0e55d887e0c621e1cf3d8bdb6`: [CI 46776933152](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46776933152) completed successfully in all three profiles. Operator/Freebuff reported a real Qwen native text turn (410 input, 74 output, 256 originally reserved, one dispatch, no observed retry) and a migration-status 403; these local observations are historical reports, not independently repeated here. New exact-head CI and terminal acceptance pending.
+
+Candidate removes 256-token heuristic, settles verified interactive usage, shows truncation and budget on original TUI, admits read-only migration status, and allows explicitly bounded longer admission. No new tool, provider or memory authority. Default mode and pinned engine unchanged. Context-policy relocation, persistent report retention and retrieval, reasoning variants, session-scoped tool activation, isolation and remote provider integration remain pending; do not advance their gates until regression evidence is available.
+
 ## R4 local readiness and terminal retry policy
 
 Real terminal now reaches native session and gateway. First dispatch failed with ConnectionRefusedError; second prompt produced repeated unresolved_operation retries. Candidate adds bounded local catalog preflight and explicit native no-retry hook, plus structured HTTP failure before SSE replay. Reservations remain fail-closed. Actual upstream availability and real model response remain unverified.

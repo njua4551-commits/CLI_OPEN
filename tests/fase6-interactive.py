@@ -91,6 +91,9 @@ def main():
                                  "/api/mcp/resource","/api/reference","/api/form"):
                     code,data=call(lease,"GET",endpoint+"?"+urlencode({"location[directory]":str(workspace)}))
                     assert code==200,(endpoint,code,data[:500])
+                code,data=call(lease,"GET","/api/experimental/migration/v1")
+                assert code==200 and json.loads(data)["status"]=="completed",(code,data[:500])
+                assert call(lease,"POST","/api/experimental/migration/v1",{})[0]==403
                 assert call(lease,"GET","/api/session?directory=%2Fetc")[0]==403
                 for method,path,body in [
                     ("POST",route+"/shell",{"command":"fixture"}),
@@ -118,6 +121,8 @@ def main():
                 assert "CLI_OPEN supervisor" in json.dumps(body["messages"])
                 state=NATIVE["budget_status"](lease.ledger,MODEL,lease.session)
                 assert state["requests"]==[1,4] and state["state"]=="active",state
+                assert state["output_charged"]==[4,2048] and state["output_measured"]==4 and state["output_held"]==0,state
+                assert state["last_truncated"] is False and body["max_tokens"]==512,state
                 # A retryable HTTP failure must end the turn, not schedule retries.
                 code,data=call(lease,"POST",route+"/prompt",{"text":"Second synthetic request."})
                 assert code==200,(code,data[:500])
@@ -127,6 +132,7 @@ def main():
                 assert code==200 and len(seen)==2,(code,len(seen))
                 state=NATIVE["budget_status"](lease.ledger,MODEL,lease.session)
                 assert state["requests"]==[2,4] and state["state"]=="blocked",state
+                assert state["output_charged"]==[516,2048] and state["output_held"]==512,state
             assert json.loads((reports/"interactive-status.json").read_text())["state"]=="closed"
         print("PASS native composer API -> authenticated persistent text gateway -> verified synthetic response; denied alternate routes")
     finally:
