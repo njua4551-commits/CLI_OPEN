@@ -1,6 +1,6 @@
 # Native integration — current handoff
 
-Latest implementation checkpoint: `a6233e46085f18b2cafd8c9e2d235ef4a2b56974` (N04 increment). This documentation update does not change the runtime. Read [CONTINUAR.md](CONTINUAR.md) for the next component, N05, and [INTEGRACION_NATIVA.md](docs/INTEGRACION_NATIVA.md) for mandatory requirements and remaining gates. Original user-provided technical research: [report at 06915aa](docs/history/INFORME_INTEGRACION_NATIVA_06915aa.txt). Verify the actual current main head and its CI before editing. No complete N03/N04 qualification is asserted.
+Latest implementation checkpoint: N05 native context plugin increment, following `4f5cbdb`. Plugin source integrated but activation and tests pending. Read [CONTINUAR.md](CONTINUAR.md) for the next component, N06, and [INTEGRACION_NATIVA.md](docs/INTEGRACION_NATIVA.md) for mandatory requirements and remaining gates. Original user-provided technical research: [report at 06915aa](docs/history/INFORME_INTEGRACION_NATIVA_06915aa.txt). Verify the actual current main head and its CI before editing. No complete N03/N04 qualification is asserted.
 
 ---
 
@@ -32,3 +32,7 @@ Ordinary CLI_OPEN now forwards explicit --continue or --session selection to the
 ## N04 — native project memory increment
 
 The native settings menu now supports explicit local retrieval/preview, save and forget using the existing private store. Draft disclosure remains manual; no automatic context injection, report copy or model dispatch. Project/session location matching rejects other projects and workspaces. Code integrated for this increment, tests added but not executed; overall N04 partial. See docs/INTEGRACION_NATIVA.md.
+
+## N05 — native context and compaction increment
+
+Native server plugin source uses pinned context/compaction/generate hooks; opt-in exact adjacent plain system text deduplication and numeric-only metrics. Read-only config generator; optional native background compaction setting. No config modified or runtime activated by editor. Tests added, not executed; N05 partial, N04 automatic memory and N09 still pending.

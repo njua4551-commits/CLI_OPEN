@@ -200,6 +200,10 @@ def main(argv=None, *, local_stage=False):
     diagnosis.add_argument("--check", action="store_true", help="Verify pinned artifacts and run a fixed namespace probe")
     diagnosis.add_argument("--require-ready", action="store_true", help="Perform checks and exit nonzero if integration prerequisites are missing")
     commands.add_parser("plan", help="Mostrar capacidades del perfil activo")
+    context_config = commands.add_parser("native-context-config", help="Print an opt-in native context config fragment; never edit config")
+    context_config.add_argument("--metrics", action="store_true", help="Enable numeric-only native hook debug metrics")
+    context_config.add_argument("--economy-compaction", action="store_true",
+                                help="Disable speculative background compaction; leave native automatic compaction unchanged")
     capabilities = commands.add_parser("capabilities", help="List the supervised capability boundary without inference")
     capabilities.add_argument("--profile", choices=("file-read", "project-read", "responses", "informational"),
                               default="file-read")
@@ -542,6 +546,13 @@ def main(argv=None, *, local_stage=False):
         print(json.dumps(report, ensure_ascii=True, indent=2))
         if options.require_ready and not report["checks"]["ready_for_integration_tests"]:
             return 1
+    elif options.command == "native-context-config":
+        package = Path(__file__).resolve().parents[1] / "native-integration/context-policy"
+        fragment = {"plugins": [{"package": str(package), "options": {
+            "optimize": True, "metrics": options.metrics}}]}
+        if options.economy_compaction:
+            fragment["compaction"] = {"background": False}
+        print(json.dumps(fragment, ensure_ascii=True, indent=2))
     elif options.command == "tui":
         try:
             return runpy.run_path(str(Path(__file__).with_name("tui.py")))["launch"](options, check_runtime)

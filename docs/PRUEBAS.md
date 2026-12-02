@@ -1,5 +1,9 @@
 # Pruebas y evidencia
 
+## N05 — native context and compaction increment
+
+Added `tests/native-context-policy.test.mjs` (opt-in, UTF-8, idempotence, metadata/cache preservation) and `tests/test_native_context_config.py` (fragment, optional economy setting), included in portable suite. No execution by editor. Native plugin loading, payload and compaction regressions still required; no external model requests or billing measurements.
+
 ## R4 native text budget settlement and visible output limits
 
 Parent `d09c6a88abd5d6d0e55d887e0c621e1cf3d8bdb6`: [CI 46776933152](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46776933152) completed successfully in all three profiles. Operator/Freebuff reported a real Qwen native text turn (410 input, 74 output, 256 originally reserved, one dispatch, no observed retry) and a migration-status 403; these local observations are historical reports, not independently repeated here. New exact-head CI and terminal acceptance pending.

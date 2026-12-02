@@ -1,5 +1,9 @@
 # Cambios
 
+## N05 — native context and compaction increment
+
+- Add opt-in native server context plugin and read-only native config fragment generator; optional background compaction economy setting. Preserve native history and metadata. Add portable regression fixtures. Activation and verification pending.
+
 ## R4 native text budget settlement and visible output limits
 
 - Remove the text-length output heuristic and recognize explicit length termination without treating validated usage as a failure.
