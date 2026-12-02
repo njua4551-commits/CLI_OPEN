@@ -1,8 +1,12 @@
 # CLI_OPEN current checkpoint
 
+## N07 guarded completion
+
+Candidate `opencode-n09-197f200232afe652`, base `cba432a`. With real OpenRouter and manual delegation, an approved Explore child and its parent both settled `succeeded`; all four N09 reservations are `complete` and the child returned `A`. A separate cancellation run left the interrupted child `uncertain` with no replay after a guarded restart. The earlier invalid-request failure was traced to an `uncertain` settlement being treated as an owner failure, which killed admission for an in-flight child; the owner client and abort path are repaired. Automatic delegation remains blocked.
+
 ## N07 guarded parent cancellation
 
-OpenRouter verified an explicitly approved child using the shared ledger, parent-triggered interruption and no ledger replay on guarded restart. A separate normal-completion trial failed with native invalid-request errors. Automatic delegation remains blocked.
+OpenRouter verified an explicitly approved child using the shared ledger, parent-triggered interruption and no ledger replay on guarded restart. The separate normal-completion path is now verified on the repaired candidate. Automatic delegation remains blocked.
 
 Guarded native Node and Fetch servers now skip automatic restart recovery. The guarded Node server also skips the automation scheduler. The new local evidence verifies cancellation of a running direct child and its retained cancellation record. Concurrent child admission and the live provider interruption gate remain open.
 

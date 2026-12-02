@@ -69,7 +69,12 @@ export async function openNativeOwner({ python, script, state, profile, timeout 
       return abort()
     active = undefined
     clearTimeout(pending.timer)
-    if (response.ok) pending.resolve(response.receipt)
+    // "uncertain" is the owner's successful settlement of an unverifiable
+    // usage; the durable cap is already held. Resolve false instead of
+    // rejecting so callers do not mistake it for a dead owner and abort
+    // unrelated in-flight admissions.
+    if (pending.settle && response.ok === false && response.error === "uncertain") pending.resolve(false)
+    else if (response.ok) pending.resolve(pending.settle ? true : response.receipt)
     else pending.reject(new Error("N09 " + response.error))
   })
 
@@ -85,7 +90,8 @@ export async function openNativeOwner({ python, script, state, profile, timeout 
     if (line.length > MAX_FRAME) return reject(new Error("N09 owner frame exceeds limit"))
     sequence++
     const timer = setTimeout(abort, timeout)
-    active = { seq, resolve, reject, timer, reserve: op.startsWith("reserve_") }
+    active = { seq, resolve, reject, timer, reserve: op.startsWith("reserve_"),
+      settle: op === "settle_request" || op === "settle_effect" }
     child.stdin.write(line, (error) => { if (error) abort() })
   })
   const call = (op, fields = {}) => {

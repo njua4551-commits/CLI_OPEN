@@ -1,5 +1,9 @@
 # Technical decisions
 
+## N07 uncertain settlement no longer aborts the owner
+
+An `uncertain` settlement is a valid terminal outcome of the durable ledger, not a client or host failure. The trusted owner client returns `false` for it; the wire guard converts `false` into its normal denial for that request but keeps the owner alive so concurrent reservations can still settle. Killing the owner is reserved for an unavailable or protocol-invalid host. This preserves fail-closed admission without replaying or retrying the uncertain request. Automatic delegation remains blocked.
+
 ## N07 guarded parent cancellation
 
 The pinned Node ServerProcess.start and ServerFetch.make installed restart continuity automatically. For N09-bound runtime startup, omit the native recovery sweep and Node automation worker and leave the ordinary path intact. This conservatively keeps parked work from being scheduled at startup. Reuse native Job cancellation and do not treat a parked session as cleared. Rollback reverts the two guarded startup conditions and restores the previous candidate; no database migration.

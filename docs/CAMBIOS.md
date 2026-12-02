@@ -1,5 +1,9 @@
 # Cambios
 
+## N07 uncertain settlement no longer aborts the owner
+
+Treat an `uncertain` settlement reply as a resolved `false` in the trusted owner client. The native wire guard fails closed when the owner reports an unsettled reservation but stops killing the owner from the abort path, so a rate-limited sibling no longer denies an in-flight child or later requests. Repair the owner regression with a concurrent reservation case and keep automatic delegation disabled.
+
 ## N07 guarded parent cancellation
 
 Disable automatic restart continuity on guarded Node and Fetch servers and skip the Node automation scheduler in guarded mode. Extend the N07 fixture to check child interruption and the persisted cancelled status.
