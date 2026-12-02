@@ -76,6 +76,8 @@ def launch(options, check_runtime):
                      if local_profile else None)
     preview_chat_page = getattr(options, "preview_chat_page", False)
     native_composer = getattr(options, "native_composer", False)
+    if getattr(options, "native_memory", False) and not native_composer:
+        raise ValueError("--native-memory requires --native-composer.")
     if native_composer and (not local_binding or preview_chat_page or profile is not None):
         raise ValueError("The native composer candidate requires --local-profile, without an account profile or parallel chat page.")
     if preview_chat_page and not local_binding:
@@ -118,7 +120,7 @@ def launch(options, check_runtime):
                 return native["launch"](ROOT, binary, home, workspace, reports, local_binding, options,
                     lambda session: launch_config(ROOT, project, home, reports, profile, local_profile, os.environ,
                         show_context_metrics=getattr(options, "show_context_metrics", False),
-                        local_binding=local_binding, native_session=session))
+                        local_binding=local_binding, native_session=session), project=project)
             env = launch_config(ROOT, project, home, reports, profile, local_profile, os.environ,
                                 show_context_metrics=getattr(options, "show_context_metrics", False),
                                 local_binding=local_binding, preview_chat_page=preview_chat_page)

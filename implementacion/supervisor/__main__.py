@@ -209,6 +209,7 @@ def main(argv=None, *, local_stage=False):
     tui.add_argument("--native-session-seconds", type=int, default=300, help="Native candidate admission lifetime (default 300, maximum 1800 seconds)")
     tui.add_argument("--native-session-requests", type=int, default=16, help="Cumulative model dispatch limit")
     tui.add_argument("--native-session-output-tokens", type=int, default=8192, help="Cumulative output budget (reported completed usage plus unresolved reservations)")
+    tui.add_argument("--native-memory", action="store_true", help="Opt in to read-only selective project memory in the local native composer")
     tui.add_argument("--show-context-metrics", action="store_true", help="Show optional context diagnostics in this TUI session")
     chat_login = commands.add_parser("chatgpt-login", help="Connect a dedicated native ChatGPT OAuth profile")
     chat_login.add_argument("--profile", type=Path, required=True)

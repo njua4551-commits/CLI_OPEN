@@ -1,6 +1,12 @@
 """Text-only interactive policy; native sessions own history, the ledger owns usage."""
 import hashlib
 import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+
 
 HISTORY_PAIRS = 8
 IDENTITY = ("CLI_OPEN supervisor: local text-only session. No files, shell, tools, "
@@ -45,6 +51,70 @@ def project(request, model, generation_limit):
     out["store"] = False
     out["stream_options"] = {"include_usage": True}
     return out
+
+
+
+# The local supervisor supplies these values only after explicit opt-in.
+# Retrieval runs in a bounded child and uses the existing persistent store.
+MEMORY_BYTES = 2048
+MEMORY_BRIDGE = """
+import json, runpy, sys
+from types import SimpleNamespace
+path, project, store = sys.argv[1:]
+memory = runpy.run_path(path)
+query = sys.stdin.read(2049)
+if len(query) > 2048:
+    raise ValueError("query exceeds limit")
+args = SimpleNamespace(project=project, store=store, query=query,
+    max_bytes=2048, with_paths=False, store_bytes=memory["DEFAULT_STORE_BYTES"])
+print(memory["encode_context"](memory["context"](args)))
+"""
+
+def memory_reader():
+    project = os.environ.get("CLI_OPEN_INTERACTIVE_MEMORY_PROJECT")
+    store = os.environ.get("CLI_OPEN_INTERACTIVE_MEMORY_STORE")
+    if not project and not store:
+        return None
+    if not project or not store or not Path(project).is_absolute() or not Path(store).is_absolute():
+        raise ValueError("invalid interactive memory binding")
+    root = Path(__file__).resolve().parents[1]
+    def retrieve(query):
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-I", "-B", "-c", MEMORY_BRIDGE,
+                 str(root / "memoria/__main__.py"), project, store],
+                input=query[:2048], encoding="utf-8", stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, timeout=5, check=True)
+            if len(proc.stdout.encode("utf-8")) > MEMORY_BYTES:
+                return None
+            return json.loads(proc.stdout)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+    return retrieve
+
+def with_memory(request, retrieve):
+    """Enrich only the outgoing latest user turn; native history stays intact."""
+    messages = request["messages"]
+    if not messages or messages[-1]["role"] != "user":
+        return request
+    query = messages[-1]["content"]
+    adapter = runpy.run_path(str(Path(__file__).resolve().parents[1] / "supervisor/context.py"))
+    if adapter["POLICY"]["looks_secret"](query):
+        return request
+    envelope = retrieve(query)
+    if envelope is None:
+        return request
+    try:
+        valid = adapter["validate_envelope"](envelope, MEMORY_BYTES)
+    except adapter["InvalidEnvelope"]:
+        return request
+    if not valid["entries"]:
+        return request
+    # No memory is promoted to system authority or persisted as conversation text.
+    # Preserve whitespace in the original message; the existing renderer strips it.
+    rendered = adapter["render_prompt"](query, valid)
+    prefix = rendered[:-len(query.strip())] if query.strip() else rendered
+    return {**request, "messages": [*messages[:-1], {**messages[-1], "content": prefix + query}]}
 
 
 def request_key(payload):

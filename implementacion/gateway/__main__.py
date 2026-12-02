@@ -506,6 +506,8 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
     interactive = (runpy.run_path(str(Path(__file__).with_name("interactive_policy.py")))
                    if task is not None and task.interactive else None)
 
+    memory = interactive["memory_reader"]() if interactive is not None else None
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -572,11 +574,15 @@ def serve(listen, port, model, task=None, responses=None, *, remote=None):
                     raise Rejected("remote model mismatch")
                 payload = serialize_request(model, request, stream=request.get("stream", False),
                                             responses=responses is not None)
+                request_key = interactive["request_key"](payload) if interactive else None
+                if memory is not None:
+                    request = interactive["with_memory"](request, memory)
+                    payload = serialize_request(model, request, stream=True)
                 if task is not None:
                     try:
                         operation = task.reserve(max(len(raw), len(payload)), tokens,
                                                  responses_body=raw if responses is not None else None,
-                                                 request_key=interactive["request_key"](payload) if interactive else None)
+                                                 request_key=request_key)
                     except BudgetRejected as exc:
                         self.close_connection = True
                         self.reply(429, json.dumps({"error": str(exc), "phase": "reservation"}).encode("ascii"),

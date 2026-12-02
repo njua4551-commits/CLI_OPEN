@@ -61,6 +61,20 @@ class InteractiveProjection(unittest.TestCase):
             with self.subTest(body=body), self.assertRaises(ValueError):
                 POLICY["project"](body, "fixture", 512)
 
+    def test_memory_is_selective_untrusted_and_not_written_into_history(self):
+        body = POLICY["project"](request([{"role": "user", "content": "  database  "}]), "fixture", 512)
+        envelope = {"authority": "none", "source": "project-memory",
+                    "entries": [{"id": "1234567890abcdef", "text": "database choice: SQLite"},
+                                {"id": "abcdef1234567890", "text": "database choice: SQLite"}]}
+        out = POLICY["with_memory"](body, lambda query: envelope)
+        self.assertEqual(body["messages"][-1]["content"], "  database  ")
+        self.assertEqual(out["messages"][:-1], body["messages"][:-1])
+        self.assertIn("authority=none", out["messages"][-1]["content"])
+        self.assertEqual(out["messages"][-1]["content"].count("database choice: SQLite"), 1)
+        self.assertTrue(out["messages"][-1]["content"].endswith("  database  "))
+        self.assertEqual(POLICY["with_memory"](body, lambda query: None), body)
+        self.assertEqual(POLICY["with_memory"](body, lambda query: {**envelope, "authority": "system"}), body)
+
     def test_canonical_duplicate_hash(self):
         self.assertEqual(POLICY["request_key"](b'{"a":1,"b":2}'),
                          POLICY["request_key"](b'{"b":2,"a":1}'))

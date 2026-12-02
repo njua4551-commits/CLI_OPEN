@@ -157,7 +157,7 @@ def confirm_upstream(port, model):
 
 
 @contextmanager
-def open_session(root, home, workspace, reports, binding, options):
+def open_session(root, home, workspace, reports, binding, options, *, project=None):
     upstream_port, model = binding
     confirm_upstream(upstream_port, model)
     seconds = getattr(options, "native_session_seconds", 300)
@@ -201,6 +201,12 @@ def open_session(root, home, workspace, reports, binding, options):
     gateway_env = {**clean_env, "CLI_OPEN_GATEWAY_TASK_TOKEN": token,
                    "CLI_OPEN_GATEWAY_TIMEOUT_SECONDS": str(min(seconds, 120)),
                    **{name: str(budget[key]) for key, name in budgets["GATEWAY_ENV"].items()}}
+    if getattr(options, "native_memory", False):
+        if project is None or not project.is_dir():
+            raise ValueError("Native memory requires an explicitly selected project.")
+        state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state").resolve()
+        gateway_env.update(CLI_OPEN_INTERACTIVE_MEMORY_PROJECT=str(project.resolve(strict=True)),
+                           CLI_OPEN_INTERACTIVE_MEMORY_STORE=str(state / "cli-open/memoria"))
     try:
         with managed(gateway_args, env=gateway_env, stdout=subprocess.PIPE, umask=0o077) as gateway:
             gateway_port = wait_ready(gateway)
@@ -228,8 +234,8 @@ def open_session(root, home, workspace, reports, binding, options):
         publish_status(ledger, status, model, session, closed=True)
 
 
-def launch(root, binary, home, workspace, reports, binding, options, ui_environment):
-    with open_session(root, home, workspace, reports, binding, options) as lease:
+def launch(root, binary, home, workspace, reports, binding, options, ui_environment, *, project=None):
+    with open_session(root, home, workspace, reports, binding, options, project=project) as lease:
         ui_env = ui_environment({"session": lease.session, "model": lease.model,
                                  "scope": "text", "status": str(lease.status)})
         # Temporary native-server lease, not a provider credential.
