@@ -215,6 +215,8 @@ def main(argv=None, *, local_stage=False):
     capabilities = commands.add_parser("capabilities", help="List the supervised capability boundary without inference")
     capabilities.add_argument("--profile", choices=("file-read", "project-read", "responses", "informational"),
                               default="file-read")
+    n09 = commands.add_parser("n09-prepare", help="Prepare the separate exact-pin N09 source candidate")
+    n09.add_argument("--install-dependencies", action="store_true", help="Explicitly install frozen upstream dependencies")
     tui = commands.add_parser("tui", help="Experimental native OpenCode TUI control center")
     tui.add_argument("--project", type=Path, default=Path.cwd())
     resume = tui.add_mutually_exclusive_group()
@@ -225,6 +227,7 @@ def main(argv=None, *, local_stage=False):
     tui_mode = tui.add_mutually_exclusive_group()
     tui_mode.add_argument("--preview-chat-page", action="store_true", help="Opt in to the experimental local conversation page; original OpenCode UI is the default")
     tui_mode.add_argument("--native-composer", action="store_true", help="Experimental guarded native text composer; requires a fixed local profile")
+    tui_mode.add_argument("--native-budget-profile", type=Path, help="Opt in to the N09 private native budget candidate")
     tui_mode.add_argument("--native-only", action="store_true",
                           help="Launch pinned OpenCode unchanged, without CLI_OPEN extensions")
     tui_mode.add_argument("--account-menu", action="store_true",
@@ -576,6 +579,13 @@ def main(argv=None, *, local_stage=False):
         if options.economy_compaction:
             fragment["compaction"] = {"background": False}
         print(json.dumps(fragment, ensure_ascii=True, indent=2))
+    elif options.command == "n09-prepare":
+        try:
+            runpy.run_path(str(Path(__file__).resolve().parents[1] / "native-integration/n09/runtime.py"))["prepare"](install_dependencies=options.install_dependencies)
+            return 0
+        except (OSError, ValueError, subprocess.SubprocessError):
+            print("BLOCKED: N09 candidate preparation failed; original engine unchanged", file=sys.stderr)
+            return 1
     elif options.command == "tui":
         try:
             return runpy.run_path(str(Path(__file__).with_name("tui.py")))["launch"](options, check_runtime)

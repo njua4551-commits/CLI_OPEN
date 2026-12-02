@@ -1,0 +1,148 @@
+"""Explicit N09 source-runtime candidate; never replace the official pinned binary.
+
+The Git index used to derive the expected patched tree is private and temporary.
+This checks project-owned source and the upstream lock, not arbitrary changes in
+installed/ignored dependencies or a compromised local operating system.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import stat
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[3]
+PINS = json.loads((ROOT / "implementacion/pins.json").read_text(encoding="utf-8"))
+PATCHES = tuple(ROOT / "implementacion/native-integration" / name for name in (
+    "n09-tool-admission.patch", "n09-wire-admission.patch", "n09-host-admission.patch"))
+SDK = ROOT / ".fase1/opencode"
+CANDIDATE = ROOT / ".fase1/opencode-n09"
+BUN = ROOT / ".fase1" / PINS["bun"]["relative"]
+GIT_ENV = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1",
+           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_OPTIONAL_LOCKS": "0"}
+
+
+def git(sdk, *args, env=None):
+    return subprocess.check_output(
+        ["/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-C", str(sdk), *map(str, args)],
+        env=GIT_ENV if env is None else env, stderr=subprocess.DEVNULL, timeout=60).strip()
+
+
+def check_base(sdk, pins=PINS):
+    if sdk.resolve(strict=True) != sdk.absolute() or not (sdk / ".git").exists():
+        raise ValueError("N09 requires a canonical Git checkout")
+    if (git(sdk, "rev-parse", "--show-toplevel") != os.fsencode(sdk)
+            or git(sdk, "rev-parse", "HEAD") != pins["sdk_revision"].encode()
+            or git(sdk, "hash-object", "bun.lock") != pins["sdk_lock_git_hash"].encode()):
+        raise ValueError("N09 source revision or lock differs from the pinned engine")
+
+
+def verify_tree(sdk, pins=PINS, patches=PATCHES):
+    """Compare every non-ignored source path with the exact base plus patches."""
+    sdk = Path(sdk)
+    check_base(sdk, pins)
+    with tempfile.TemporaryDirectory(prefix="cli-open-n09-index-") as temporary:
+        env = dict(GIT_ENV, GIT_INDEX_FILE=str(Path(temporary) / "index"))
+        git(sdk, "read-tree", pins["sdk_revision"], env=env)
+        git(sdk, "apply", "--cached", "--check", *patches, env=env)
+        git(sdk, "apply", "--cached", *patches, env=env)
+        # Refresh actual stat metadata against expected blob content.
+        git(sdk, "update-index", "--refresh", env=env)
+        git(sdk, "diff-files", "--quiet", "--ignore-submodules=none", env=env)
+        if git(sdk, "ls-files", "--others", "--exclude-standard", env=env):
+            raise ValueError("N09 candidate contains unexpected source files")
+
+
+def check_platform():
+    if platform.system() != "Linux" or platform.machine() != "x86_64" or os.geteuid() == 0:
+        raise ValueError("N09 candidate requires unprivileged Linux x86_64")
+    if BUN.resolve(strict=True) != BUN or not BUN.is_file():
+        raise ValueError("N09 requires checksum-pinned Bun")
+    with BUN.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != PINS["bun"]["executable_sha"]:
+            raise ValueError("N09 requires checksum-pinned Bun")
+
+
+def prepare(*, install_dependencies=False):
+    check_platform()
+    check_base(SDK)
+    if git(SDK, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=none"):
+        raise ValueError("Keep the original pinned checkout clean before N09 preparation")
+    if not CANDIDATE.exists():
+        git(SDK, "worktree", "add", "--detach", CANDIDATE, PINS["sdk_revision"])
+        git(CANDIDATE, "apply", "--check", *PATCHES)
+        git(CANDIDATE, "apply", *PATCHES)
+    verify_tree(CANDIDATE)
+    if install_dependencies:
+        # Explicit operator action, no credentials passed to the installer by this wrapper.
+        env = {"PATH": "/usr/bin:/bin", "HOME": os.environ["HOME"]}
+        subprocess.run([str(BUN), "install", "--frozen-lockfile"], cwd=CANDIDATE,
+                       env=env, check=True, timeout=600)
+        verify_tree(CANDIDATE)
+    print("N09 patched source verified; original pinned engine unchanged")
+
+
+def read_profile(path):
+    path = Path(path).expanduser().absolute()
+    if path.resolve(strict=True) != path:
+        raise ValueError("N09 profile path must be canonical")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1
+                or not 2 <= info.st_size <= 16384):
+            raise ValueError("N09 requires an owner-only regular profile file")
+        data = stream.read(16385)
+        if len(data) != info.st_size:
+            raise ValueError("N09 profile changed during read")
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("N09 duplicate profile field")
+            result[key] = value
+        return result
+    value = json.loads(data, object_pairs_hook=unique)
+    if not isinstance(value, dict) or set(value) != {"state", "profile"} or not isinstance(value["profile"], dict):
+        raise ValueError("N09 profile requires exactly state and profile")
+    return path, value
+
+
+def launch(options, project):
+    check_platform()
+    verify_tree(CANDIDATE)
+    if not (CANDIDATE / "node_modules").is_dir():
+        raise ValueError("Prepare the candidate with n09-prepare --install-dependencies first")
+    profile_path, value = read_profile(options.native_budget_profile)
+    if not isinstance(value["state"], str):
+        raise ValueError("N09 state must be a path string")
+    state = Path(value["state"])
+    if not state.is_absolute() or state.resolve() != state or not state.parent.is_dir():
+        raise ValueError("N09 state must be a canonical absolute path in an existing private directory")
+    project = Path(project)
+    if any(p.is_relative_to(project) or p.is_relative_to(ROOT) for p in (state, profile_path)):
+        raise ValueError("N09 state and profile must be outside the project and runtime checkout")
+    root = value["profile"].get("root")
+    if not isinstance(root, str) or options.session_id != root or options.continue_session:
+        raise ValueError("Select the exact authorized existing session with --session")
+    # The native server receives only this private host file. The paths to the
+    # owner and adapter are derived from the trusted CLI_OPEN checkout.
+    with tempfile.TemporaryDirectory(prefix="cli-open-n09-host-") as directory:
+        host = Path(directory) / "host.json"
+        config = dict(value, python=str(Path(sys.executable).resolve(strict=True)),
+                      client=str(ROOT / "implementacion/native-integration/n09/owner.mjs"),
+                      script=str(ROOT / "implementacion/gateway/native_owner.py"))
+        fd = os.open(host, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(config, stream, separators=(",", ":"))
+        env = dict(os.environ, CLI_OPEN_N09_PROFILE=str(host))
+        # No attach, daemon fallback, or unsupervised replacement. The native
+        # CLI launches its own stdio server with the owner installed.
+        entry = CANDIDATE / "packages/cli/src/index.ts"
+        return subprocess.run([str(BUN), "--preload", "@opentui/solid/preload",
+                               str(entry), "--standalone", "--session", root, str(project)],
+                              cwd=CANDIDATE / "packages/cli", env=env, check=False).returncode

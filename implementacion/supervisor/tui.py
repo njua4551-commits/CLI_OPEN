@@ -203,6 +203,12 @@ def launch(options, check_runtime):
         raise ValueError("The native composer candidate requires --local-profile, without an account profile or parallel chat page.")
     if preview_chat_page and not local_binding:
         raise ValueError("The experimental chat page requires --local-profile.")
+    if getattr(options, "native_budget_profile", None) is not None:
+        if profile or local_profile or account_launcher or account_chat or account_test or native_composer or preview_chat_page:
+            raise ValueError("N09 candidate cannot be combined with another supervised mode")
+        return runpy.run_path(str(ROOT / "implementacion/native-integration/n09/runtime.py"))["launch"](options, project)
+    if os.environ.get("CLI_OPEN_N09_PROFILE") is not None:
+        raise ValueError("Use --native-budget-profile; ordinary pinned engine has no N09 host binding")
     native_only = getattr(options,"native_only",False)
     native_default = not (account_launcher or account_chat or account_test or native_composer or
                           preview_chat_page or local_profile or profile)

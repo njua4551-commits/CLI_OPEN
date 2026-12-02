@@ -183,6 +183,7 @@ def native_budget_candidate(bun):
         raise SystemExit("BLOCKED: N09 candidate needs a clean disposable SDK checkout")
     subprocess.run(["git", "apply", *patches], cwd=sdk, check=True, timeout=20)
     try:
+        runpy.run_path(str(ROOT / "implementacion/native-integration/n09/runtime.py"))["verify_tree"](sdk)
         with tempfile.TemporaryDirectory() as home:
             subprocess.run([str(bun), "test", "--test-name-pattern", "N09",
                             "test/tool-registry.test.ts"], cwd=sdk / "packages/core",
