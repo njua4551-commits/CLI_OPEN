@@ -1,5 +1,9 @@
 # Pruebas y evidencia
 
+## Native CLI type-check and adapter regressions
+
+The pinned CLI type check reproduced seven errors from two causes: inference narrowed the usage observer to finish events, and the CLI workspace could not resolve a direct core package import at compile time. After repairing the project patches, Bun checked 2,187 files across two projects with zero type errors. Ten focused N09/N16 wire and usage cases passed, and the N11 digest-bound Skill snapshot fixture passed. Plain launcher PTY startup and clean exit passed again on candidate 93ae3d260dc055d9 with zero prompts. The earlier local portable suite passed with 328 Python tests (two skips) and 224 Node tests. Two offline N18 adapter comparison trials on the preceding candidate preserved reported synthetic usage and request counts across both adapters.
+
 ## Workstation startup and Block 14 terminal events
 
 - Base a6b4ca040f0a99889ac1b376f67ece3ac53690bc. Exact push CI run [46986304337](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46986304337) passed all five jobs.

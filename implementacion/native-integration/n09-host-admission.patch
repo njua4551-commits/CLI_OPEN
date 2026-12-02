@@ -557,7 +557,7 @@ diff --git a/packages/cli/src/server-process.ts b/packages/cli/src/server-proces
 +  if (selectedPath !== undefined) {
 +    if (options.mode !== "stdio" || (options.hostname && options.hostname !== "127.0.0.1"))
 +      return yield* Effect.fail(new Error("N11 requires a private standalone loopback server"))
-+    yield* Effect.tryPromise({ try: async () => (await import("@opencode/core/skill/selected")).configureSelected(selectedPath),
++    yield* Effect.tryPromise({ try: async () => (await import("../../core/src/skill/selected.js")).configureSelected(selectedPath),
 +      catch: () => new Error("N11 selected skill snapshot rejected") })
 +  }
 +  const inherited = process.env.OPENCODE_PTY_HANDOFF

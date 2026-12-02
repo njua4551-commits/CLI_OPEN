@@ -196,6 +196,10 @@ def native_budget_candidate(bun):
         verify(sdk)
         matched["report"](baseline, candidate)
         with tempfile.TemporaryDirectory() as home:
+            subprocess.run([str(bun), "check", "--no-script", "-b"],
+                           cwd=sdk / "packages/cli",
+                           env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=120)
             subprocess.run([str(bun), "test", "test/n07-guarded-cancellation.test.ts"],
                            cwd=sdk / "packages/core",
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},

@@ -1,5 +1,9 @@
 # Technical decisions
 
+## N09/N11/N16 native CLI type-check repair
+
+EXTENSIBLE/PARCIAL. Retain the existing pinned AI route client's stream observer and the CLI server process's private snapshot loading. Explicitly type the observation callback as returning an Effect of any native LLM event, including nonterminal events. Resolve the dynamic Skill module within the existing source checkout because the CLI workspace does not declare a direct core package dependency. This preserves the frozen lock and the private loopback/snapshot checks. The OpenCode CI profile now runs the pinned CLI type check. Revert the two patch edits and CI check to roll back.
+
 ## Block 14 pattern review from native execution events
 
 EXTENSIBLE/PARCIAL. Reuse the pinned native session execution events and cached session messages, already used by the CLI_OPEN panel for end-of-turn evidence. The N04 review menu previously computed suggestions only when opened. The panel now evaluates the same bounded suggestions when an event matches the visible local root session, and offers review once per recently notified session (64 tracked in memory). The toast omits history and pattern contents. The existing consent, file hashes and explicit-save checks still own persistence and disclosure. A separate event service or automatic memory write would duplicate ownership or bypass review. Revert the panel change to restore menu-only detection. Focused positive and negative event tests are recorded in PRUEBAS.md.

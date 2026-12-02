@@ -2,7 +2,9 @@
 
 ## Local deterministic qualification and pattern review notice
 
-Synchronized to upstream a6b4ca0 by fast-forward. Linux x86_64 (CachyOS), Python 3.14.9, Node 26.13.1, Bun 1.4.4, OpenCode v2.3.2 and exact SDK/lock verified. The prepared candidate opencode-n09-f67927125946fd3c has frozen dependencies and verified source patches. The plain launcher rendered the original TUI and exited from an isolated temporary profile with zero submitted prompts. The private N09 startup, unscoped denial and guarded TUI tests passed. The official updater reported the synchronized revision as current. No workstation provider, MCP, Skill, session, credential or user preference was edited. The host has no delegated cgroup, so aggregate cgroup enforcement remains unqualified.
+Synchronized to upstream a6b4ca0 by fast-forward. Linux x86_64 (CachyOS), Python 3.14.9, Node 26.13.1, Bun 1.4.4, OpenCode v2.3.2 and exact SDK/lock verified. The prepared candidate opencode-n09-93ae3d260dc055d9 has frozen dependencies and verified source patches. The plain launcher rendered the original TUI and exited from an isolated temporary profile with zero submitted prompts. The private N09 startup, unscoped denial and guarded TUI tests passed. The official updater reported the synchronized revision as current. No workstation provider, MCP, Skill, session, credential or user preference was edited. The host has no delegated cgroup, so aggregate cgroup enforcement remains unqualified.
+
+The CLI type check now passes with the N09/N11/N16 patch corrections. Hosted OpenCode qualification includes this check.
 
 The ordinary session terminal event now offers review when bounded local pattern evidence is available. File-bound persistence still requires explicit review. See MEJORAS.md for the active per-feature gates and PRUEBAS.md for evidence scope.
 

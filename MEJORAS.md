@@ -10,7 +10,7 @@ Esta es la única matriz operativa por funcionalidad; [ESTADO](ESTADO.md) resume
 
 ## Integral TUI automation — workstation evidence
 
-On a6b4ca0 the frozen patched candidate started through plain bin/cli-open in an isolated profile, and guarded N09 passed the offline startup fixture. Exact base push CI passed five jobs. The official updater reported current. See [workstation evidence](docs/PRUEBAS.md#workstation-startup-and-block-14-terminal-events). These observations qualify startup and the exercised synthetic paths. Current run evidence for natural prompts, consented real-provider operations and individual tools remains in the row criteria below.
+On a6b4ca0 the frozen patched candidate started through plain bin/cli-open in an isolated profile, and guarded N09 passed the offline startup fixture. Exact base push CI passed five jobs. The official updater reported current. The repaired native CLI type check and the focused N09/N16 wire and N11 snapshot fixtures passed locally. See [workstation evidence](docs/PRUEBAS.md#workstation-startup-and-block-14-terminal-events). These observations qualify startup and the exercised synthetic paths. Current run evidence for natural prompts, consented real-provider operations and individual tools remains in the row criteria below.
 
 | Scope | Source integration status | Remaining criterion |
 |---|---|---|

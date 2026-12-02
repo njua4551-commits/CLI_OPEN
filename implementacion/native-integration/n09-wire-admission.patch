@@ -345,7 +345,7 @@ diff --git a/packages/ai/src/route/client.ts b/packages/ai/src/route/client.ts
 +  // Start at subscription, not Stream construction; never add a dispatch.
 +  return Stream.unwrap(Effect.sync(() => {
 +    const started = performance.now()
-+    return stream.pipe(Stream.mapEffect((event) =>
++    return stream.pipe(Stream.mapEffect((event): Effect.Effect<LLMEvent> =>
 +      LLMEvent.is.finish(event)
 +        ? observeUsage(options.observationKind!, event.usage, !!options.admission, performance.now() - started).pipe(Effect.as(event))
 +        : Effect.succeed(event)))

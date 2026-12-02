@@ -1,5 +1,9 @@
 # Cambios
 
+## Native CLI type-check repair
+
+Correct the stream usage observer's Effect result type and resolve the selected Skill snapshot module from the pinned source. Run the native CLI type check in the OpenCode CI job.
+
 ## Native project pattern review after a turn
 
 The ordinary economy TUI now offers review automatically when eligible cached session evidence yields a pattern. The existing reviewed memory workflow remains the entry point for storage. Ignore generated Python test bytecode under tests/__pycache__ so a test run cannot dirty the updater's checkout check.
