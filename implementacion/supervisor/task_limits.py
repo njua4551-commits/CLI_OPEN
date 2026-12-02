@@ -8,6 +8,7 @@ import math
 import os
 from pathlib import Path
 import resource
+import runpy
 import signal
 import threading
 
@@ -39,17 +40,13 @@ def _integer(value):
 
 def detect():
     """Report the host resources visible to the current task."""
-    try:
-        meminfo = Path("/proc/meminfo").read_text(encoding="ascii").splitlines()
-        available = next(line for line in meminfo if line.startswith("MemAvailable:"))
-        mem_available = int(available.split()[1]) * 1024
-    except (OSError, StopIteration, ValueError):
-        mem_available = 0
+    facts = runpy.run_path(str(Path(__file__).with_name("platform_policy.py")))["resource_facts"]()
+    mem_available = facts["mem_available_bytes"] or 0
     try:
         pid_max = int(Path("/proc/sys/kernel/pid_max").read_text(encoding="ascii").strip())
     except (OSError, ValueError):
         pid_max = 32768
-    return {"cpus": len(os.sched_getaffinity(0)), "mem_available_bytes": mem_available,
+    return {"cpus": facts["cpus"], "mem_available_bytes": mem_available,
             "pid_max": pid_max}
 
 
@@ -95,11 +92,16 @@ def apply(values, *, address_space=True):
         "file_bytes": int(values["file_bytes"]),
         "address_space": bool(address_space),
     }
-    resource.setrlimit(resource.RLIMIT_CPU, (applied["cpu_seconds"], applied["cpu_seconds"]))
+    def tighten(kind, requested):
+        # Never relax a restriction inherited from the operator or service.
+        inherited = resource.getrlimit(kind)
+        effective = min([requested] + [limit for limit in inherited if limit != resource.RLIM_INFINITY])
+        resource.setrlimit(kind, (effective, effective))
+        return effective
+    applied["cpu_seconds"] = tighten(resource.RLIMIT_CPU, applied["cpu_seconds"])
     if applied["address_space"]:
-        applied["rss_bytes"] = int(values["rss_bytes"])
-        resource.setrlimit(resource.RLIMIT_AS, (applied["rss_bytes"], applied["rss_bytes"]))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (applied["file_bytes"], applied["file_bytes"]))
+        applied["rss_bytes"] = tighten(resource.RLIMIT_AS, int(values["rss_bytes"]))
+    applied["file_bytes"] = tighten(resource.RLIMIT_FSIZE, applied["file_bytes"])
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     return applied
 

@@ -1,5 +1,10 @@
 # Security model
 
+## N15 platform boundary
+
+Native release selection is not a sandbox or a qualification. Only the existing native Linux x86_64 supervisor is a supported candidate for governed execution; WSL, Windows, macOS and other architectures are denied supervised operations. Ordinary upstream native release execution is explicitly ungoverned by CLI_OPEN, preserves native permissions and requires the verified exact release archive and non-elevated interactive operator. Supervised options and inherited native admission descriptors cannot fall back to this mode. CPU and memory observations are advisory. Do not assume a Windows Job Object, macOS process limit or WSL environment supplies equivalent filesystem/network isolation, process cancellation or aggregate resource enforcement.
+
+
 The supervisor, authenticated gateway, bundled policy code, pinned OpenCode SDK, and protected state belong to the trusted host. Prompts, inferred plans, memory entries, path hints, workspace files, and tool results are input data. An untrusted memory envelope carries zero authority. Its framing helps distinguish data in prompts. Permission enforcement and filesystem isolation remain outside that framing.
 
 The qualified supervisor profile requires an unprivileged Linux x86-64 user and Bubblewrap with private user, PID, network, IPC and UTS namespaces. The read worker sees a read-only staged input and bounded runtime mounts. Workspace editing uses a disposable copy. Reviewed publication verifies the source revision and stages the result in a private Git index. Native direct editing has a known validation-to-write race and remains contained in supervised review.

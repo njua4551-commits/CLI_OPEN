@@ -138,6 +138,7 @@ def policy_files(mcp=False):
              HERE / "responses_tool_guard.mjs", HERE / "chatgpt_text_transport.mjs", HERE / "sse_frames.mjs",
              HERE / "task_tool_journal.ts",
              HERE / "resource_limits.py", HERE / "task_limits.py", HERE / "text_budgets.py",
+             HERE / "platform_policy.py",
              HERE / "capabilities.py", HERE / "task_request_policy.mjs", HERE / "runtime_integrity.py",
              HERE.parent / "context_policy.py", HERE.parent / "pins.json", HERE.parent / "gateway" / "__main__.py",
              HERE.parent / "gateway" / "task_ledger.py", HERE.parent / "gateway" / "remote_transport.py",
@@ -260,8 +261,8 @@ def prepare_runtime(options, stack):
 
 def run_owned(options, sandbox, stack):
     begun = time.monotonic()
-    if platform.system() != "Linux" or platform.machine() != "x86_64":
-        raise EnvironmentUnavailable("Linux x86_64 required.")
+    if not runpy.run_path(str(HERE / "platform_policy.py"))["current"]()["supervised_candidate"]:
+        raise EnvironmentUnavailable("Native Linux x86_64 required; WSL isolation is not qualified.")
     if os.geteuid() == 0:
         raise EnvironmentUnavailable("Run CLI_OPEN as an unprivileged user.")
     if not 1 <= options.seconds <= 300 or not 0 <= options.admission_wait <= 60:

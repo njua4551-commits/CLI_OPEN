@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 USER_PROMPT_BYTES = runpy.run_path(str(Path(__file__).with_name("text_budgets.py")))["USER_PROMPT_BYTES"]
+PLATFORM_POLICY = runpy.run_path(str(Path(__file__).with_name("platform_policy.py")))
 
 
 def elevated(system):
@@ -54,7 +55,8 @@ def check_runtime():
               "namespace_probe": {"passed": False, "reason": "unsupported host"},
               "user_namespaces": None, "apparmor_userns_restricted": None,
               "cgroup": None, "ready_for_integration_tests": False}
-    if platform.system() != "Linux" or platform.machine() != "x86_64":
+    if not PLATFORM_POLICY["current"]()["supervised_candidate"]:
+        result["namespace_probe"]["reason"] = "supervised isolation not qualified for this platform"
         return result
     for key, filename in (("user_namespaces", "/proc/sys/user/max_user_namespaces"),
                           ("apparmor_userns_restricted", "/proc/sys/kernel/apparmor_restrict_unprivileged_userns")):
@@ -97,9 +99,8 @@ def check_runtime():
 def doctor():
     system = platform.system()
     release = platform.release()
-    wsl = system == "Linux" and (
-        "microsoft" in release.casefold() or bool(os.environ.get("WSL_DISTRO_NAME"))
-    )
+    host = PLATFORM_POLICY["current"]()
+    wsl = host["wsl"]
     backend = shutil.which("bwrap") is not None if system == "Linux" else None
     shell = os.environ.get("SHELL") or os.environ.get("ComSpec")
     project = Path(__file__).resolve().parents[2]
@@ -107,8 +108,15 @@ def doctor():
     pins = json.loads((project / "implementacion/pins.json").read_text(encoding="utf-8"))
     integrity = runpy.run_path(str(Path(__file__).with_name("runtime_integrity.py")))
     reference = integrity["native_runtime_reference"](project, pins, shutil.which("opencode"))
+    policy_report = PLATFORM_POLICY["policy_report"](project, host)
+    if not host["supervised_candidate"]:
+        asset = PLATFORM_POLICY["release_asset"](host)
+        reference.update(launcher_binary=None, path_binary_relation="not-used",
+                         launcher_archive=(PLATFORM_POLICY["archive_path"](project, asset)
+                                           .relative_to(project).as_posix() if asset else None))
     return {
         "native_runtime_reference": reference,
+        "platform_policy": policy_report,
         "profile": "PLAN",
         "system": system,
         "release": release,
@@ -128,7 +136,7 @@ def doctor():
         },
         "isolation": {"bubblewrap_on_path": backend, "verified": False},
         "native_integration": {
-            "supervised_platform": "linux-x86_64" if system == "Linux" and platform.machine() == "x86_64" and not elevated(system) else "unsupported",
+            "supervised_platform": "linux-x86_64" if host["supervised_candidate"] and elevated(system) is False else "unsupported",
             "platform_qualification_required": True,
             "pair_device": "native-upstream-only",
             "supervised_pair_device": False,
@@ -164,7 +172,7 @@ def bubblewrap_command(backend, mounts, program, *, writable_workspace=None, tmp
 def qualify_linux():
     """Exercise the fixed synthetic session through the supervisor's Linux boundary."""
     try:
-        if platform.system() != "Linux" or platform.machine() != "x86_64" or os.geteuid() == 0:
+        if not PLATFORM_POLICY["current"]()["supervised_candidate"] or elevated(platform.system()) is not False:
             raise ValueError("unsupported qualification environment")
         backend = shutil.which("bwrap", path="/usr/bin:/bin")
         if not backend:
@@ -219,6 +227,8 @@ def main(argv=None, *, local_stage=False):
     n09.add_argument("--install-dependencies", action="store_true", help="Explicitly install frozen upstream dependencies")
     tui = commands.add_parser("tui", help="Experimental native OpenCode TUI control center")
     tui.add_argument("--project", type=Path, default=Path.cwd())
+    tui.add_argument("--native-release-archive", type=Path,
+                     help="Use the matching checksum-pinned upstream release in ordinary native mode only")
     resume = tui.add_mutually_exclusive_group()
     resume.add_argument("-c", "--continue", dest="continue_session", action="store_true", help="Continue the last native OpenCode session")
     resume.add_argument("-s", "--session", dest="session_id", help="Native session ID (OpenCode may create it if absent)")
@@ -567,6 +577,35 @@ def main(argv=None, *, local_stage=False):
     for command in (chat_propose, ask, chat, develop):
         text_budgets["add_arguments"](command, source=command is not chat)
     options = parser.parse_args(argv)
+    host = PLATFORM_POLICY["current"]()
+    if options.command == "tui" and (not host["supervised_candidate"] or
+                                      options.native_release_archive is not None):
+        if (not PLATFORM_POLICY["ordinary_options"](options, parser.parse_args(["tui"])) or
+                any(name in os.environ for name in
+                    ("CLI_OPEN_N09_PROFILE", "CLI_OPEN_N10_HOST", "CLI_OPEN_N11_SNAPSHOT"))):
+            print("BLOCKED: supervised or extension options cannot fall back to ordinary native mode.",
+                  file=sys.stderr)
+            return 1
+        if elevated(platform.system()) is not False:
+            print("BLOCKED: ordinary native release requires a non-elevated operator.", file=sys.stderr)
+            return 1
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            print("Native release requires an interactive terminal.", file=sys.stderr)
+            return 1
+        try:
+            native = runpy.run_path(str(Path(__file__).with_name("tui.py")))
+            session_args = native["native_session_arguments"](options, ordinary=True)
+            print("Ordinary upstream OpenCode: native permissions and settings only; no CLI_OPEN supervised guarantees.",
+                  file=sys.stderr)
+            return PLATFORM_POLICY["launch_native"](Path(__file__).resolve().parents[2],
+                                                     options, session_args, host=host)
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            print(str(error), file=sys.stderr)
+            return 1
+    if not host["supervised_candidate"] and options.command not in PLATFORM_POLICY["PORTABLE_COMMANDS"]:
+        print("BLOCKED: this CLI_OPEN operation requires qualified Linux isolation; PLAN and doctor remain available.",
+              file=sys.stderr)
+        return 1
     if options.command == "doctor":
         report = doctor()
         if options.check or options.require_ready:

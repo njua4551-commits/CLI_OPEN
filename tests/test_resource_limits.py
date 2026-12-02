@@ -327,3 +327,23 @@ class ResourceLimitsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class InheritedResourcePolicyTest(unittest.TestCase):
+    def test_inherited_soft_and_hard_limits_are_never_relaxed(self):
+        code = (
+            "import json, resource, runpy\n"
+            f"limits = runpy.run_path({str(SUPERVISOR / 'task_limits.py')!r})\n"
+            "resource.setrlimit(resource.RLIMIT_CPU, (3, 6))\n"
+            "resource.setrlimit(resource.RLIMIT_FSIZE, (1048576, 2097152))\n"
+            "applied = limits['apply']({'cpu_seconds': 30, 'rss_bytes': 134217728,"
+            " 'file_bytes': 8388608}, address_space=False)\n"
+            "print(json.dumps({'applied': applied, 'cpu': resource.getrlimit(resource.RLIMIT_CPU),"
+            " 'file': resource.getrlimit(resource.RLIMIT_FSIZE)}))\n"
+        )
+        result = run_python(code)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["cpu"], [3, 3])
+        self.assertEqual(report["file"], [1048576, 1048576])
+        self.assertEqual(report["applied"]["cpu_seconds"], 3)
+        self.assertEqual(report["applied"]["file_bytes"], 1048576)

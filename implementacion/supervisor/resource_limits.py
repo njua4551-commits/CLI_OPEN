@@ -22,6 +22,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 _core = runpy.run_path(str(HERE / "task_limits.py"))
+_platform = runpy.run_path(str(HERE / "platform_policy.py"))
 
 CGROUP_ROOT = Path("/sys/fs/cgroup")
 PRESSURE_ROOT = Path("/proc/pressure")
@@ -41,7 +42,7 @@ class AdmissionBusy(ResourceAdmissionError):
 def concurrency_limit(env=None, cpus=None):
     """Return the bounded number of concurrent supervised tasks."""
     env = os.environ if env is None else env
-    cpus = len(os.sched_getaffinity(0)) if cpus is None else cpus
+    cpus = _core["detect"]()["cpus"] if cpus is None else cpus
     limit = min(MAX_CONCURRENCY, max(1, cpus // 2))
     if CONCURRENCY_ENV in env:
         raw = env[CONCURRENCY_ENV]
@@ -280,6 +281,8 @@ def admit(deadline, *, mode="enforce", env=None, concurrency_base=None, root=Non
     In enforce mode admission is rejected when every concurrency slot is taken
     or the host cgroup setup fails while it was expected to be available.
     """
+    if not _platform["current"]()["supervised_candidate"]:
+        raise ResourceAdmissionError("Supervised resource backend unavailable for this platform")
     if mode not in MODES or not 0 <= wait_seconds <= 60:
         raise ValueError("invalid resource limit mode or admission wait")
     if wait_seconds and mode != "enforce":

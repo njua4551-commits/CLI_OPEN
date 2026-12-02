@@ -97,12 +97,18 @@ def main():
                 assert call(lease,"GET",connect,authorized=False)[0]==401
                 token=viewer["token"]
                 code,data=call(lease,"GET","/api/cli-open/pair/status",viewer=token)
-                assert code==200 and json.loads(data)=={"scope":"status-only","active":False,"paired":True}
+                status=json.loads(data)
+                assert code==200 and status["scope"]=="status-only" and status["active"] is False
+                assert status["paired"] is True and status["pending"] is False and status["state"]=="paired"
+                assert 0 < status["device_expires_in"] <= status["expires_in"] <= 90
+                assert status["code_expires_in"]==0
+                assert set(status)=={"scope","active","paired","pending","state","expires_in",
+                                     "code_expires_in","device_expires_in"}
                 assert call(lease,"GET",route+"/message",viewer=token)[0]==401
                 assert call(lease,"POST",route+"/prompt",{"text":"not admitted"},viewer=token)[0]==401
                 assert call(lease,"POST","/api/cli-open/pair/revoke",{},viewer=token)[0]==403
                 assert call(lease,"POST","/api/cli-open/pair/revoke",{})[0]==200
-                assert call(lease,"GET","/api/cli-open/pair/status",viewer=token)[0]==403
+                assert call(lease,"GET","/api/cli-open/pair/status",viewer=token)[0]==401
                 # An unredeemed old code cannot survive a subsequent issue;
                 # revocation also invalidates a code before redemption.
                 code,data=call(lease,"POST","/api/pair",{})

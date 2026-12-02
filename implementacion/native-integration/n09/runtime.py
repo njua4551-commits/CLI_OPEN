@@ -63,8 +63,9 @@ def verify_tree(sdk, pins=PINS, patches=PATCHES):
 
 
 def check_platform():
-    if platform.system() != "Linux" or platform.machine() != "x86_64" or os.geteuid() == 0:
-        raise ValueError("N09 candidate requires unprivileged Linux x86_64")
+    host = runpy.run_path(str(ROOT / "implementacion/supervisor/platform_policy.py"))["current"]()
+    if not host["supervised_candidate"] or os.geteuid() == 0:
+        raise ValueError("N09 candidate requires unprivileged native Linux x86_64; WSL is not qualified")
     if BUN.resolve(strict=True) != BUN or not BUN.is_file():
         raise ValueError("N09 requires checksum-pinned Bun")
     with BUN.open("rb") as stream:

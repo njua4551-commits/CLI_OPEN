@@ -154,8 +154,9 @@ def native_session_arguments(options, *, ordinary):
 
 
 def launch(options, check_runtime):
-    if platform.system() != "Linux" or platform.machine() != "x86_64" or os.geteuid() == 0:
-        raise ValueError("TUI preview requires unprivileged Linux x86_64.")
+    host = runpy.run_path(str(Path(__file__).with_name("platform_policy.py")))["current"]()
+    if not host["supervised_candidate"] or os.geteuid() == 0:
+        raise ValueError("TUI preview requires unprivileged native Linux x86_64; WSL is not qualified.")
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise ValueError("TUI preview requires an interactive terminal.")
     project = options.project.resolve(strict=True)

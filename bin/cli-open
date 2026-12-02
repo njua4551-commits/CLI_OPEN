@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
-root=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd -P)
+if [[ $(uname -s) == Linux ]]; then
+    python=/usr/bin/python3
+else
+    python=$(command -v python3) || { echo "Python 3.11 or newer is required." >&2; exit 1; }
+fi
 if [[ $# -eq 0 ]]; then
     set -- tui
 fi
-exec /usr/bin/python3 -I -B "$root/implementacion/supervisor" "$@"
+# Python resolves the launcher's path on Linux and macOS without GNU readlink.
+exec "$python" -I -B -c 'import os, sys
+from pathlib import Path
+if sys.version_info < (3, 11):
+    raise SystemExit("Python 3.11 or newer is required.")
+root = Path(sys.argv[1]).resolve().parent.parent
+os.execv(sys.executable, [sys.executable, "-I", "-B", str(root / "implementacion/supervisor"), *sys.argv[2:]])' "$0" "$@"

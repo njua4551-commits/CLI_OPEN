@@ -84,3 +84,28 @@ jobs:
         env:
           TEST_PROFILE: ${{ matrix.profile }}
         run: python3 -I -B tests/run-suite.py "$TEST_PROFILE" --skip-oauth
+
+  native-platform-policy:
+    name: Platform policy / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+      - name: Windows detection, pinned archive and fail-closed launch tests
+        if: runner.os == 'Windows'
+        run: |
+          py -3 -I -B -m unittest discover -s tests -p test_n15_platform.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\bin\cli-open.cmd doctor
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: macOS detection, pinned archive and fail-closed launch tests
+        if: runner.os == 'macOS'
+        run: |
+          python3 -I -B -m unittest discover -s tests -p test_n15_platform.py -v
+          bash bin/cli-open doctor
