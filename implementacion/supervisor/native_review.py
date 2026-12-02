@@ -30,7 +30,13 @@ def validate_review(root, proposal, approval, command, seconds, sandbox, *,
     code = result["exit_code"]
     if type(code) is not int:
         raise ValueError("invalid validation exit status")
+    feedback = None
+    if code > 0:
+        # Reuse existing bounded, secret-screened feedback; never dispatch it.
+        flow = runpy.run_path(str(HERE / "development_flow.py"))
+        feedback = flow["feedback_for"]({"proposal": proposal}, result)
     return {
+        "feedback": feedback,
         "session_id": session_id,
         "base": expected_base,
         "tree": result["tree"],
