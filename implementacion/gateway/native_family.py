@@ -98,10 +98,12 @@ class NativeFamily:
                                attempt_key=attempt_key, size=size, tokens=tokens)
         usage = None
         reported = False
+        invalid = False
 
         def terminal(validated_usage):
-            nonlocal usage, reported
+            nonlocal usage, reported, invalid
             if reported:
+                invalid = True
                 usage = None
                 raise ValueError("duplicate terminal usage")
             reported = True
@@ -113,7 +115,7 @@ class NativeFamily:
             self.settle(receipt, validated_usage=None)
             raise
         else:
-            if not self.settle(receipt, validated_usage=usage):
+            if not self.settle(receipt, validated_usage=None if invalid else usage):
                 raise ValueError("native dispatch terminal evidence uncertain")
 
     @contextmanager
