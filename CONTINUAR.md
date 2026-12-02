@@ -1,3 +1,7 @@
+## R4 native TUI bootstrap and owned-session recovery
+
+Retest after exact-head CI. Launch existing local model and `bin/cli-open tui --project "$PWD" --local-profile "$HOME/.config/cli-open/provider.json" --native-composer`. Expect existing native session rather than home; if home appears use /cli-open-session once, then one text message. If failure persists, capture terminal error and private interactive status counters (no prompt or credentials required). Do not enable session creation, change pins, or bypass supervisor. Real TUI acceptance is still pending.
+
 ## R4 guarded native text composer — interactive candidate
 
 Parent `e68415ed837c6c384792173005672d6469b77776` passed all three GitHub Actions profiles in [run 46747100575](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46747100575), including D079. New exact-head validation is pending. No real provider request, terminal rendering or local integration execution was performed in this editing environment.

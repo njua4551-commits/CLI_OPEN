@@ -839,11 +839,15 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         slash: { name: "cli-open-chat-no-history", arguments: true }, run: input => supervisedTurn(input, true) },
       { id: "cli-open.quick-local", title: "CLI_OPEN quick local question", group: "CLI_OPEN", palette: true,
         slash: { name: "cli-open-ask", arguments: true }, run: quickTurn },
+      ...(config.nativeSession ? [{id:"cli-open.native-session",title:"CLI_OPEN reopen supervised session",
+        group:"CLI_OPEN",palette:true,slash:{name:"cli-open-session"},
+        run:()=>context.ui.router.navigate({type:"session",sessionID:config.nativeSession.session})}] : []),
       ...(directView ? [{id:"cli-open.direct-chat",title:"CLI_OPEN direct local chat",group:"CLI_OPEN",palette:true,
         run:()=>directView.open()}] : []),
     ],
   }))
   if (directView) directView.open()
+  else if (config.nativeSession) notify("Native supervised text session. If the home screen appears, use /cli-open-session. No new session or scope is granted.")
   else notify(config.localModel ? "Supervised local model: " + clean(config.localModel) +
     ". Type /cli-open-ask followed by a message. Plain native chat is not supervised." :
     "Open /cli-open or Ctrl+P. Only CLI_OPEN actions are supervised.")

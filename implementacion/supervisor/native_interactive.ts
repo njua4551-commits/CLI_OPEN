@@ -106,7 +106,10 @@ const readRoutes = new Set(["/api/info","/api/session","/api/session/active","/a
   "/api/project","/api/location","/api/model","/api/model/default","/api/provider",
   "/api/provider/cli-open-local","/api/agent","/api/agent/build","/api/command",
   "/api/skill","/api/shell","/api/permission/request","/api/permission/saved",
-  "/api/experimental/job","/api/config/shell"])
+  "/api/experimental/job","/api/config/shell",
+  // Fixed read-only startup queries used by the pinned native TUI.
+  "/api/vcs","/api/config","/api/integration","/api/mcp","/api/mcp/resource",
+  "/api/reference","/api/form"])
 const prefix="/api/session/"+sessionID
 const readSession=new Set(["","/message","/inbox","/context","/form","/permission","/diff"])
 const writes=new Set(["/prompt","/model","/agent","/interrupt","/view"])
@@ -114,7 +117,8 @@ function allowed(request:Request,url:URL) {
   // Location queries must not acquire a different host directory.
   for (const [key,value] of url.searchParams) {
     if (/location|directory|workspace|path/i.test(key) &&
-        !(key==="location[directory]" && value===directory)) return false
+        !((key==="location[directory]" || (key==="directory" && url.pathname==="/api/session"))
+          && value===directory)) return false
   }
   if (request.method==="GET") return readRoutes.has(url.pathname) ||
     (url.pathname.startsWith(prefix) && readSession.has(url.pathname.slice(prefix.length))) ||
@@ -161,7 +165,12 @@ try {
       const url=new URL(request.url)
       if (!equal(request.headers.get("authorization"),auth) || request.headers.has("origin"))
         return Response.json({error:"Private native host authentication required"},{status:401})
-      if (!allowed(request,url)) return blocked()
+      if (!allowed(request,url)) {
+        // Do not log untrusted paths, IDs, query values or request bodies.
+        if (url.pathname==="/api/session" && request.method==="POST")
+          return Response.json({error:"Only the pre-created supervised session is available. Reopen it with /cli-open-session."},{status:403})
+        return blocked()
+      }
       // The embedded server needs no external credential. Never pass the UI
       // lease credential into its native service or into model requests.
       const headers=new Headers(request.headers)

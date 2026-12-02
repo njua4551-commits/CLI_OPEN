@@ -4,6 +4,7 @@ The upstream is a separately started loopback model; the supervisor never
 starts, reconfigures or kills an unrelated model server. No remote credentials.
 """
 from contextlib import closing, contextmanager
+import base64
 import http.client
 import json
 import os
@@ -93,6 +94,33 @@ def confirm_gateway(port, token):
         connection.close()
 
 
+def confirm_native_session(port, password, session, directory, model):
+    """Verify the exact native HTTP session before launching the terminal."""
+    auth = base64.b64encode(("opencode:" + password).encode()).decode()
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request("GET", "/api/session/" + session,
+                           headers={"Authorization": "Basic " + auth})
+        with connection.getresponse() as response:
+            raw = response.read(131073)
+            if response.status != 200 or len(raw) > 131072:
+                raise ValueError("Native session was not visible before TUI startup.")
+        info = json.loads(raw)["data"]
+        if (info["id"] != session or info["location"]["directory"] != str(directory)
+                or info["model"]["providerID"] != "cli-open-local"
+                or info["model"]["id"] != model):
+            raise ValueError("Native startup session binding mismatch.")
+    finally:
+        connection.close()
+
+
+def native_ui_environment(env, lease):
+    # The pinned TUI supports an explicit initial native route. Never launch
+    # this profile on its home/new-session composer.
+    return {**env, "OPENCODE_PASSWORD": lease.password,
+            "OPENCODE_ROUTE": json.dumps({"type": "session", "sessionID": lease.session})}
+
+
 @contextmanager
 def open_session(root, home, workspace, reports, binding, options):
     upstream_port, model = binding
@@ -155,6 +183,7 @@ def open_session(root, home, workspace, reports, binding, options):
                          graceful=True, env=host_env, cwd=workspace, stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, umask=0o077) as host:
                 host_port = wait_ready(host)
+                confirm_native_session(host_port, password, session, workspace, model)
                 publish_status(ledger, status, model, session)
                 yield SimpleNamespace(host_port=host_port, session=session, model=model,
                     password=password, status=status, ledger=ledger, gateway=gateway, host=host,
@@ -168,7 +197,7 @@ def launch(root, binary, home, workspace, reports, binding, options, ui_environm
         ui_env = ui_environment({"session": lease.session, "model": lease.model,
                                  "scope": "text", "status": str(lease.status)})
         # Temporary native-server lease, not a provider credential.
-        ui_env["OPENCODE_PASSWORD"] = lease.password
+        ui_env = native_ui_environment(ui_env, lease)
         args = [str(binary), "--server", "http://127.0.0.1:" + str(lease.host_port),
                 "--session", lease.session]
         with lease.managed(args, graceful=True, cwd=workspace, env=ui_env, umask=0o077) as tui:

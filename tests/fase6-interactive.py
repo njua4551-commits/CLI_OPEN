@@ -6,6 +6,7 @@ import base64
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from urllib.parse import urlencode
 from pathlib import Path
 import runpy
 import tempfile
@@ -66,6 +67,17 @@ def main():
             with NATIVE["open_session"](ROOT,home,workspace,reports,(upstream.server_port,MODEL),opts) as lease:
                 route="/api/session/"+lease.session
                 assert call(lease,"GET","/api/info",authorized=False)[0]==401
+                # Exercise the native UI bootstrap reads, not just prompt POST.
+                code,data=call(lease,"GET",route)
+                assert code==200 and json.loads(data)["data"]["id"]==lease.session,(code,data[:500])
+                query=urlencode({"directory":str(workspace),"parentID":"null","archived":"false","limit":"1","order":"desc"})
+                code,data=call(lease,"GET","/api/session?"+query)
+                assert code==200 and [x["id"] for x in json.loads(data)["data"]]==[lease.session],(code,data[:500])
+                for endpoint in ("/api/vcs","/api/config","/api/integration","/api/mcp",
+                                 "/api/mcp/resource","/api/reference","/api/form"):
+                    code,data=call(lease,"GET",endpoint+"?"+urlencode({"location[directory]":str(workspace)}))
+                    assert code==200,(endpoint,code,data[:500])
+                assert call(lease,"GET","/api/session?directory=%2Fetc")[0]==403
                 for method,path,body in [
                     ("POST",route+"/shell",{"command":"fixture"}),
                     ("POST",route+"/command",{"name":"fixture","text":"x"}),

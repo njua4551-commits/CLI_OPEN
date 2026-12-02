@@ -1,5 +1,12 @@
 # Cambios
 
+## R4 native TUI bootstrap and owned-session recovery
+
+- Explicitly launch native session route and verify owned session/model/directory over authenticated HTTP first.
+- Allow narrowly scoped native UI bootstrap metadata reads and matching session.list directory filter; keep mutation and foreign location/session denial.
+- Add /cli-open-session to reopen the existing supervised session without creating one or consuming inference; correct the native mode notification.
+- Extend bootstrap and environment regression tests. No provider or pin changes.
+
 ## R4 guarded native text composer — interactive candidate
 
 - Add the opt-in authenticated interactive gateway contract using the existing ledger and strict complete-stream validation; preserve prior modes.

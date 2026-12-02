@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import runpy
 import unittest
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 TUI = runpy.run_path(str(ROOT / "implementacion/supervisor/tui.py"))
@@ -54,6 +55,13 @@ class NativeTuiConfig(unittest.TestCase):
         self.assertIs(options["showContextMetrics"], True)
         self.assertEqual(json.loads(env["OPENCODE_CONFIG_CONTENT"])["permissions"],
                          [{"action": "*", "resource": "*", "effect": "deny"}])
+
+    def test_native_startup_route_targets_only_owned_session(self):
+        native = runpy.run_path(str(ROOT / "implementacion/supervisor/native_interactive.py"))
+        lease = SimpleNamespace(session="ses_fixture", password="synthetic")
+        env = native["native_ui_environment"]({"HOME": "/private"}, lease)
+        self.assertEqual(json.loads(env["OPENCODE_ROUTE"]), {"type": "session", "sessionID": "ses_fixture"})
+        self.assertEqual(env["OPENCODE_PASSWORD"], "synthetic")
 
     def test_native_composer_is_explicit_and_display_only(self):
         args = (ROOT, Path("/project"), Path("/private-ui"), Path("/reports"),

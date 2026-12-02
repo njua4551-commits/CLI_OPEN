@@ -1,5 +1,9 @@
 # Pruebas y evidencia
 
+## R4 native TUI bootstrap and owned-session recovery
+
+Parent 8189973: hosted run 46751547202 all profiles PASS, including synthetic composer flow. Operator screenshot shows native model selection but home-screen session creation failure; no actual successful model response observed. New checks cover native session GET, exact-directory root listing, startup metadata routes, foreign directory denial, explicit initial route, and existing alternate-route rejection. New CI and real interactive terminal check pending. No local execution or real inference claimed in editor.
+
 ## R4 guarded native text composer — interactive candidate
 
 Parent `e68415ed837c6c384792173005672d6469b77776` passed all three GitHub Actions profiles in [run 46747100575](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46747100575), including D079. New exact-head validation is pending. No real provider request, terminal rendering or local integration execution was performed in this editing environment.

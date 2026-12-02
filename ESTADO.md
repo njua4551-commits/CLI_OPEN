@@ -1,3 +1,7 @@
+## R4 native TUI bootstrap and owned-session recovery
+
+Parent 8189973 synthetic CI green; actual terminal acceptance failed with native home session creation error. Candidate corrects known bootstrap read omissions, binds initial route to pre-created native session, verifies its identity before TUI startup, and exposes /cli-open-session as a navigation-only recovery command. New CI pending; real rendering and successful local model response remain unverified. Existing local server, profile and SDK pin stay unchanged.
+
 ## R4 guarded native text composer — interactive candidate
 
 Parent `e68415ed837c6c384792173005672d6469b77776` passed all three GitHub Actions profiles in [run 46747100575](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46747100575), including D079. New exact-head validation is pending. No real provider request, terminal rendering or local integration execution was performed in this editing environment.
