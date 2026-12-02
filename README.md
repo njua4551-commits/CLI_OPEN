@@ -4,6 +4,8 @@ CLI_OPEN extends OpenCode's native TUI, sessions, models and tools with explicit
 
 ## Native runtime
 
+Block 5 candidate: choose **Adaptive Linux resources** in `/cli-open-settings` and apply, or launch `bin/cli-open tui --native-resource-governor`. The ordinary source UI runs under the existing governor in a dedicated process for up to one hour, with adaptive admission and inherited resource limits. When the current cgroup v2 subtree is delegated and controllers are enabled, CPU rate, memory and process bounds are applied and read back; otherwise the existing sampled fallback is reported. `CLI_OPEN_TASK_CPU_PERCENT` selects 10–400 percent of one logical CPU, capped by visible capacity. No OS changes or N09 budget authorization is implied. Linux candidate only; see [tests](docs/PRUEBAS.md).
+
 Block 3 candidate: automatic native Explore work is available only in an explicitly authorized **new private N09 budget profile**. Add `max_children: 1` or `2` inside its `profile` object, with exactly one authorized target and `max_inflight` at least 3. Retain existing exact root/location/target and aggregate request/byte/output/effect/time caps. Use the existing guarded `--native-budget-profile` and exact `--session` launch. Native permission decisions remain; automatic children are direct, same-model, bounded read-only research and consume lifetime slots. Root cancellation closes further admission in this ledger. Never reset an uncertain/exhausted ledger or enable automatic work in ordinary mode. The original manual path is unchanged. See [tests](docs/PRUEBAS.md) for qualification.
 
 

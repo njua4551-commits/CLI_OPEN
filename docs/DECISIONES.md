@@ -1,5 +1,9 @@
 # Technical decisions
 
+## N15/B16 resource governor (base 8aee1d8)
+
+Reuse existing Governor, task slots, inherited rlimits, native runtime managed child and PID-safe cleanup. Only attach within current delegated unified hierarchy, never migrate to a broader ancestor. Rate defaults to half visible CPU capacity (max four CPUs), explicit CLI_OPEN_TASK_CPU_PERCENT 10–400 capped by capacity; read back memory/pids/rate before joining. A successful kernel quota bounds CPU rate, not exact lifetime CPU; cumulative cpu.stat includes exited descendants, checked by polling. RSS and pressure remain sampled; cgroup memory peak is distinct. No delegation means explicit sampled fallback. Ordinary resource selection is explicit, one-hour child-only governor to preserve parent Settings restart; no N09 inference authority or OS sandbox added. Rollback reverts the increment; no host-wide changes.
+
 ## N10 bounded correction decision (base 1e1a926)
 
 Extend the existing private native Job, N09 family owner, Session.generate and isolated candidate validator. A private plan explicitly opts into disclosure of bounded secret-screened failed-test evidence and one correction; launcher requires a single authorized target and two effect slots. A definite failure alone permits a native generation; errors, missing evidence and uncertain operations stop. Second candidate must have the same paths/operations and original base/source identity, distinct text and tree; same operator-approved argv, time limits and sandbox. Separate N09 receipt for validation; no new scheduler, shell policy, network route or publication. Original plan/report retained; corrected digest is evidence, not publication approval. Language validation uses existing explicitly selected commands, no guessed or installed tools. Manual path stays unchanged. Revert this commit for rollback; never reuse uncertain receipts.

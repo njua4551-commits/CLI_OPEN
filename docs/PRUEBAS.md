@@ -1,5 +1,9 @@
 # Pruebas y evidencia
 
+## Block 5 acceptance (base 8aee1d8)
+
+Offline fixtures in tests/test_resource_limits.py and tests/test_n17_settings.py cover rate bounds, current hierarchy selection, readback, kernel cumulative breach, typed Settings opt-in and scoped denial. On Linux workstation run doctor, prepare pinned source, then `bin/cli-open tui --native-resource-governor --native-token-economy` or select Adaptive Linux resources in Settings and explicitly apply. One-hour session deadline; inherited limits and existing environment caps remain. Check actual cgroup attachment, cpu.max, cpu.stat, peak memory, process counts, admission saturation, cancellation and cleanup with harmless local tasks. With no delegation, confirm sampled fallback (no hard aggregate rate claim); do not change host-wide controllers or use root. Compare matched original and candidate workloads separately. Exact-head CI and delegated real execution pending.
+
 ## Block 4 acceptance (base 1e1a926)
 
 New offline Python scope/disclosure fixtures and native Job fixtures cover one generation, two effect admissions, duplicate command denial and withheld feedback. Local qualification: use existing private N09 single-target profile and saved registered linked worktree, enough approved requests/effects/time, a harmless test candidate with a definite failure, and the original N10 private plan plus `"correction":{"approve_feedback":true,"max_attempts":2}`. Invoke `/n10-review` once; inspect original `review.json` and optional `review.json.correction.json`. Verify one native generate, original and corrected independent validation, unchanged source/refs, duplicate/invalid/uncertain failure stop, cancellation and no replay. Use explicit approved local language commands; no dependencies or remote calls added by the editor. CI and real provider/TUI validation pending.

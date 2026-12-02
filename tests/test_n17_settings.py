@@ -38,6 +38,19 @@ class NativeSettingsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 select(SimpleNamespace(**scope), request(economy=True))
 
+    def test_resource_governor_selection_is_explicit_and_scope_safe(self):
+        options = SimpleNamespace(continue_session=True, session_id="ses_old")
+        select = TUI["apply_native_policy"]
+        enabled = select(options, {**request(), "resourceGovernor": True})
+        self.assertTrue(TUI["native_policy_selection"](enabled)["resourceGovernor"])
+        self.assertIsNone(enabled.session_id)
+        self.assertNotIn("resourceGovernor", TUI["native_policy_selection"](select(enabled, request())))
+        with self.assertRaises(ValueError):
+            select(options, {**request(), "resourceGovernor": 1})
+        with self.assertRaises(ValueError):
+            select(SimpleNamespace(native_budget_profile=Path("profile")),
+                   {**request(), "resourceGovernor": True})
+
     def test_reasoning_selection_activates_only_exact_native_plugin(self):
         selection = {"providerID": "fixture", "modelID": "example/model", "maxEffort": "medium"}
         options = SimpleNamespace(continue_session=True, session_id="ses_old")

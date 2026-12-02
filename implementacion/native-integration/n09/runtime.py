@@ -195,6 +195,8 @@ def governed_run(command, *, cwd, env, seconds, governor_module=None, owner_modu
                 "mode": summary["mode"],
                 "isolation": summary["isolation"],
                 "cpu_guarantees": summary["cpu_guarantees"],
+                "admission": summary.get("admission"),
+                "enforced": summary.get("enforced"),
                 "advisory": summary["advisory"],
             }, ensure_ascii=True), file=sys.stderr)
 
@@ -326,6 +328,42 @@ def launch_selected(options, project, *, settings=None):
                           show_context_metrics=getattr(options, "show_context_metrics", False),
                           native_policy=policy, account_limits=account_limits)
         entry = CANDIDATE / "packages/cli/src/index.ts"
+        if getattr(options, "native_resource_governor", False) is True:
+            # Rlimits are irreversible for a process. Put the existing governor
+            # in a dedicated child so Settings can restart the original UI.
+            env["CLI_OPEN_TASK_ADAPTIVE"] = "1"
+            return subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).resolve()),
+                                   "--ordinary-governed", str(project), *args],
+                                  cwd=CANDIDATE / "packages/cli", env=env, check=False).returncode
         return subprocess.run([str(BUN), "--preload", "@opentui/solid/preload", str(entry),
                                "--standalone", *args, str(project)],
                               cwd=CANDIDATE / "packages/cli", env=env, check=False).returncode
+
+
+def ordinary_governed(project, args):
+    check_platform()
+    verify_tree(CANDIDATE)
+    project = Path(project).resolve(strict=True)
+    if not project.is_dir() or not (CANDIDATE / "node_modules").is_dir():
+        raise ValueError("N15 native candidate or project unavailable")
+    if args not in ([], ["--continue"]) and not (len(args) == 2 and args[0] == "--session"
+            and isinstance(args[1], str) and args[1].startswith("ses_") and len(args[1]) <= 132):
+        raise ValueError("invalid ordinary native session selection")
+    if any(name in os.environ for name in ("CLI_OPEN_N09_PROFILE", "CLI_OPEN_N10_HOST", "CLI_OPEN_N11_SNAPSHOT")):
+        raise ValueError("N15 cannot replace a scoped native launch")
+    env = dict(os.environ, CLI_OPEN_TASK_ADAPTIVE="1")
+    return governed_run([str(BUN), "--preload", "@opentui/solid/preload",
+                         str(CANDIDATE / "packages/cli/src/index.ts"), "--standalone",
+                         *args, str(project)], cwd=CANDIDATE / "packages/cli", env=env, seconds=3600)
+
+
+if __name__ == "__main__":
+    try:
+        if len(sys.argv) < 3 or sys.argv[1] != "--ordinary-governed":
+            raise ValueError("invalid resource worker invocation")
+        raise SystemExit(ordinary_governed(sys.argv[2], sys.argv[3:]))
+    except KeyboardInterrupt:
+        raise SystemExit(130)
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        print("N15 resource launch rejected: " + str(error), file=sys.stderr)
+        raise SystemExit(1)

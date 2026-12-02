@@ -1,5 +1,9 @@
 # Cambios
 
+## Block 5 source integration (base 8aee1d8)
+
+Current-subtree cgroup admission with rate readback, kernel cumulative CPU observation, optional memory peak and explicit fallback; ordinary source TUI resource-governor flag and saved Settings selection, dedicated supervisor child and adaptive slots. Regression fixtures for rates, synthetic cgroup accounting and scoped handoff. No actual delegated cgroup or workstation run by editor.
+
 ## Block 4 candidate (base 1e1a926)
 
 Added explicit two-attempt review plan, bounded correction evidence, native same-profile generation, separate admitted corrected validation, unchanged edit scope and command, duplicate/tree checks, exclusive correction marker and private second report. Added regression fixtures for scope, withheld evidence and one-shot gate. No live inference or local workstation run; exact-head CI pending.

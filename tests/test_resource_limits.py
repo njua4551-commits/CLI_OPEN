@@ -228,6 +228,37 @@ class ResourceLimitsTest(unittest.TestCase):
             self.assertEqual(observed["memory"]["some"]["avg10"], 4.0)
             self.assertNotIn("io", observed)
 
+    def test_cpu_rate_and_kernel_accounting(self):
+        limits = module("resource_limits.py")
+        self.assertEqual(limits["cpu_rate"]({}, 4), 200)
+        self.assertEqual(limits["cpu_rate"]({}, 1), 50)
+        self.assertEqual(limits["cpu_rate"]({"CLI_OPEN_TASK_CPU_PERCENT": "400"}, 2), 200)
+        for bad in ("0", "401", "nan"):
+            with self.assertRaises(ValueError):
+                limits["cpu_rate"]({"CLI_OPEN_TASK_CPU_PERCENT": bad}, 4)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            leaf = root / "leaf"
+            leaf.mkdir()
+            self.assertEqual(limits["current_cgroup"](root, "/leaf"), leaf)
+            with self.assertRaises(ValueError):
+                limits["current_cgroup"](root, "/../leaf")
+            child = Path(limits["attach"]({"processes": 8, "rss_bytes": 256 * MIB,
+                                          "cpu_percent": 150}, root=leaf, pid=4242))
+            self.assertEqual((child / "cpu.max").read_text(), "150000 100000")
+            (child / "cpu.stat").write_text("usage_usec 1200000\nnr_throttled 4\nthrottled_usec 30000\n")
+            self.assertEqual(limits["cgroup_cpu"](child), {"usage_usec": 1200000,
+                "nr_throttled": 4, "throttled_usec": 30000})
+            governor = limits["Governor"]("enforce")
+            governor.budget = {"cpu_seconds": 1, "cpu_percent": 150}
+            governor.cgroup_path = str(child)
+            governor.monitor = type("Fixture", (), {"interval": 0.25,
+                "check": lambda self: None, "result": {"violation": None}})()
+            with self.assertRaisesRegex(limits["ResourceAdmissionError"], "cpu_seconds"):
+                governor.poll(force=True)
+            self.assertEqual(governor.kernel_cpu["usage_usec"], 1200000)
+            self.assertTrue(governor.summary()["cpu_guarantees"]["hard_aggregate_rate"])
+
     def test_cgroup_reports_undelegated_and_fake_delegated_trees(self):
         limits = module("resource_limits.py")
         with tempfile.TemporaryDirectory() as directory:

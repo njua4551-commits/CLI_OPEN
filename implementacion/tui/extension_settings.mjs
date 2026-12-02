@@ -14,6 +14,7 @@ export function readSettings(value) {
     metrics:input.metrics===true, memory:input.memory===true, delegate:input.delegate===true,
     economy:input.economy===true, tokenMetrics:input.tokenMetrics===true,
     sourceDiscovery:input.sourceDiscovery===true,
+    resourceGovernor:input.resourceGovernor===true,
     reasoning:reasoningSelection(input.reasoning),
     accountRequests:bounded(input.accountRequests,1,8,8),
     accountSeconds:bounded(input.accountSeconds,1,300,300),
@@ -23,7 +24,8 @@ export function readSettings(value) {
 export function nativePolicy(value) {
   const p=readSettings(value)
   return {economy:p.economy,tokenMetrics:p.tokenMetrics,sourceDiscovery:p.sourceDiscovery,
-    ...(p.reasoning?{reasoning:p.reasoning}:{})}
+    ...(p.reasoning?{reasoning:p.reasoning}:{}),
+    ...(p.resourceGovernor?{resourceGovernor:true}:{})}
 }
 export function accountLimits(value, ceiling) {
   const p=readSettings(value)

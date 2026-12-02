@@ -28,6 +28,8 @@ CGROUP_ROOT = Path("/sys/fs/cgroup")
 PRESSURE_ROOT = Path("/proc/pressure")
 CONCURRENCY_ENV = "CLI_OPEN_TASK_CONCURRENCY"
 MAX_CONCURRENCY = 4
+CPU_RATE_ENV = "CLI_OPEN_TASK_CPU_PERCENT"
+CPU_PERIOD_US = 100000
 MODES = ("off", "advisory", "enforce")
 
 
@@ -127,6 +129,47 @@ def cgroup(root=CGROUP_ROOT):
     return {"available": True, "reason": None, "controllers": sorted(available)}
 
 
+def current_cgroup(root=CGROUP_ROOT, membership=None):
+    """Only descend from our current cgroup; never escape inherited limits."""
+    if membership is None:
+        membership = next(line[3:] for line in Path("/proc/self/cgroup").read_text(
+            encoding="ascii").splitlines() if line.startswith("0::"))
+    if not membership.startswith("/") or any(p in (".", "..") for p in membership.split("/")):
+        raise ValueError("invalid unified cgroup membership")
+    root = root.resolve(strict=True)
+    node = (root / membership.lstrip("/")).resolve(strict=True)
+    if not node.is_relative_to(root):
+        raise ValueError("cgroup outside current hierarchy")
+    return node
+
+
+def cpu_rate(env, cpus):
+    """Percent of one logical CPU (100 = one CPU), never exceed host capacity."""
+    cpus = _core["_integer"](cpus)
+    if cpus < 1:
+        raise ValueError("invalid CPU capacity")
+    ceiling = min(cpus * 100, 400)
+    default = min(ceiling, max(50, cpus * 50))
+    requested = _core["_integer"](env.get(CPU_RATE_ENV, default))
+    if not 10 <= requested <= 400:
+        raise ValueError("CLI_OPEN_TASK_CPU_PERCENT must be between 10 and 400")
+    return min(requested, ceiling)
+
+
+def cgroup_cpu(path):
+    """Kernel cumulative accounting includes descendants that already exited."""
+    fields = {}
+    for line in (Path(path) / "cpu.stat").read_text(encoding="ascii").splitlines():
+        key, value = line.split()
+        if key in fields or not value.isdigit():
+            raise ValueError("invalid cgroup CPU counters")
+        fields[key] = int(value)
+    if "usage_usec" not in fields:
+        raise ValueError("missing cgroup CPU usage")
+    return {key: fields[key] for key in ("usage_usec", "nr_throttled", "throttled_usec")
+            if key in fields}
+
+
 def attach(values, root=CGROUP_ROOT, pid=None):
     """Join a fresh per-task cgroup and apply its enforced limits."""
     pid = os.getpid() if pid is None else pid
@@ -135,10 +178,21 @@ def attach(values, root=CGROUP_ROOT, pid=None):
     try:
         (path / "pids.max").write_text(str(int(values["processes"])), encoding="ascii")
         (path / "memory.max").write_text(str(int(values["rss_bytes"])), encoding="ascii")
-        (path / "cpu.max").write_text("max 100000", encoding="ascii")
+        rate = values.get("cpu_percent")
+        quota = "max" if rate is None else str(int(rate) * CPU_PERIOD_US // 100)
+        cpu_max = quota + " " + str(CPU_PERIOD_US)
+        (path / "cpu.max").write_text(cpu_max, encoding="ascii")
+        for name, expected in (("cpu.max", cpu_max), ("pids.max", str(int(values["processes"]))),
+                               ("memory.max", str(int(values["rss_bytes"])))):
+            if " ".join((path / name).read_text(encoding="ascii").split()) != expected:
+                raise OSError("cgroup limit readback mismatch")
+        # Joining is the final operation, after all controller checks.
         (path / "cgroup.procs").write_text(str(pid), encoding="ascii")
     except OSError:
-        path.rmdir()
+        try:
+            path.rmdir()
+        except OSError as error:
+            raise ResourceAdmissionError("failed to clean incomplete task cgroup") from error
         raise
     return str(path)
 
@@ -208,6 +262,8 @@ class Governor:
         self.closed = False
         self.next_sample = 0.0
         self.admission = None
+        self.kernel_cpu = None
+        self.kernel_memory_peak = None
 
     def observe(self, root):
         # The owner polls synchronously: no thread before Popen(preexec_fn=...)
@@ -222,6 +278,23 @@ class Governor:
             return
         self.next_sample = now + self.monitor.interval
         violation = self.monitor.check()
+        if self.cgroup_path is not None:
+            try:
+                observed = cgroup_cpu(self.cgroup_path)
+                if self.kernel_cpu is not None and observed["usage_usec"] < self.kernel_cpu["usage_usec"]:
+                    raise ValueError("cgroup CPU counter regressed")
+                self.kernel_cpu = observed
+                if observed["usage_usec"] > self.budget["cpu_seconds"] * 1_000_000:
+                    violation = violation or "cpu_seconds"
+                try:
+                    peak = int((Path(self.cgroup_path) / "memory.peak").read_text(encoding="ascii"))
+                    if peak >= 0:
+                        self.kernel_memory_peak = peak
+                except (OSError, ValueError):
+                    pass
+            except (OSError, ValueError):
+                if self.mode == "enforce":
+                    raise ResourceAdmissionError("attached cgroup accounting unavailable") from None
         if violation is not None:
             if self.monitor.result["violation"] is None:
                 self.monitor.result["violation"] = violation
@@ -249,6 +322,8 @@ class Governor:
             return None
         result = dict(self.monitor.result)
         result["pressure"] = pressure()
+        result["cgroup_cpu"] = self.kernel_cpu
+        result["cgroup_memory_peak_bytes"] = self.kernel_memory_peak
         return result
 
     def summary(self):
@@ -268,7 +343,8 @@ class Governor:
             "cgroup": self.cgroup_path,
             "advisory": self.advisory(),
             "cpu_guarantees": {"per_process_rlimit": self.mode == "enforce",
-                               "hard_aggregate_rate": False,
+                               "hard_aggregate_rate": bool(self.cgroup_path and self.budget.get("cpu_percent")),
+                               "kernel_cumulative_cpu_observed": self.kernel_cpu is not None,
                                "exact_aggregate_cpu": False,
                                "aggregate_monitor_sampled": self.mode == "enforce"},
             "admission": self.admission,
@@ -290,6 +366,8 @@ def admit(deadline, *, mode="enforce", env=None, concurrency_base=None, root=Non
     env = os.environ if env is None else env
     governor = Governor(mode)
     governor.budget = _core["budget"](deadline, env=env)
+    if mode == "enforce":
+        governor.budget["cpu_percent"] = cpu_rate(env, _core["detect"]()["cpus"])
     if mode == "off":
         return governor
     if mode == "enforce":
@@ -330,20 +408,26 @@ def admit(deadline, *, mode="enforce", env=None, concurrency_base=None, root=Non
             governor.enforced = _core["apply"](governor.budget, address_space=False)
             governor.enforced["concurrency"] = {"limit": limit, "slot": governor.slot[0]}
             governor.enforced["monitor"] = "sampled-owner-unwind"
-            available = cgroup()
+            try:
+                node = current_cgroup()
+                available = cgroup(node)
+            except (OSError, ValueError, StopIteration, RuntimeError):
+                node = None
+                available = {"available": False, "reason": "current unified hierarchy unavailable", "controllers": []}
             if available["available"]:
                 try:
-                    membership = next(line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines()
-                                      if line.startswith("0::"))
-                    origin = CGROUP_ROOT / membership.lstrip("/") / "cgroup.procs"
+                    origin = node / "cgroup.procs"
                     if not os.access(origin, os.W_OK):
                         raise PermissionError("cannot return to original cgroup")
                     governor.cgroup_origin = origin
-                    governor.cgroup_path = attach(governor.budget)
-                except (OSError, StopIteration):
-                    governor.cgroup_path = None
+                    governor.cgroup_path = attach(governor.budget, root=node)
+                except OSError:
                     available = {**available, "reason": "per-task cgroup attachment failed"}
-            governor.enforced["cgroup"] = {**available, "attached": governor.cgroup_path is not None}
+            attached = governor.cgroup_path is not None
+            governor.enforced["cgroup"] = {**available, "attached": attached,
+                "cpu_percent": governor.budget["cpu_percent"] if attached else None}
+            if attached:
+                governor.poll(force=True)
     except Exception:
         governor.close()
         raise

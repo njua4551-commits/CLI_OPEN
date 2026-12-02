@@ -82,12 +82,11 @@ def check_runtime():
         result["namespace_probe"]["reason"] = "namespace probe failed; check kernel and local security policy"
     try:
         governor = runpy.run_path(str(Path(__file__).with_name("resource_limits.py")))
-        result["cgroup"] = governor["cgroup"]()
-        membership = next(line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines()
-                          if line.startswith("0::"))
-        parent = (governor["CGROUP_ROOT"] / membership.lstrip("/")).parent
-        if parent.is_relative_to(governor["CGROUP_ROOT"]):
-            result["cgroup"]["parent_candidate"] = governor["cgroup"](parent)
+        node = governor["current_cgroup"]()
+        result["cgroup"] = governor["cgroup"](node)
+        result["cgroup"]["cpu_rate_candidate_percent"] = governor["cpu_rate"](os.environ,
+            governor["_core"]["detect"]()["cpus"])
+        result["cgroup"]["attached"] = False
     except (OSError, ValueError, StopIteration):
         pass
     result["ready_for_integration_tests"] = (result["namespace_probe"]["passed"] and sdk_ready
@@ -246,6 +245,8 @@ def main(argv=None, *, local_stage=False):
                      help="Use native source context deduplication and suppress speculative background compaction")
     tui.add_argument("--native-token-metrics", action="store_true",
                      help="Observe numeric native context, body/frame bytes and terminal usage; no inference added")
+    tui.add_argument("--native-resource-governor", action="store_true",
+                     help="Opt into adaptive Linux resource admission for the ordinary source TUI (one-hour lifetime)")
     tui.add_argument("--native-adaptive-reasoning", nargs=3, metavar=("PROVIDER", "MODEL", "MAX_EFFORT"),
                      help="Opt in to native adaptive reasoning for an exact provider/model; low, medium or high")
     tui.add_argument("--approve-native-skills", action="store_true",

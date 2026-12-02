@@ -235,7 +235,10 @@ def launch(options, check_runtime):
     adaptive = native_policy_selection(options).get("reasoning")
     if adaptive and (selected_skills or getattr(options, "native_budget_profile", None) is not None):
         raise ValueError("N06 automatic reasoning currently requires ordinary native source mode, not a scoped/guarded launch.")
-    source_candidate = bool(selected_skills or getattr(options, "native_code_mode", False) or token_policy or adaptive)
+    resource_governor = getattr(options, "native_resource_governor", False)
+    if resource_governor and (selected_skills or getattr(options, "native_budget_profile", None)):
+        raise ValueError("N15 ordinary resource selection cannot alter an already scoped launch.")
+    source_candidate = bool(selected_skills or getattr(options, "native_code_mode", False) or token_policy or adaptive or resource_governor)
     if source_candidate and (profile or local_profile or account_launcher or account_chat or account_test
                             or native_composer or preview_chat_page or getattr(options, "native_only", False)):
         raise ValueError("N06/N11/N12/N16 require the native source TUI")
@@ -384,6 +387,8 @@ def native_policy_selection(options):
     policy = {"economy": getattr(options, "native_token_economy", False) is True,
               "tokenMetrics": getattr(options, "native_token_metrics", False) is True,
               "sourceDiscovery": getattr(options, "native_code_mode", False) is True}
+    if getattr(options, "native_resource_governor", False) is True:
+        policy["resourceGovernor"] = True
     selected = getattr(options, "native_adaptive_reasoning", None)
     if selected is not None:
         if not isinstance(selected, (tuple, list)) or len(selected) != 3:
@@ -397,7 +402,8 @@ def apply_native_policy(options, data):
     """Only an ordinary native launcher can call this after an explicit handoff."""
     from types import SimpleNamespace
     keys = {"action", "economy", "tokenMetrics", "sourceDiscovery", "approved"}
-    if (not isinstance(data, dict) or set(data) not in (keys, keys | {"reasoning"}) or
+    if (not isinstance(data, dict) or not keys <= set(data) <= keys | {"reasoning", "resourceGovernor"} or
+            ("resourceGovernor" in data and type(data["resourceGovernor"]) is not bool) or
             data["action"] != "native-policy" or data["approved"] is not True or
             any(type(data[k]) is not bool for k in keys - {"action"})):
         raise ValueError("Invalid native policy selection.")
@@ -412,6 +418,7 @@ def apply_native_policy(options, data):
     selected.native_token_economy = data["economy"]
     selected.native_token_metrics = data["tokenMetrics"]
     selected.native_code_mode = data["sourceDiscovery"]
+    selected.native_resource_governor = data.get("resourceGovernor", False)
     selected.native_adaptive_reasoning = [reasoning[key] for key in ("providerID", "modelID", "maxEffort")] if reasoning else None
     # Never replay a startup-selected session on a policy change.
     selected.continue_session = False
@@ -532,6 +539,7 @@ def account_menu(options,check_runtime,binary,project,profile,home,workspace,rep
         selected.native_token_metrics = False
         selected.native_code_mode = False
         selected.native_adaptive_reasoning = None
+        selected.native_resource_governor = False
         selected.account_menu=False
         selected.continue_session=False
         selected.session_id=None

@@ -1012,6 +1012,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         {title:"Automatic analysis workers: "+(desired.delegate?"on":"off"),value:"delegate",description:"Optional extra account requests in supervised sessions"},
         ...(config.nativePolicy ? [
           {title:"Token economy: "+settingStatus(desired.economy,launchedPolicy.economy),value:"economy",description:"Native context and speculative compaction policy"},
+          {title:"Adaptive Linux resources: "+settingStatus(desired.resourceGovernor,launchedPolicy.resourceGovernor),value:"resourceGovernor",description:"Opt-in one-hour governed source TUI; CPU/RAM/process limits, admission and cleanup"},
           {title:"Native token metrics: "+settingStatus(desired.tokenMetrics,launchedPolicy.tokenMetrics),value:"tokenMetrics",description:"Numeric native observations, not billing"},
           {title:"Prefer patched source for MCP discovery: "+settingStatus(desired.sourceDiscovery,launchedPolicy.sourceDiscovery),value:"sourceDiscovery",description:"Select patched native runtime; tool availability still follows native config"},
           {title:"Apply native runtime preferences",value:"apply-native",description:"Explicitly reopen native UI using verified source or pinned original; no session replay"},
@@ -1045,7 +1046,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
               "\nCached pending entries: "+(observation.cachedPending ?? "unknown")+
               "\nCounts are not proof of complete history. Ordinary sessions do not yet enforce CLI_OPEN supervised budgets."
             : "No active native session available in the current view. Open a session using the original OpenCode session selector."})
-      }else if(["metrics","memory","delegate","economy","tokenMetrics","sourceDiscovery"].includes(choice)){
+      }else if(["metrics","memory","delegate","economy","tokenMetrics","sourceDiscovery","resourceGovernor"].includes(choice)){
         await updatePreferences(draft=>{draft[choice]=draft[choice]!==true})
         showContextMetrics=readSettings(preferences).metrics
       }else if(choice==="policy-status"){

@@ -1,5 +1,9 @@
 # CLI_OPEN — current checkpoint
 
+## Block 5 — Linux resource candidate (base 8aee1d8)
+
+N15/B16 use existing resource governor: effective CPU capacity, opt-in adaptive admission, bounded CPU rate in a successfully delegated current cgroup subtree, kernel cumulative CPU and optional memory peak, sampled fallback. Ordinary source TUI can select a one-hour governed process through Settings without modifying its parent limits or granting N09 authority. No global cgroup changes, root, or non-Linux supervised parity. Exact-head CI and a real delegated cgroup/workstation run remain unverified.
+
 ## Block 4 — guarded evidence-driven correction (base 1e1a926)
 
 N10 now supports an explicit opt-in private review plan with one correction after a definite failed validation. Existing native Session.generate is admitted by the same N09 owner; no extra unguarded transport. The second isolated candidate must retain exact paths/operations, original base and command; duplicates and withheld evidence stop. Manual behavior and non-publication remain. Candidate code and regression fixtures are prepared; exact-head CI, real workstation TUI and provider qualification remain. No automatic mode in ordinary TUI.
