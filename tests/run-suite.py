@@ -201,6 +201,10 @@ def native_budget_candidate(bun):
                             "test/aisdk.test.ts"], cwd=sdk / "packages/core",
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
                            check=True, timeout=120)
+            subprocess.run([str(bun), "test", "--test-name-pattern", "N09",
+                            "test/plugin/provider-github-copilot.test.ts"], cwd=sdk / "packages/core",
+                           env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=120)
             subprocess.run([str(bun), "test", "test/n09-compaction.test.ts"],
                            cwd=sdk / "packages/ai",
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},

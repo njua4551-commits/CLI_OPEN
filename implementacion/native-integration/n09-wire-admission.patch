@@ -1216,7 +1216,7 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
 +                : {},
 +        },
 +        Object.fromEntries(Array.from(given, ([d, t]) => [t.name, d])),
-+      )
++      ).pipe(Effect.provideService(NativeBudget.Current, nativeBudget))
 +      // Match by identity first, then by key. Entries matching neither were invented by a
 +      // hook and are dropped. `t.name` stays the real name so execution can map renames back.
 +      const byName = new Map(tools.definitions.map((t) => [t.name, t]))
@@ -3501,5 +3501,5 @@ diff --git a/packages/ai/src/protocols/shared.ts b/packages/ai/src/protocols/sha
 +  rememberEncodedJson(request.body, compressed.encoding, compressed.body, input.body)
 +  return request
  }
- 
+
  function compressBody(text: string, encoding: RequestEncoding | undefined) {
