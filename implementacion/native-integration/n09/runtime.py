@@ -85,7 +85,8 @@ def prepare(*, install_dependencies=False):
     verify_tree(CANDIDATE)
     if install_dependencies:
         # Explicit operator action, no credentials passed to the installer by this wrapper.
-        env = {"PATH": "/usr/bin:/bin", "HOME": os.environ["HOME"]}
+        env = {"PATH": os.pathsep.join((str(BUN.parent), "/usr/bin", "/bin")),
+               "HOME": os.environ["HOME"]}
         subprocess.run([str(BUN), "install", "--frozen-lockfile"], cwd=CANDIDATE,
                        env=env, check=True, timeout=600)
         verify_tree(CANDIDATE)

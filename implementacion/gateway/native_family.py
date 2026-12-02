@@ -77,6 +77,13 @@ class NativeFamily:
             raise ValueError("native destination not authorized")
         with self.ledger.connection() as db:
             self.ledger.native_check(db)
+            if target is not None and any(
+                used >= limit for used, limit in zip(
+                    self.ledger.reserved(db),
+                    (self.ledger.requests, self.ledger.input_bytes, self.ledger.output_tokens),
+                )
+            ):
+                raise ValueError("native request budget exhausted")
 
     def reserve(self, ancestry, location_digest, *, target, kind, attempt_key, size, tokens):
         member = self.member(ancestry, location_digest)

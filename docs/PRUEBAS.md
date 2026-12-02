@@ -1,5 +1,32 @@
 # Pruebas y evidencia
 
+## N09 exhausted target preflight
+
+Local regressions on base `50fd113` plus working-tree changes: 33 Python native tests passed, including positive target preflight, denial after an exhausted request budget through the real private owner, and independent scope/effect behavior. Ten pinned native HTTP and N16 synthetic fixtures passed; N16 observed input 2/output 1 and distinguished missing usage from reported zero. No real provider, billing observation or new exact-SHA CI.
+
+## Local native audit preparation
+
+### N01–N18 local follow-up
+
+Base `50fd113`, pinned OpenCode `c0ad18b`, verified source candidate on Linux x86_64. The following records distinguish local evidence from the remaining acceptance gate. No prompts were submitted during this follow-up.
+
+| Requirements | Observed evidence | Remaining gate |
+| --- | --- | --- |
+| N01–N03 | Native home, palette, additive Settings and model picker rendered. N09 startup fixture reopened a stored native session. | Existing operator integrations including 9Router, and turn interruption and recovery in the ordinary TUI. |
+| N04–N06 | Local native memory/configuration tests and context and reasoning policy fixtures passed. | Consent and scope enforced at final context injection, variant lowering and compaction with real requests. |
+| N07–N08 | Manual delegation policy tests passed. The exact-head OpenCode CI includes native Code Mode tests. | Automatic delegation and parent-child budget/cancellation, and end-to-end Code Mode through the operator session. |
+| N09–N10 | Private owner, TUI startup/exit, native review command, single reservation, denial and uncertain cancellation exercised in fixtures. | Full guarded TUI turn, uncertain recovery and automatic correction. |
+| N11 | Selected-skill snapshot tests passed. Native registration is covered by exact-head CI. | Interactive skill activation and plugin reload. |
+| N12 | Local fixture with 2,500 operations passed discovery, execution, permission and revocation checks. Initial fixture context was 873 UTF-8 bytes and observed total was 5,491 bytes. | Provider-wire context and attachment limits in the operator workflow. |
+| N13–N15 | Pair scope tests and exact-head platform-policy jobs passed. Local Linux namespace probe succeeded. | Real device and OAuth qualification, and equivalent supervised resource enforcement on other platforms. |
+| N16 | Matched MCP projection recorded 365,134 bytes direct and 2,976 progressive, with one extra discovery call and zero provider requests. Synthetic usage observations passed. | Matched real provider token and cost evidence. |
+| N17 | In a temporary home, saved native token metrics, applied the preference through the confirmation dialog and reopened Settings after restart. It reported on saved and on selected at launch. The TUI closed normally. | Policy activation across supported backends and the authorized account path. |
+| N18 | Two synthetic native adapter routes passed their response, usage, reasoning and denied dispatch checks. | Individual real-provider qualification. |
+
+All four `test_n09_runtime.py` tests passed locally. The installer regression checks the restricted PATH, explicit install opt-in and source verification before and after installation. The isolated patched TUI also rendered the native command palette, CLI_OPEN Settings with launch metrics active, and the native model picker, then exited cleanly without submitting a prompt.
+
+On CachyOS Linux x86_64, the initial frozen install reached upstream postinstall and failed with `bun: command not found`. With the verified Bun directory in the restricted child PATH, `n09-prepare --install-dependencies` completed and reverified the patched source. Five synthetic N16/N18 adapter tests and the N09 durable owner test passed. The owner test needed execution outside the Codex sandbox because that sandbox rejected Node spawning Python. The isolated N09 startup fixture also passed private stdio startup, denied stateless generation, saved-session TUI rendering and exit, zero reservations, lock release and missing-root refusal. No authenticated provider was used.
+
 ## N18 follow-up — N16 usage regression repair
 
 Exact-head [run 46846054660](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46846054660), Linux/OpenCode job 143338497779: all four new N18 synthetic tests passed (native tool capability and model switch, exact owner target, two adapter response/usage parity and denial, distinct reasoning lowering). N09 admission, native startup, Code Mode, N12 MCP, N16 compaction and native preparation passed. The suite then stopped at N16 usage observation (expected 2, received null); N11/N10 and later checks were not reached. Portable, Linux and Windows passed; macOS queued at inspection.

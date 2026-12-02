@@ -1,5 +1,15 @@
 # Native integration — current handoff
 
+## N09 exhausted target preflight
+
+Base main `50fd113`. N09 now refuses WebSocket target preflight when a durable request cap is exhausted. Local native Python tests passed (33) and pinned native N09 HTTP/N16 usage fixtures passed (10). N09 remains partial pending a guarded TUI turn and cancellation/recovery from that entry point.
+
+## Local native audit preparation
+
+Published main `50fd113` passed all jobs in [CI 46847376377](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46847376377). The local installer fix has its own focused regression evidence below.
+
+Local preparation based on main `50fd11358e0bdaa5976297ec8ff97b2d6d8020dd`. The OpenCode v2.3.2 source candidate and its frozen dependencies were prepared on CachyOS Linux x86_64. Doctor verified the pinned SDK, Bun, launcher binary and namespace probe. The user has no delegated cgroup. This setup does not close N09 or the N01–N18 functional audit.
+
 ## N18 follow-up — N16 usage regression repair
 
 Exact-head [run 46846054660](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46846054660), Linux/OpenCode job 143338497779: all four new N18 synthetic tests passed (native tool capability and model switch, exact owner target, two adapter response/usage parity and denial, distinct reasoning lowering). N09 admission, native startup, Code Mode, N12 MCP, N16 compaction and native preparation passed. The suite then stopped at N16 usage observation (expected 2, received null); N11/N10 and later checks were not reached. Portable, Linux and Windows passed; macOS queued at inspection.

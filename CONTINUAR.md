@@ -1,5 +1,13 @@
 # Continue CLI_OPEN — native integration handoff
 
+## N09 exhausted target preflight
+
+The N09 target preflight now refuses exhausted model budgets. Continue with the operator-authorized local guarded TUI check and the remaining N01–N18 gates. The historical N16 null regression passes in the current fixture.
+
+## Local native audit preparation
+
+The source candidate is installed locally. From the repository, use `bin/cli-open tui --native-token-metrics` for the patched native TUI and baseline metrics. Add `--native-token-economy` for the comparison run. A guarded N09 turn separately requires an approved profile and an existing authorized root session. The operator owns TUI prompts and any real-provider qualification.
+
 ## N18 follow-up — N16 usage regression repair
 
 Exact-head [run 46846054660](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46846054660), Linux/OpenCode job 143338497779: all four new N18 synthetic tests passed (native tool capability and model switch, exact owner target, two adapter response/usage parity and denial, distinct reasoning lowering). N09 admission, native startup, Code Mode, N12 MCP, N16 compaction and native preparation passed. The suite then stopped at N16 usage observation (expected 2, received null); N11/N10 and later checks were not reached. Portable, Linux and Windows passed; macOS queued at inspection.

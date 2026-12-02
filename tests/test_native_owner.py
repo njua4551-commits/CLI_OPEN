@@ -79,6 +79,17 @@ class NativeOwnerTest(unittest.TestCase):
         self.assertTrue(self.call(child, 12, "close")["ok"])
         self.assertEqual(child.wait(timeout=5), 0)
 
+    def test_target_preflight_denies_exhausted_request_budget(self):
+        self.profile["requests"] = 1
+        child = self.start()
+        scope = dict(ancestry=["ses_root"], location_digest=SCOPE)
+        self.assertTrue(self.call(child, 1, "check_target", **scope, target=TARGET)["ok"])
+        self.assertEqual(self.reserve(child, 2)["receipt"], 2)
+        self.assertTrue(self.call(child, 3, "settle_request", receipt=2, usage=[4, 2])["ok"])
+        self.assertEqual(self.call(child, 4, "check_target", **scope, target=TARGET),
+                         {"seq": 4, "ok": False, "error": "admission_denied"})
+        self.assertTrue(self.call(child, 5, "check_scope", **scope)["ok"])
+
     def test_eof_and_restart_fail_closed(self):
         child = self.start()
         self.assertTrue(self.reserve(child, 1)["ok"])

@@ -1,5 +1,13 @@
 # Technical decisions
 
+## N09 exhausted target preflight
+
+N09 remains PARTIAL. The existing native WebSocket pre-connect authorization in the patched pin `c0ad18b` delegates to the private owner check_target operation. Its existing Python owner now checks remaining request, input-byte and output-token capacity in NativeFamily.authorize. Session-only scope and separate effect admission remain independent. Keep the transactional final-wire reservation because preflight does not claim capacity. No pin, schema, credentials or permissions changed. Rollback removes only the target preflight capacity check and its assertions.
+
+## Local native audit preparation
+
+N09 preparation remains PARTIAL overall. Pinned OpenCode `c0ad18b` declares Bun 1.4.4 and a postinstall script that invokes Bun by name. The project owner `n09/runtime.py:prepare` adds the verified Bun directory to its restricted child PATH. This reuses the existing frozen installer and avoids a global Bun dependency or inheriting the operator PATH. Rollback is a single launcher change. No pin or admission policy changes.
+
 ## N18 follow-up — N16 usage regression repair
 
 Exact-head [run 46846054660](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46846054660), Linux/OpenCode job 143338497779: all four new N18 synthetic tests passed (native tool capability and model switch, exact owner target, two adapter response/usage parity and denial, distinct reasoning lowering). N09 admission, native startup, Code Mode, N12 MCP, N16 compaction and native preparation passed. The suite then stopped at N16 usage observation (expected 2, received null); N11/N10 and later checks were not reached. Portable, Linux and Windows passed; macOS queued at inspection.

@@ -1,5 +1,13 @@
 # Cambios
 
+## N09 exhausted target preflight
+
+Refuse N09 WebSocket target preflight when any positive model request budget dimension is exhausted. Preserve the existing durable final-wire reservation and effect admission.
+
+## Local native audit preparation
+
+Fix N09 dependency preparation on machines without a system Bun by exposing the already verified Bun to upstream postinstall. The patched source worktree and existing frozen-lockfile checks remain the preparation path.
+
 ## N18 follow-up — N16 usage regression repair
 
 Exact-head [run 46846054660](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46846054660), Linux/OpenCode job 143338497779: all four new N18 synthetic tests passed (native tool capability and model switch, exact owner target, two adapter response/usage parity and denial, distinct reasoning lowering). N09 admission, native startup, Code Mode, N12 MCP, N16 compaction and native preparation passed. The suite then stopped at N16 usage observation (expected 2, received null); N11/N10 and later checks were not reached. Portable, Linux and Windows passed; macOS queued at inspection.

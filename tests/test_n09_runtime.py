@@ -8,6 +8,7 @@ import sys
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = runpy.run_path(str(ROOT / "implementacion/native-integration/n09/runtime.py"))
@@ -15,6 +16,27 @@ RUNTIME = runpy.run_path(str(ROOT / "implementacion/native-integration/n09/runti
 
 @unittest.skipUnless(os.name == "posix" and Path("/usr/bin/git").exists(), "POSIX Git fixture")
 class NativeRuntimeTest(unittest.TestCase):
+    def test_frozen_install_exposes_pinned_bun_to_postinstall(self):
+        prepare = RUNTIME["prepare"]
+        with tempfile.TemporaryDirectory() as tmp:
+            candidate = Path(tmp)
+            bun = candidate / "tools" / "bun"
+            verify = Mock()
+            with patch.dict(prepare.__globals__, BUN=bun, CANDIDATE=candidate,
+                            check_platform=Mock(), check_base=Mock(), git=Mock(return_value=b""),
+                            verify_tree=verify), patch.object(subprocess, "run") as install:
+                prepare()
+                install.assert_not_called()
+                verify.reset_mock()
+                prepare(install_dependencies=True)
+                install.assert_called_once_with(
+                    [str(bun), "install", "--frozen-lockfile"], cwd=candidate,
+                    env={"PATH": os.pathsep.join((str(bun.parent), "/usr/bin", "/bin")),
+                         "HOME": os.environ["HOME"]},
+                    check=True, timeout=600,
+                )
+                self.assertEqual(verify.call_count, 2)
+
     def test_expected_tree_rejects_other_changes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

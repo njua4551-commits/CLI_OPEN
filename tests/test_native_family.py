@@ -27,6 +27,7 @@ class NativeFamilyTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unresolved"):
                     reserve("d" * 64)
                 self.assertTrue(family.settle(first, validated_usage=(4, 2)))
+                family.authorize(("ses_root",), scope, target)
                 with self.assertRaisesRegex(ValueError, "duplicate"):
                     reserve("c" * 64)
                 with self.assertRaisesRegex(ValueError, "destination"):
@@ -35,6 +36,9 @@ class NativeFamilyTest(unittest.TestCase):
                     reserve("d" * 64, ancestry=("ses_other",))
                 second = reserve("d" * 64, ancestry=("ses_root","ses_child"), kind="title")
                 self.assertTrue(family.settle(second, validated_usage=(2, 1)))
+                with self.assertRaisesRegex(ValueError, "exhausted"):
+                    family.authorize(("ses_root",), scope, target)
+                family.authorize(("ses_root",), scope)
                 with self.assertRaisesRegex(ValueError, "exhausted"):
                     reserve("e" * 64)
                 effect = family.reserve_effect(("ses_root",), scope, "f" * 64)
