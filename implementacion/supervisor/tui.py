@@ -94,6 +94,9 @@ def launch(options, check_runtime):
         raise ValueError("Mobile TLS settings require explicit mobile pairing consent.")
     if mobile and getattr(options,"native_pair_observer",False):
         raise ValueError("Select one pairing scope at a time.")
+    if (getattr(options,"native_account_include",[]) or getattr(options,"native_account_skill",[]) or
+            getattr(options,"approve_account_context",False)) and not account_chat:
+        raise ValueError("Account context selection requires ordinary account composer.")
     if getattr(options,"native_account_delegate",False) and not account_chat:
         raise ValueError("Automatic account delegation requires --native-account-composer.")
     if account_chat and getattr(options,"native_account_fixture","read") != "read":
@@ -132,7 +135,7 @@ def launch(options, check_runtime):
     print("CLI_OPEN native TUI preview. Open /cli-open or Ctrl+P > CLI_OPEN control center.",
           file=sys.stderr)
     if account_chat:
-        print("Native ChatGPT text conversation: bounded account usage; no project file access. Independent text workers: "+
+        print("Native ChatGPT conversation: bounded account usage; only explicitly selected immutable files/skills. Independent text workers: "+
               ("auto" if options.native_account_delegate else "off"),file=sys.stderr)
     elif account_test:
         print("Native ChatGPT qualification: one synthetic tool, at most two account requests; no project disclosure.", file=sys.stderr)

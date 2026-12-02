@@ -1,6 +1,8 @@
 // Multi-turn account transport for the one owned native session. No file,
 // shell, MCP, remote host selection or model-driven authority expansion.
 import { ENDPOINT, normalizeConversationBody, oneShot } from "./chatgpt_text_transport.mjs"
+import {createAccountToolTurn,toolNames} from "./account_tool_turn.mjs"
+import {scopeNativeTools} from "./responses_tool_guard.mjs"
 
 export function shouldDelegate(text) {
   return /\b(?:delega|delegar|delegate|audita|audit|compara|compare|contrasta|contrast|arquitectura|architecture)\b/iu.test(text)
@@ -12,16 +14,16 @@ const verified=gate=>gate?.state.completed===true&&gate.state.metrics.replay==="
   Number.isSafeInteger(gate.state.usage?.output)&&gate.state.usage.output>=0&&
   Number.isSafeInteger(gate.state.usage?.input)&&gate.state.usage.input>=0
 export function createAccountConversation({model,deadline,requestLimit,outputLimit,delegate=false,reserve,record,
-    spoolDirectory,send=globalThis.fetch}) {
+    spoolDirectory,scope={files:[],skills:[]},send=globalThis.fetch}) {
   if(!Number.isSafeInteger(requestLimit)||requestLimit<1||requestLimit>16||
      !Number.isSafeInteger(outputLimit)||outputLimit<512||outputLimit>32768||
      !Number.isFinite(deadline)||typeof reserve!=="function"||typeof record!=="function") deny()
   const history=[]
-  let current,requests=0,output=0,input=0,workers=0,failed=false,closed=false,busy=false
+  let current,requests=0,output=0,input=0,workers=0,toolCalls=0,failed=false,closed=false,busy=false
   function status(){return {requests,requestLimit,outputReported:output,outputLimit,inputReported:input,
-    workers,turns:history.length,blocked:failed,pending:Boolean(current&&!current.settled),
+    workers,turns:history.length,tools:toolNames(scope),toolCalls,blocked:failed,pending:Boolean(current&&!current.settled),
     strict_output_token_cap:false}}
-  function remaining(){return requests<requestLimit&&output<outputLimit&&Date.now()<deadline&&!failed&&!closed}
+  function remaining(slots=1){return requests+slots<=requestLimit&&output<outputLimit&&Date.now()<deadline&&!failed&&!closed}
   const boundedSend=kind=>async(url,init)=>{
     if(url!==ENDPOINT||!remaining()) deny()
     reserve(requests+1,{kind})
@@ -36,11 +38,18 @@ export function createAccountConversation({model,deadline,requestLimit,outputLim
   }
   function finish(){
     if(!current||current.settled)return
-    if(!current.gate||!verified(current.gate)){failed=true;deny()}
-    settle(current.gate,"primary")
-    history.push({user:current.prompt,answer:current.gate.state.answer})
+    if(current.toolTurn){
+      const state=current.toolTurn.status()
+      if(!state.complete||state.failed||state.replay!=="complete"){failed=true;deny()}
+      history.push({user:current.prompt,answer:state.answer})
+      current.toolTurn.close()
+    }else{
+      if(!current.gate||!verified(current.gate)){failed=true;deny()}
+      settle(current.gate,"primary")
+      history.push({user:current.prompt,answer:current.gate.state.answer})
+      current.gate.close()
+    }
     current.settled=true
-    current.gate.close()
   }
   function admit(prompt){
     if(busy||failed||closed||typeof prompt!=="string"||!prompt.trim()||Buffer.byteLength(prompt)>4096)deny()
@@ -69,7 +78,7 @@ export function createAccountConversation({model,deadline,requestLimit,outputLim
     }finally{signal.removeEventListener("abort",cancel);await reader.cancel().catch(()=>{});reader.releaseLock()}
   }
   async function fetch(inputRequest,init){
-    if(busy||!current||current.dispatched||!remaining())deny()
+    if(busy||!current||(current.dispatched&&!current.toolTurn)||!remaining())deny()
     const request=new Request(inputRequest,init)
     if(request.url!==ENDPOINT||request.method!=="POST"||
        !request.headers.get("authorization")?.startsWith("Bearer ")||request.headers.has("content-encoding"))deny()
@@ -77,7 +86,10 @@ export function createAccountConversation({model,deadline,requestLimit,outputLim
     try{
       const body=await readNative(request)
       const prompt=current.prompt
-      normalizeConversationBody(body,model,prompt,{history})
+      if(current.toolTurn)return await current.toolTurn.fetch(request,body)
+      const scoped=scopeNativeTools(body,new Set(toolNames(scope)))
+      const textBody={...scoped,tools:[],tool_choice:"none",input:scoped.input.filter(x=>["message","reasoning"].includes(x?.type))}
+      normalizeConversationBody(textBody,model,prompt,{history})
       const observations=[]
       // Only text workers on the same selected provider. Two independent
       // bounded perspectives, no shell/file tools, no recursive delegation.
@@ -97,18 +109,30 @@ export function createAccountConversation({model,deadline,requestLimit,outputLim
         }
       }
       if(!remaining())deny()
+      if(toolNames(scope).length){
+        current.toolTurn=createAccountToolTurn({model,prompt,history,observations,scope,deadline,remaining,spoolDirectory,
+          dispatch:(req,payload,signal)=>{
+            const headers=new Headers(req.headers);headers.delete("content-length");headers.set("content-type","application/json");headers.set("accept","text/event-stream")
+            return boundedSend("primary")(ENDPOINT,{method:"POST",headers,body:JSON.stringify(payload),redirect:"error",signal})
+          },
+          settle:(usage,count)=>{
+            input+=usage.input;output+=usage.output;toolCalls+=count
+            record(requests,{kind:"primary",input:usage.input,output:usage.output,toolCalls:count,verified:true})
+          }})
+        return await current.toolTurn.fetch(request,body)
+      }
       const gate=oneShot(model,prompt,deadline,boundedSend("primary"),{spoolDirectory,answerBytes:16384,
         conversation:{history,observations}})
       current.gate=gate
       return await gate.fetch(new Request(ENDPOINT,{method:"POST",headers:request.headers,signal:request.signal,
-        body:JSON.stringify(body)}))
-    }catch(error){failed=true;current.gate?.close();throw error}
+        body:JSON.stringify(textBody)}))
+    }catch(error){failed=true;current.gate?.close();current.toolTurn?.close();throw error}
     finally{busy=false}
   }
   function close(){
     if(closed)return status()
     try{if(current&&!current.settled)finish()}catch{failed=true}
-    closed=true;current?.gate?.close()
+    closed=true;current?.gate?.close();current?.toolTurn?.close()
     return status()
   }
   return {admit,fetch,status,close}

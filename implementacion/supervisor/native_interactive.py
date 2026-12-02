@@ -288,7 +288,7 @@ def open_session(root, home, workspace, reports, binding, options, *, project=No
                         "CLI_OPEN_INTERACTIVE_CONTEXT": str(budget["context_tokens"]),
                         "CLI_OPEN_INTERACTIVE_PAIR_OBSERVER": "1" if getattr(options, "native_pair_observer", False) else "0",
                         "CLI_OPEN_INTERACTIVE_PAIR_SECONDS": str(seconds),
-                        **mobile_environment(options,stage)}
+                        **scope_env, **mobile_environment(options,stage)}
             with managed([str(bun), "--no-install", str(stage / "native_interactive.ts")],
                          graceful=True, env=host_env, cwd=workspace, stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, umask=0o077) as host:
@@ -380,8 +380,16 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
                 (stage/"node_modules"/name).symlink_to(target)
             for name in ("native_interactive.ts","task_sdk.ts","oauth_read_probe.ts","oauth_read_probe.mjs",
                          "chatgpt_text_transport.mjs","responses_tool_guard.mjs","task_request_policy.mjs","sse_frames.mjs",
-                         "task_skills.ts","task_code_mode.ts","account_conversation.mjs","mobile_pair.mjs"):
+                         "task_skills.ts","task_code_mode.ts","account_conversation.mjs","account_tool_turn.mjs","mobile_pair.mjs"):
                 shutil.copyfile(HERE/name,stage/name)
+            scope_env = {}
+            if conversation:
+                scope = runpy.run_path(str(HERE/"account_scope.py"))["capture"](options)
+                path = stage/"approved-scope.json"
+                fd = os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+                with os.fdopen(fd,"w",encoding="utf-8") as out:
+                    json.dump(scope,out,ensure_ascii=False)
+                scope_env["CLI_OPEN_INTERACTIVE_ACCOUNT_SCOPE"] = str(path)
             session, placement = "ses_"+secrets.token_hex(16), "wrk_"+secrets.token_hex(16)
             password = secrets.token_urlsafe(32)
             status = reports/"account-read-status.json"

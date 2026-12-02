@@ -1,6 +1,7 @@
 // Pinned native SDK host for the experimental text-only composer.
 // No second agent loop. Only the native session engine may submit model work.
 import { join, resolve } from "node:path"
+import { readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import { timingSafeEqual, randomBytes } from "node:crypto"
 import { AbsolutePath, EnvironmentFiles, Location, Model, Provider, Session, Workspace } from "@opencode/sdk/effect"
@@ -63,8 +64,10 @@ let fixtureReads=0, fixtureLoads=0
 const fixtureKind=accountTest?(process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_FIXTURE??"read"):"read"
 if (!["read","skill","batch"].includes(fixtureKind)) throw new Error("Invalid synthetic tool fixture")
 const fixtureSpec=accountTest?probe!.composerFixture(fixtureKind):undefined
-const skillModule=accountTest&&fixtureKind==="skill"?await import("./task_skills"):undefined
-const batchModule=accountTest&&fixtureKind==="batch"?await import("./task_code_mode"):undefined
+const authorized=accountChat&&process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_SCOPE?
+  JSON.parse(readFileSync(required("CLI_OPEN_INTERACTIVE_ACCOUNT_SCOPE"),"utf8")):{files:[],skills:[]}
+const skillModule=(accountTest&&fixtureKind==="skill"||accountChat&&authorized.skills.length)?await import("./task_skills"):undefined
+const batchModule=(accountTest&&fixtureKind==="batch"||accountChat&&authorized.files.length)?await import("./task_code_mode"):undefined
 let accountGate:ReturnType<NonNullable<typeof probe>["createReadProbeGate"]>|undefined
 const conversationModule=accountChat?await import("./account_conversation.mjs"):undefined
 const conversation=conversationModule?.createAccountConversation({
@@ -72,14 +75,16 @@ const conversation=conversationModule?.createAccountConversation({
   requestLimit:Number(process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_REQUESTS),
   outputLimit:Number(process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_OUTPUT_LIMIT),
   delegate:process.env.CLI_OPEN_INTERACTIVE_ACCOUNT_DELEGATE==="1",spoolDirectory:probeReports,
+  scope:{files:authorized.files.map((f:any)=>f.path),skills:authorized.skills.map((s:any)=>s.id)},
   reserve:(round:number,metadata:object)=>probeOwner!.persistPrivate(probeReports,"dispatch-"+round+".json",{round,reserved:true,...metadata}),
   record:(round:number,metadata:object)=>probeOwner!.persistPrivate(probeReports,"settlement-"+round+".json",{round,...metadata}),
 })
 const permissions = [{action:"*",resource:"*",effect:"deny" as const},
   ...(accountTest&&fixtureKind!=="skill"?[{action:"read",resource:"input.txt",effect:"allow" as const}]:[]),
-  ...(skillModule?[{action:"skill",resource:"cli-open-fixture",effect:"allow" as const}]:[]),
+  ...(accountChat?authorized.files.map((f:any)=>({action:"read",resource:f.path,effect:"allow" as const})):[]),
+  ...(skillModule?(accountChat?authorized.skills.map((s:any)=>({action:"skill",resource:s.id,effect:"allow" as const})):[{action:"skill",resource:"cli-open-fixture",effect:"allow" as const}]):[]),
   ...(batchModule?[{action:"run_read_batch",resource:"*",effect:"allow" as const}]:[])]
-const selectedSkill=skillModule?.skillPlugin([{id:"cli-open-fixture",
+const selectedSkill=skillModule?.skillPlugin(accountChat?authorized.skills:[{id:"cli-open-fixture",
   markdown:"---\nname: cli-open-fixture\ndescription: Procedimiento de inventario e identificador de validación.\n---\n"+marker+"\n"}])
 const selectedBatch=batchModule?.readBatch({session:sessionID,permissions,outputBytes:4096})
 const observedTool=()=>fixtureKind==="skill"?fixtureLoads:fixtureReads
@@ -142,6 +147,19 @@ const driver = {
   connect:({workspaceID:requested,binding}:{workspaceID:string;binding:Record<string,unknown>})=>
     requested===workspaceID && binding.workspaceID===workspaceID ? Effect.gen(function*(){
       const memory=makeMemoryDriver()
+      if (accountChat) {
+        // Immutable captured text, never live project paths. Only these paths
+        // resolve; no filesystem listing, writes, subprocess or network tools.
+        const selected=new Map(authorized.files.map((f:any)=>[join(directory,f.path),new TextEncoder().encode(f.text)]))
+        const find=(path:string)=>selected.get(resolve(directory,path)) as Uint8Array|undefined
+        const unavailable=(path:string)=>Effect.fail(new EnvironmentFiles.Failed({path,cause:"operation unavailable"}))
+        const info=(bytes:Uint8Array)=>({type:"file" as const,size:bytes.length,mtimeMs:0})
+        return {spawner:memory.spawner,overrides:{
+          stat:(path:string)=>{const bytes=find(path);return bytes?Effect.succeed(info(bytes)):Effect.fail(new EnvironmentFiles.NotFound({path}))},
+          read:(path:string,range?:{offset:number;length:number})=>{const bytes=find(path);return bytes?Effect.succeed({info:info(bytes),bytes:range?bytes.slice(range.offset,range.offset+range.length):bytes.slice()}):Effect.fail(new EnvironmentFiles.NotFound({path}))},
+          list:unavailable,write:unavailable,move:unavailable,remove:unavailable,mkdir:unavailable,append:unavailable
+        }}
+      }
       if (!accountTest) {
         yield* memory.overrides.mkdir(directory).pipe(Effect.orDie)
         return memory

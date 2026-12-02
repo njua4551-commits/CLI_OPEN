@@ -210,6 +210,10 @@ def main(argv=None, *, local_stage=False):
                           help="Experimental ordinary multi-turn ChatGPT text composer")
     tui_mode.add_argument("--native-account-read-test", action="store_true",
                           help="One-turn native ChatGPT composer qualification with a synthetic read")
+    tui.add_argument("--native-account-include", action="append", default=[], metavar="RELATIVE_FILE")
+    tui.add_argument("--native-account-skill", action="append", default=[], type=Path, metavar="SKILL.md")
+    tui.add_argument("--approve-account-context", action="store_true",
+                     help="Authorize disclosure of specifically selected immutable file and skill snapshots")
     tui.add_argument("--native-account-delegate", action="store_true",
                      help="Permit automatic bounded independent text workers, sharing account dispatch budget")
     tui.add_argument("--native-account-model", help="Exact connected ChatGPT catalog model ID")
