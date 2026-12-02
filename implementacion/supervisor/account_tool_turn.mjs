@@ -1,7 +1,7 @@
 // One native tool turn. The owner supplies immutable selected snapshots and
 // the existing native registry executes calls. No second execution engine.
 import {scopeNativeTools,inspectRequest,verifyToolStream} from "./responses_tool_guard.mjs"
-import {normalizeConversationBody,ENDPOINT,classifyContentType,privateSpool,writeSpool,replaySpool,closeSpool} from "./chatgpt_text_transport.mjs"
+import {normalizeConversationBody,ENDPOINT,classifyContentType,privateSpool,writeSpool,replaySpool,closeSpool,knownResponseSnapshot} from "./chatgpt_text_transport.mjs"
 const fail=()=>{throw Error("Scoped account tool turn rejected")}
 const budget={request_bytes:128*1024,stream_bytes:1024*1024,history_items:32,
   generation_tokens:256000,event_bytes:256*1024,max_events:16384,answer_bytes:16384}
@@ -74,6 +74,10 @@ export function createAccountToolTurn({model,prompt,history,observations=[],cont
       // history leave the host. Only validated results of issued calls do.
       const results=current.filter(x=>x.type==="function_call_output")
       const fresh=results.filter(x=>!previous.some(p=>p.type==="function_call_output"&&p.call_id===x.call_id))
+      for(const result of results){
+        const old=previous.find(p=>p.type==="function_call_output"&&p.call_id===result.call_id)
+        if(old&&old.output!==contentText(result.output))fail()
+      }
       if(round>0&&fresh.length!==1)fail()
       for(const result of fresh){
         const value=contentText(result.output)
@@ -90,7 +94,7 @@ export function createAccountToolTurn({model,prompt,history,observations=[],cont
       round++
       if(!response.ok||!["text/event-stream","application/octet-stream","text/plain"].includes(classifyContentType(response.headers))){await response.body?.cancel().catch(()=>{});fail()}
       const data=await bounded(response.body,budget.stream_bytes,signal)
-      const verified=verifyToolStream(new TextDecoder("utf-8",{fatal:true}).decode(data),model,new Set(tools.map(t=>t.name)),calls,budget)
+      const verified=verifyToolStream(new TextDecoder("utf-8",{fatal:true}).decode(data),model,new Set(tools.map(t=>t.name)),calls,{...budget,responseSnapshot:knownResponseSnapshot(model)})
       if(!verified.usage||verified.calls.size>1||totalCalls+verified.calls.size>3)fail()
       for(const [id,call] of verified.calls){if(!validateCall(call,scope))fail();calls.set(id,call)}
       totalCalls+=verified.calls.size
@@ -103,6 +107,9 @@ export function createAccountToolTurn({model,prompt,history,observations=[],cont
       const metrics={validation:"complete",receivedBytes:data.length,replay:"pending",replayedBytes:0,stageMs:{}}
       lastReplay=metrics
       settle(verified.usage,verified.calls.size)
+      // The provider's output usage is reported after dispatch, not a hard
+      // upstream cap. Do not execute a new tool if no result round remains.
+      if(verified.calls.size&&!remaining())fail()
       fd=privateSpool(spoolDirectory);writeSpool(fd,data)
       const replay=replaySpool(fd,data.length,signal,{metrics,set streamCheck(_){failed=true}})
       fd=undefined

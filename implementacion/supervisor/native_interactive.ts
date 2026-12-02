@@ -1,7 +1,7 @@
 // Pinned native SDK host for the experimental text-only composer.
 // No second agent loop. Only the native session engine may submit model work.
 import { join, resolve } from "node:path"
-import { readFileSync } from "node:fs"
+import { readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs"
 import { spawnSync } from "node:child_process"
 import { pathToFileURL } from "node:url"
 import { timingSafeEqual, randomBytes } from "node:crypto"
@@ -343,6 +343,17 @@ try {
   await host.runtime.runPromise(host.workspace.create({id:workspaceID,provider:"cli-open-memory"}))
   await host.runtime.runPromise(host.sessions.create({id:sessionID,model,agent:"build",
     title:accountChat?"CLI_OPEN ChatGPT":accountTest?"CLI_OPEN account synthetic read":"CLI_OPEN local text",location:Location.Ref.make({directory:AbsolutePath.make(directory),workspaceID})}))
+  let statusTimer:ReturnType<typeof setInterval>|undefined
+  const publishAccountStatus=()=>{
+    if(!accountChat||!conversation)return
+    const path=join(probeReports,"account-live-status.json")
+    const temporary=path+"."+randomBytes(8).toString("hex")
+    try{
+      writeFileSync(temporary,JSON.stringify({version:1,scope:"account-text",session:sessionID,
+        model:modelID,expires:Math.floor(probeDeadline/1000),...conversation.status()}),{flag:"wx",mode:0o600})
+      renameSync(temporary,path)
+    }catch{try{unlinkSync(temporary)}catch{}}
+  }
   let mobileServer:ReturnType<typeof Bun.serve>|undefined
   let mobileOrigin:string|undefined
   const server=Bun.serve({
@@ -429,6 +440,7 @@ try {
       mobileOrigin="https://"+mobileBind+":"+mobileServer.port
       console.error("Mobile text pairing enabled on "+mobileOrigin+"; use the original Pair Device dialog. Only use a trusted TLS certificate.")
     }
+    if(accountChat){publishAccountStatus();statusTimer=setInterval(publishAccountStatus,500)}
     console.log("LISTEN "+server.port)
     await new Promise<void>(resolve=>{
       process.once("SIGTERM",resolve)
@@ -436,7 +448,7 @@ try {
       process.stdin.once("end",resolve)
       process.stdin.resume()
     })
-  } finally {mobileServer?.stop(true);server.stop(true)}
+  } finally {if(statusTimer)clearInterval(statusTimer);mobileServer?.stop(true);server.stop(true)}
 } finally {
   if (host) {
     try {

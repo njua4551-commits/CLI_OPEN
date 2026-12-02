@@ -1,0 +1,3 @@
+## R9 stabilization — after c07583c
+
+Baseline CI 46802023350: portable, Linux and OpenCode success. This change adds live account status, protects primary tool/result request slots from optional workers, preserves previous verified tool result text, reuses the exact known account snapshot mapping without relaxing local model identity, and archives the long state/continuation histories verbatim. Exact-head CI pending. No real OAuth generation, pin changes, or platform qualification. Owner: existing native account policy and TUI status projection. Rollback: revert this checkpoint; no data migration.

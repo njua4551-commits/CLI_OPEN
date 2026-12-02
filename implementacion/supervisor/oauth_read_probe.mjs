@@ -1,7 +1,7 @@
 // Experimental fixed synthetic read loop. The existing text oneShot stays
 // text-only and localToolGuard stays loopback-only. No credential extraction,
 // host file selection, arbitrary tool grants or provider fallback.
-import { ENDPOINT, classifyContentType, privateSpool, writeSpool, replaySpool, closeSpool } from "./chatgpt_text_transport.mjs"
+import { ENDPOINT, classifyContentType, privateSpool, writeSpool, replaySpool, closeSpool, knownResponseSnapshot } from "./chatgpt_text_transport.mjs"
 import { ContractRejected, inspectRequest, scopeNativeTools, verifyToolStream } from "./responses_tool_guard.mjs"
 import { StreamRejection } from "./sse_frames.mjs"
 import { scopeRead } from "./task_request_policy.mjs"
@@ -185,7 +185,7 @@ export function createReadProbeGate({model, marker, deadline, reserve, readObser
       catch { deny("invalid-stream-encoding") }
       state.stage = "stream-validation"
       const verified = verifyToolStream(decoded,
-        model,state.requests===1?allowed:new Set(),history,budget,round)
+        model,state.requests===1?allowed:new Set(),history,{...budget,responseSnapshot:knownResponseSnapshot(model)},round)
       state.stage = "usage-validation"
       if (!verified.usage) deny("missing-usage")
       if (verified.usage.output > 4096) deny("reported-output-limit")

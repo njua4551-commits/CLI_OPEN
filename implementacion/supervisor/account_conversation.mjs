@@ -19,10 +19,16 @@ export function createAccountConversation({model,deadline,requestLimit,outputLim
      !Number.isSafeInteger(outputLimit)||outputLimit<512||outputLimit>32768||
      !Number.isFinite(deadline)||typeof reserve!=="function"||typeof record!=="function") deny()
   const history=[]
-  let current,requests=0,output=0,input=0,workers=0,toolCalls=0,failed=false,closed=false,busy=false
-  function status(){return {requests,requestLimit,outputReported:output,outputLimit,inputReported:input,
-    workers,turns:history.length,tools:toolNames(scope),toolCalls,blocked:failed,pending:Boolean(current&&!current.settled),
-    strict_output_token_cap:false}}
+  let current,requests=0,settledRequests=0,output=0,input=0,workers=0,toolCalls=0,failed=false,closed=false,busy=false
+  function status(){
+    // A fully verified text replay can be displayed before the next turn
+    // settles it. Never count it as a second reservation or billable usage.
+    const pendingUsage=current&&!current.settled&&verified(current.gate)?current.gate.state.usage:null
+    return {requests,settledRequests,requestLimit,outputReported:output+(pendingUsage?.output??0),
+      outputLimit,inputReported:input+(pendingUsage?.input??0),verifiedPending:Boolean(pendingUsage),
+      workers,turns:history.length,tools:toolNames(scope),toolCalls,blocked:failed,
+      pending:Boolean(current&&!current.settled),closed,strict_output_token_cap:false}
+  }
   function remaining(slots=1){return requests+slots<=requestLimit&&output<outputLimit&&Date.now()<deadline&&!failed&&!closed}
   const boundedSend=kind=>async(url,init)=>{
     if(url!==ENDPOINT||!remaining()) deny()
@@ -34,6 +40,7 @@ export function createAccountConversation({model,deadline,requestLimit,outputLim
     if(!verified(gate)) {failed=true;deny()}
     output+=gate.state.usage.output;input+=gate.state.usage.input
     record(requests,{kind,input:gate.state.usage.input,output:gate.state.usage.output,verified:true})
+    settledRequests++
     if(kind==="worker")workers++
   }
   function finish(){
@@ -96,9 +103,12 @@ export function createAccountConversation({model,deadline,requestLimit,outputLim
       const observations=[]
       // Only text workers on the same selected provider. Two independent
       // bounded perspectives, no shell/file tools, no recursive delegation.
-      if(delegate&&shouldDelegate(prompt)&&!/(?:no (?:deleges|realices|uses|hagas)|sin (?:delegar|llamadas adicionales)|no additional calls)/iu.test(prompt)&&requestLimit-requests>=3&&outputLimit-output>=1536){
+      // Keep the primary tool round and its result round available. Prefer
+      // answering over optional workers when the account budget is small.
+      const primarySlots=toolNames(scope).length?2:1
+      if(delegate&&shouldDelegate(prompt)&&!/(?:no (?:deleges|realices|uses|hagas)|sin (?:delegar|llamadas adicionales)|no additional calls)/iu.test(prompt)&&requestLimit-requests>=2+primarySlots&&outputLimit-output>=1536){
         for(const role of ["Analyze requirements and a feasible approach.","Independently inspect assumptions, tradeoffs and edge cases."]){
-          if(!remaining()||requestLimit-requests<2)deny()
+          if(!remaining(primarySlots+1))break
           const question="Independent analysis of the user's task. "+role+
             " Return a concise observation, no tools or external access.\n"+prompt
           const gate=oneShot(model,question,deadline,boundedSend("worker"),{spoolDirectory,answerBytes:4096})
@@ -121,6 +131,7 @@ export function createAccountConversation({model,deadline,requestLimit,outputLim
           settle:(usage,count)=>{
             input+=usage.input;output+=usage.output;toolCalls+=count
             record(requests,{kind:"primary",input:usage.input,output:usage.output,toolCalls:count,verified:true})
+            settledRequests++
           }})
         return await current.toolTurn.fetch(request,body)
       }

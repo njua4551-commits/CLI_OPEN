@@ -180,7 +180,7 @@ export function planBody(body, model, allowed, history = new Map()) {
 // added/delta/done and final items; reject unadvertised, duplicate, orphan or
 // mismatched calls. A failure never authorizes a new local request.
 function toolStreamValidator(model, advertised, previous, budget, generationTokens, observation) {
-  let id, complete = false, sentinel = false, usage = null
+  let id, responseModel, complete = false, sentinel = false, usage = null
   let events = 0, answerBytes = 0
   const countText = textByteCounter()
   const active = new Map(), finished = new Map(), calls = new Map()
@@ -220,7 +220,9 @@ function toolStreamValidator(model, advertised, previous, budget, generationToke
     if (names.length && (names.length !== 1 || names[0] !== event.type)) fail()
     if (event.type === "response.created") {
       if (id || !identity(event.response?.id)) fail("created-response-identity")
-      if (event.response.model !== model) fail("created-model-mismatch")
+      responseModel=event.response.model
+      if (typeof responseModel!=="string" ||
+          (responseModel!==model && responseModel!==budget.responseSnapshot)) fail("created-model-mismatch")
       id = event.response.id
       return
     }
@@ -279,7 +281,7 @@ function toolStreamValidator(model, advertised, previous, budget, generationToke
       }
     } else if (event.type === "response.completed") {
       const response = event.response
-      if (response?.id !== id || response.model !== model || response.status !== "completed" ||
+      if (response?.id !== id || response.model !== responseModel || response.status !== "completed" ||
           active.size || !Array.isArray(response.output) || response.output.length !== finished.size ||
           response.output.some((item, index) => !equal(item, finished.get(index)))) fail()
       if (response.usage !== undefined) {

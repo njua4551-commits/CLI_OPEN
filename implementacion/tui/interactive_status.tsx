@@ -8,7 +8,7 @@ const validPair = (v:any) => Array.isArray(v) && v.length===2 &&
 
 export function registerInteractiveStatus(context:any) {
   const config=context.options.nativeSession
-  if (!config || config.scope!=="text" || typeof config.status!=="string" ||
+  if (!config || !["text","account-text"].includes(config.scope) || typeof config.status!=="string" ||
       typeof config.session!=="string" || typeof config.model!=="string") return
   const read=()=>{
     try {
@@ -16,6 +16,17 @@ export function registerInteractiveStatus(context:any) {
       if (!info.isFile() || info.isSymbolicLink() || info.size>4096 || (info.mode&0o077)!==0)
         throw new Error("invalid status projection")
       const v=JSON.parse(readFileSync(config.status,"utf8"))
+      if(config.scope==="account-text"){
+        if(v.version!==1||v.scope!=="account-text"||v.session!==config.session||v.model!==config.model||
+          ![v.requests,v.settledRequests,v.requestLimit,v.outputReported,v.outputLimit].every(n=>Number.isSafeInteger(n)&&n>=0)||
+          v.settledRequests>v.requests||v.requests>v.requestLimit)throw new Error("invalid account status")
+        const state=Date.now()/1000>=v.expires?"expired":v.blocked?"blocked":v.closed?"closed":
+          v.pending&&!v.verifiedPending?"pending":v.requests>=v.requestLimit||v.outputReported>=v.outputLimit?"exhausted":"active"
+        const outstanding=v.requests-v.settledRequests-(v.verifiedPending?1:0)
+        return {label:config.model+" · candidate · "+v.requests+"/"+v.requestLimit+" req · "+
+          v.outputReported+"/"+v.outputLimit+" reported output (stop threshold)"+
+          (outstanding>0?" · "+outstanding+" unsettled":"")+" · "+state,truncated:false}
+      }
       if(v.version!==1 || v.scope!=="text" || v.session!==config.session ||
           v.model!==config.model || !states.has(v.state)) throw new Error("invalid status")
       const state=typeof v.expires==="number" && Date.now()/1000>=v.expires?"expired":v.state
@@ -28,7 +39,7 @@ export function registerInteractiveStatus(context:any) {
         : " · budget unavailable"
       return {label:config.model+" · candidate · text only"+budget+" · "+state,
         truncated:v.last_truncated===true}
-    } catch { return {label:config.model+" · candidate · text only · budget unavailable",truncated:false} }
+    } catch { return {label:config.model+" · candidate · budget unavailable",truncated:false} }
   }
   function Status() {
     const [label,setLabel]=createSignal(read())

@@ -430,7 +430,8 @@ def launch_account_read(root, binary, home, workspace, reports, profile, options
                 confirm_native_session(host_port,password,session,workspace,model,provider="openai")
                 lease = SimpleNamespace(session=session,password=password)
                 ui_env = native_ui_environment(ui_environment({"session":session,"model":model,
-                       "scope":"account-text" if conversation else "account-read-test","status":str(status)}),lease)
+                       "scope":"account-text" if conversation else "account-read-test",
+                       "status":str(reports/"account-live-status.json" if conversation else status)}),lease)
                 if conversation:
                     print("Enter a normal question in the native composer. Max account requests: "+str(requests)+
                           "; reported output stop threshold: "+str(output)+" (not a hard upstream cap).",file=sys.stderr)

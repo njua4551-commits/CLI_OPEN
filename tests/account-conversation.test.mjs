@@ -47,3 +47,21 @@ test("delegation does not overspend remaining dispatch slots",async()=>{
  x.gate.admit(question);await (await x.gate.fetch(request(question))).text()
  assert.equal(x.gate.close().workers,0);assert.equal(x.sent.length,1)
 })
+
+test("live usage is observed without counting the same text response twice",async()=>{
+ const x=fixture()
+ x.gate.admit("hello");await (await x.gate.fetch(request("hello"))).text()
+ assert.equal(x.gate.status().outputReported,3)
+ assert.equal(x.gate.status().settledRequests,0)
+ assert.equal(x.gate.status().verifiedPending,true)
+ assert.equal(x.gate.close().outputReported,3)
+ assert.equal(x.gate.status().settledRequests,1)
+ assert.equal(x.gate.status().verifiedPending,false)
+})
+test("explicit no-extra-requests instruction suppresses analysis workers",async()=>{
+ const x=fixture({delegate:true})
+ const q="Compara dos alternativas independientes sin llamadas adicionales."
+ x.gate.admit(q);await (await x.gate.fetch(request(q))).text()
+ assert.equal(x.gate.close().workers,0)
+ assert.equal(x.sent.length,1)
+})

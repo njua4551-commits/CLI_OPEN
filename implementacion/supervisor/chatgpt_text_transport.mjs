@@ -38,6 +38,7 @@ function limits(options) {
 // OpenCode's pinned Responses recording associates this published snapshot
 // with the requested slug. Other response identifiers require their own evidence.
 const responseSnapshots = new Map([["gpt-5.5", "gpt-5.5-2026-04-23"]])
+export const knownResponseSnapshot = model => responseSnapshots.get(model)
 
 function fail() { throw new Error("ChatGPT text transport rejected") }
 

@@ -18,10 +18,10 @@ function response(item){
  return new Response(events.map(e=>"data: "+JSON.stringify(e)+"\n\n").join(""),{headers:{"content-type":"text/event-stream"}})
 }
 const req=(input=[user])=>new Request(ENDPOINT,{method:"POST",headers:{authorization:"Bearer synthetic"},body:JSON.stringify({model,stream:true,store:false,input,tools:[read,skill,batch,{...read,name:"shell"}]})})
-function fixture(call=toolCall){
+function fixture(call=toolCall,overrides={}){
  const sent=[],reservations=[],settlements=[]
  const gate=createAccountConversation({model,scope,deadline:Date.now()+30000,requestLimit:8,outputLimit:8192,
- reserve:n=>reservations.push(n),record:n=>settlements.push(n),send:async(url,init)=>{sent.push(JSON.parse(init.body));return response(sent.length===1?call:answer)}})
+ reserve:n=>reservations.push(n),record:n=>settlements.push(n),send:async(url,init)=>{sent.push(JSON.parse(init.body));return response(sent.length===1?call:answer)},...overrides})
  return {gate,sent,reservations,settlements}
 }
 test("ordinary composer offers all authorized tools at once; executes only native verified call round",async()=>{
@@ -42,4 +42,16 @@ test("path, tool and altered call arguments cannot expand approved scope",async(
  const y=fixture();y.gate.admit(user.content);await (await y.gate.fetch(req())).text()
  await assert.rejects(y.gate.fetch(req([user,{...toolCall,arguments:'{"path":"other.txt"}'},{type:"function_call_output",call_id:"call_1",output:"x"}])))
  assert.equal(y.sent.length,1)
+})
+
+test("optional workers do not consume the slots for a primary tool and result",async()=>{
+ const x=fixture(toolCall,{delegate:true,requestLimit:3})
+ const q="Compara dos alternativas independientes."
+ const u={...user,content:q}
+ x.gate.admit(q)
+ await (await x.gate.fetch(req([u]))).text()
+ await (await x.gate.fetch(req([u,toolCall,{type:"function_call_output",call_id:"call_1",output:"42"}]))).text()
+ assert.equal(x.sent.length,2)
+ assert.equal(x.gate.close().workers,0)
+ assert.equal(x.gate.status().settledRequests,2)
 })

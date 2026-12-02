@@ -6,7 +6,7 @@ Stabilize CLI_OPEN before advancing the roadmap. Audit and correct gateway limit
 
 Preserve F0–F7, original OpenCode capabilities, and existing protections. Make safety limits configurable and verifiable. Work in small modules, run focused regressions, update documentation, and create reviewed Git checkpoints. Require observed evidence before declaring a feature complete. Defer new features, including Computer Use, until the fundamentals are stable.
 
-- Read `PLAN_PARA_CODEX.md`, `INFORME_TECNICO.md`, and `ESTADO.md` before acting. The plan sets the sequence and gates. The report defines requirements. Pause the affected work and explain material contradictions.
+- Start with the current checkpoint at the top of `ESTADO.md` and `CONTINUAR.md`. Search `PLAN_PARA_CODEX.md`, `INFORME_TECNICO.md` and the archived history for the applicable section before changing a subsystem. The plan sets the sequence and gates; the report defines requirements. Do not load long historical documents wholesale by default. Pause the affected work and explain material contradictions.
 - OpenCode is the product foundation. Codex or Antigravity develops it. Require approval before replacing the engine or duplicating the CLI or TUI.
 - **REUSE BEFORE EXTENDING. EXTEND BEFORE REPLACING.** Audit OpenCode V2 before implementing a feature. Classify it as existing, configurable, extensible, partial, absent, rejected, or deferred. Preserve the classification identifiers used in existing tables and automation.
 - Reuse native MCP, sessions, web UI, TUI, compaction, providers, permissions, LSP, and multi-agent runtime where adaptable.
