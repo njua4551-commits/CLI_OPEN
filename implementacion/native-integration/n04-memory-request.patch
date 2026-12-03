@@ -2,20 +2,18 @@ diff --git a/packages/tui/src/prompt/project-memory-request.ts b/packages/tui/sr
 new file mode 100644
 --- /dev/null
 +++ b/packages/tui/src/prompt/project-memory-request.ts
-@@ -0,0 +1,16 @@
-+// Local TUI-only entry point. No server event, prompt append, or model hook.
-+type Handler = (text: string) => Promise<void> | undefined
+@@ -0,0 +1,14 @@
++// Local composer-only entry point, not an event or tool.
++export type Outcome = "submit" | "keep" | "consume"
++type Handler = (text: string) => Promise<Outcome> | undefined
 +let active: Handler | undefined
 +
 +export function registerProjectMemoryRequest(handler: Handler) {
 +  if (active) throw new Error("Project memory request handler already registered")
 +  active = handler
-+  return () => {
-+    if (active === handler) active = undefined
-+  }
++  return () => { if (active === handler) active = undefined }
 +}
 +
-+// Ordinary prompts remain synchronous until the native composer snapshots them.
 +export function offerProjectMemoryRequest(text: string, userInitiated: boolean) {
 +  if (userInitiated) return active?.(text)
 +}
@@ -27,8 +25,8 @@ diff --git a/packages/plugin/src/tui/context.ts b/packages/plugin/src/tui/contex
      }
    }
 -  /** Claims a place in the slot tree; see SlotClaim. */
-+  /** CLI_OPEN local composer-only request interception; unavailable in the original binary. */
-+  readonly onProjectMemoryRequest?: (handler: (text: string) => Promise<void> | undefined) => () => void
++  /** Local user composer callback, unavailable in the original binary. */
++  readonly onProjectMemoryRequest?: (handler: (text: string) => Promise<"submit" | "keep" | "consume"> | undefined) => () => void
 +  /** Claims a place in the slot tree; see SlotClaim. */
    readonly slot: (claim: SlotClaim) => () => void
  }
@@ -42,7 +40,7 @@ diff --git a/packages/tui/src/plugin/api.tsx b/packages/tui/src/plugin/api.tsx
  import { errorMessage } from "../util/error"
 -import { abbreviateHome } from "../util/path-format"
 +import { abbreviateHome } from "../util/path-format"
-+import { registerProjectMemoryRequest } from "../prompt/project-memory-request"
++import { registerProjectMemoryRequest, type Outcome } from "../prompt/project-memory-request"
 
  export type Dispose = () => Promise<void>
 
@@ -55,7 +53,7 @@ diff --git a/packages/tui/src/plugin/api.tsx b/packages/tui/src/plugin/api.tsx
 +      dialog: dialogApi,
 +      toast: toastApi,
 +      ...(input.id === "cli-open.control-center" ? {
-+        onProjectMemoryRequest: (handler: (text: string) => Promise<void> | undefined) => {
++        onProjectMemoryRequest: (handler: (text: string) => Promise<Outcome> | undefined) => {
 +          if (!cleanups) throw new Error("Plugin is inactive")
 +          const unregister = registerProjectMemoryRequest(handler)
 +          input.owned.push(async () => unregister())
@@ -119,26 +117,37 @@ diff --git a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/comp
      // IME: double-defer may fire before onContentChange flushes the last
      // composed character (e.g. Korean hangul) to the store, so read
      // plainText directly and sync before any downstream reads.
-@@ -1157,9 +1158,28 @@
+@@ -1157,9 +1158,39 @@
        toast.show({ message: "Editor context cannot be queued", variant: "warning" })
        return false
      }
 -    const agent = local.agent.current()
 -    if (!agent) return false
 -    const selection = local.model.selection()
-+    // Only local user input can request consent, not server events or attachments.
++    // Local plain input only; the native submission lock spans confirmation.
 +    if (userInitiated && delivery === "steer" && store.mode === "normal" &&
 +        !slashHead && !isCommand && !pendingEditorSelection && !store.prompt.pasted.length &&
 +        !(store.prompt.files?.length ?? 0)) {
 +      const original = store.prompt.text
 +      const originalSession = props.sessionID
++      const originalModel = local.model.selection()
 +      try {
 +        const request = offerProjectMemoryRequest(original, userInitiated)
 +        if (request) {
-+          await request
-+          if (!disposed && !input.isDestroyed && props.sessionID === originalSession &&
-+              input.plainText === original && store.prompt.text === original) resetComposer()
-+          return false // Local action consumed; no model request.
++          const outcome = await request
++          const current = local.model.selection()
++          const unchanged = !disposed && !input.isDestroyed && props.sessionID === originalSession &&
++            input.plainText === original && store.prompt.text === original && store.mode === "normal" &&
++            !store.prompt.pasted.length && !(store.prompt.files?.length ?? 0) &&
++            current?.providerID === originalModel?.providerID && current?.modelID === originalModel?.modelID &&
++            current?.variant === originalModel?.variant
++          if (!unchanged || outcome === "keep") return false
++          if (outcome === "consume") {
++            resetComposer()
++            return false
++          }
++          if (outcome !== "submit") return false
++          // Continue this invocation through the original native path; no replay.
 +        }
 +      } catch {
 +        toast.show({ title: "Project memory", message: "Consent request could not be completed.", variant: "warning" })
@@ -151,7 +160,7 @@ diff --git a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/comp
      if (!selection) {
        void promptModelWarning()
        return false
-@@ -1790,7 +1810,7 @@
+@@ -1790,7 +1821,7 @@
                  if (disabled()) return
                  // IME: double-defer so the last composed character (e.g. Korean
                  // hangul) is flushed to plainText before we read it for submission.
@@ -160,6 +169,141 @@ diff --git a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/comp
                }}
                onPaste={(event: PasteEvent) => {
                  if (disabled()) {
+diff --git a/packages/protocol/src/groups/model.ts b/packages/protocol/src/groups/model.ts
+--- a/packages/protocol/src/groups/model.ts
++++ b/packages/protocol/src/groups/model.ts
+@@ -12,7 +12,25 @@
+   }),
+ })
+
+-export const ModelGroup = HttpApiGroup.make("server.model")
++const MemoryTargetQuery = Schema.Struct({
++  ...LocationQuery.fields,
++  providerID: Model.Ref.fields.providerID,
++  id: Model.Ref.fields.id,
++  variant: Model.Ref.fields.variant,
++})
++
++export const ModelGroup = HttpApiGroup.make("server.model")
++  .add(
++    HttpApiEndpoint.get("model.memoryTarget", "/api/model/memory-target", {
++      query: MemoryTargetQuery,
++      success: Location.response(Schema.NullOr(Schema.String)),
++      error: ServiceUnavailableError,
++    }).annotateMerge(locationQueryOpenApi).annotateMerge(OpenApi.annotations({
++      identifier: "model.memoryTarget",
++      summary: "Preview a supported direct HTTP memory destination",
++      description: "Exact resolved endpoint or null; no model request or credentials returned.",
++    })),
++  )
+   .add(
+     HttpApiEndpoint.get("model.list", "/api/model", {
+       query: ListQuery,
+diff --git a/packages/server/src/handlers/model.ts b/packages/server/src/handlers/model.ts
+--- a/packages/server/src/handlers/model.ts
++++ b/packages/server/src/handlers/model.ts
+@@ -1,4 +1,7 @@
+-import { Model } from "@opencode/core/model"
++import { Model } from "@opencode/core/model"
++import { ModelResolver } from "@opencode/core/model-resolver"
++import { PluginHooks } from "@opencode/core/plugin/hooks"
++import { memoryTarget } from "../native-memory-target"
+ import { Effect } from "effect"
+ import { HttpApiBuilder } from "effect/http-api"
+ import { Api } from "../api"
+@@ -6,8 +9,25 @@
+
+ export const ModelHandler = HttpApiBuilder.group(Api, "server.model", (handlers) =>
+   Effect.gen(function* () {
+-    return handlers
+-      .handle(
++    return handlers
++      .handle("model.memoryTarget", Effect.fn(function* (ctx) {
++        yield* awaitPlugins
++        const resolver = yield* ModelResolver.Service
++        const hooks = yield* PluginHooks.Service
++        return yield* response(Effect.gen(function* () {
++          if (!process.env.CLI_OPEN_N04_HOST || process.env.CLI_OPEN_N09_PROFILE) return null
++          const ref = Model.Ref.make({ providerID: ctx.query.providerID, id: ctx.query.id, variant: ctx.query.variant })
++          // Do not execute or predict hooks which can change the wire target.
++          if ((yield* hooks.has("session", "model.request", ref.providerID)) ||
++              (yield* hooks.has("session", "http.request", ref.providerID)) ||
++              (yield* hooks.has("session", "http.response", ref.providerID))) return null
++          const resolved = yield* resolver.resolve(ref).pipe(Effect.catch(() => Effect.succeed(undefined)))
++          if (!resolved || resolved.transport === "websocket") return null
++          const route = resolved.model.route
++          return memoryTarget(route.endpoint.baseURL, route.endpoint.path, route.endpoint.query, route.transport.id)
++        }))
++      }))
++      .handle(
+         "model.list",
+         Effect.fn(function* (ctx) {
+           yield* awaitPlugins
+diff --git a/packages/server/src/native-memory-target.ts b/packages/server/src/native-memory-target.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/server/src/native-memory-target.ts
+@@ -0,0 +1,18 @@
++// Conservative preview of static direct HTTP endpoints. The wire guard remains
++// authoritative. Never display dynamic paths, query or credential-bearing URLs.
++export function memoryTarget(base: unknown, path: unknown, query: unknown, transport: string): string | null {
++  if (!["http-json", "http-json/sse"].includes(transport) ||
++      typeof base !== "string" || typeof path !== "string" ||
++      !["/chat/completions", "/responses", "/messages"].includes(path) ||
++      (query !== undefined && (typeof query !== "object" || query === null || Object.keys(query).length))) return null
++  if (base.length > 512 || /[\s?#\\%*]/.test(base)) return null
++  try {
++    const url = new URL(base)
++    if (url.username || url.password || url.search || url.hash ||
++        (url.protocol !== "https:" && !(url.protocol === "http:" && url.hostname === "127.0.0.1")) ||
++        !/^\/(?:api\/)?(?:v[0-9]+\/?)?$/.test(url.pathname)) return null
++    const target = base.replace(/\/+$/, "") + path
++    if (new URL(target).href !== target) return null
++    return target
++  } catch { return null }
++}
+diff --git a/packages/client/src/promise/generated/client.ts b/packages/client/src/promise/generated/client.ts
+--- a/packages/client/src/promise/generated/client.ts
++++ b/packages/client/src/promise/generated/client.ts
+@@ -1814,8 +1814,20 @@
+           requestOptions,
+         ),
+     },
+-    model: {
+-      list: (input?: ModelListInput, requestOptions?: RequestOptions) =>
++    model: {
++      memoryTarget: (input: { location: { directory: string }; providerID: string; id: string; variant?: string }, requestOptions?: RequestOptions) =>
++        request<{ location: { directory: string }; data: string | null }>(
++          {
++            method: "GET",
++            path: "/api/model/memory-target",
++            query: { location: input.location, providerID: input.providerID, id: input.id, variant: input.variant },
++            successStatus: 200,
++            declaredStatuses: [400, 401, 404, 503],
++            empty: false,
++          },
++          requestOptions,
++        ),
++      list: (input?: ModelListInput, requestOptions?: RequestOptions) =>
+         request<ModelListOutput>(
+           {
+             method: "GET",
+diff --git a/packages/client/src/effect/generated/client.ts b/packages/client/src/effect/generated/client.ts
+--- a/packages/client/src/effect/generated/client.ts
++++ b/packages/client/src/effect/generated/client.ts
+@@ -922,8 +922,10 @@
+     raw["model.default"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
+   )
+
+-const adaptGroupModel = (raw: RawClient["server.model"]) => ({
+-  list: EndpointModelList(raw),
++const adaptGroupModel = (raw: RawClient["server.model"]) => ({
++  memoryTarget: (input: Parameters<RawClient["server.model"]["model.memoryTarget"]>[0]) =>
++    raw["model.memoryTarget"](input).pipe(Effect.mapError(mapClientError)),
++  list: EndpointModelList(raw),
+   default: EndpointModelDefault(raw),
+ })
+
 diff --git a/packages/tui/test/n04-project-memory-request.test.ts b/packages/tui/test/n04-project-memory-request.test.ts
 new file mode 100644
 --- /dev/null
@@ -168,20 +312,37 @@ new file mode 100644
 +import { expect, test } from "bun:test"
 +import { offerProjectMemoryRequest, registerProjectMemoryRequest } from "../src/prompt/project-memory-request"
 +
-+test("N04 local composer authority and registration lifecycle", async () => {
++test("N04 local composer callback returns submit/keep without replay", async () => {
 +  const calls: string[] = []
 +  const unregister = registerProjectMemoryRequest((text) => {
 +    calls.push(text)
-+    if (text === "usa la memoria de este proyecto") return Promise.resolve()
++    if (text === "usa la memoria de este proyecto") return Promise.resolve("submit")
++    if (text === "cancel") return Promise.resolve("keep")
 +  })
 +  try {
 +    expect(offerProjectMemoryRequest("usa la memoria de este proyecto", false)).toBeUndefined()
 +    expect(calls).toEqual([])
 +    expect(offerProjectMemoryRequest("ordinary prompt", true)).toBeUndefined()
-+    await offerProjectMemoryRequest("usa la memoria de este proyecto", true)
-+    expect(calls).toEqual(["ordinary prompt", "usa la memoria de este proyecto"])
-+  } finally {
-+    unregister()
-+  }
++    expect(await offerProjectMemoryRequest("usa la memoria de este proyecto", true)).toBe("submit")
++    expect(await offerProjectMemoryRequest("cancel", true)).toBe("keep")
++    expect(calls).toEqual(["ordinary prompt", "usa la memoria de este proyecto", "cancel"])
++  } finally { unregister() }
 +  expect(offerProjectMemoryRequest("usa la memoria de este proyecto", true)).toBeUndefined()
++})
+diff --git a/packages/server/test/n04-memory-target.test.ts b/packages/server/test/n04-memory-target.test.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/server/test/n04-memory-target.test.ts
+@@ -0,0 +1,12 @@
++import { expect, test } from "bun:test"
++import { memoryTarget } from "../src/native-memory-target"
++
++test("N04 preview permits only exact static credential-free direct HTTP targets", () => {
++  expect(memoryTarget("https://provider.test/v1", "/chat/completions", undefined, "http-json/sse")).toBe("https://provider.test/v1/chat/completions")
++  expect(memoryTarget("http://127.0.0.1:1234/v1", "/responses", {}, "http-json")).toBe("http://127.0.0.1:1234/v1/responses")
++  for (const base of ["https://key@provider.test/v1", "https://provider.test/v1?token=x", "https://provider.test/secret/v1", "http://provider.test/v1"])
++    expect(memoryTarget(base, "/messages", undefined, "http-json")).toBeNull()
++  expect(memoryTarget("https://provider.test/v1", () => "/messages", undefined, "http-json")).toBeNull()
++  expect(memoryTarget("https://provider.test/v1", "/messages", { key: "x" }, "http-json")).toBeNull()
++  expect(memoryTarget("https://provider.test/v1", "/messages", undefined, "websocket")).toBeNull()
 +})
