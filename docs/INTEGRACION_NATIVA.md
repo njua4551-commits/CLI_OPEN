@@ -279,6 +279,10 @@ Integrado en código, sin pruebas ejecutadas: CLI_OPEN Settings > Native project
 
 N04 global sigue PARCIAL: no existe todavía inyección automática al hook de contexto ordinario con consentimiento ligado al destino y a la sesión. La API de evento tui.prompt.append del pin solo filtra por directorio; no se utiliza para transmitir memoria privada a múltiples instancias. La escritura explícita no habilita divulgación automática; olvidar un registro no elimina mensajes previos. Pendientes: pruebas de selección, persistencia, revocación, aislamiento, privacidad, y futuro hook con destino verificado (incluidos cambios de modelo/proveedor). Mantener las preferencias y rutas supervisadas existentes.
 
+### N04 — local user request entry candidate (base f4ab235)
+
+The patched native composer has a lifecycle-owned CLI_OPEN callback, invoked only for user keyboard/native input submission of plain normal prompts, not programmatic submit, queue, attached input or server events. It recognizes bounded standalone read intent, reuses the existing grant confirmation and does not dispatch the control request. Requires idle original local root session and selected model; rechecks project/session/model before granting. No change to the existing HTTP scope, TTL, revoke or save controls. See MEJORAS.md for current status; earlier N04 text is historical. Real TUI acceptance and exact-head CI pending.
+
 ### N05 — incremento de contexto y compactación nativos
 
 Código conectado al contrato del host nativo, activación explícita pendiente: `implementacion/native-integration/context-policy/server.ts` registra los hooks context, compaction y generate del pin. `policy.mjs` elimina solamente partes de sistema de texto plano idénticas y adyacentes, con opción optimize:true, sin tocar cache, metadata, historial, tool calls, permisos, modelo, opciones ni resultados de compaction. No se crea un segundo resumidor y no se inyecta memoria privada. Métricas opcionales de texto de sistema UTF-8 antes/después; no son bytes finales de wire ni tokens reportados. El hook no realiza inferencias adicionales ni puede admitir/rechazar un dispatch.
@@ -369,3 +373,5 @@ N10 candidate adapter `implementacion/supervisor/native_review.py` reuses candid
 ## N11 candidate increment
 
 N11 partial: task_skills.ts validates selected virtual skill IDs, duplicates and aggregate context before native registration (32 skills, 64 KiB). Limits are candidate defaults for the supervised extension only. Ordinary native registry, plugin configuration and permissions unchanged. Not tested; native collision handling, ordinary context integration and positive/negative regression qualification remain pending.
+
+Natural-language memory follow-up (PR #11, base 847cfc7): expanded explicit read intent and separate reviewed save/revoke controls; server preview resolves the native model and only permits static direct HTTP routes without modifying hooks, credentials in URL, query, or dynamic path. The composer retains the original draft on denial and continues the same native submission once on approval. Settings remains an alternate path. Native wire guard and private store remain unchanged. Full native compilation, real composer Enter-to-wire fixture and workstation qualification remain pending; no paid inference or real credentials used.

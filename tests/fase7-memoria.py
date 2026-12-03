@@ -169,7 +169,10 @@ def main():
                  "target": "https://provider.test/v1/chat/completions", "paths": False}
         lookup = {"session": scope["session"], "provider": scope["provider"], "model": scope["model"],
                   "base": "https://provider.test/v1", "query": "synthetic context", "budget": 2048}
+        # Expressing read intent cannot write a grant or disclose a note.
+        assert command("native-context", {**lookup, "query": "usa la memoria de este proyecto"}) == {"active": False}
         assert command("native-context", lookup) == {"active": False}
+        assert command("native-consent-status", {"session": scope["session"]}) == {"active": False, "dispatched": False}
         assert command("native-consent-grant", scope)["active"]
         found = command("native-context", lookup)
         assert found["active"] and found["entries"] == 1 and "synthetic context fixture" in found["text"]
@@ -186,6 +189,7 @@ def main():
         assert command("native-consent-revoke", {"session": scope["session"]}) == {
             "active": False, "dispatched": False}
         assert command("native-context", lookup) == {"active": False}
+        assert command("native-context", {**lookup, "query": "recupera mi nota de proyecto"}) == {"active": False}
         command("native-consent-grant", scope)
         records = [p for p in consent.glob("*.jsonl") if p.stat().st_size]
         assert len(records) == 1

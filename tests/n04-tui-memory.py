@@ -1,0 +1,252 @@
+"""Opt-in real native TUI/loopback-provider acceptance for PR #11.
+
+Run only against a disposable, prepared exact patched source tree:
+python3 -I -B tests/n04-tui-memory.py BUN PATCHED_SDK
+No real credentials, network provider, operator configuration or memory.
+"""
+import base64
+import errno
+import fcntl
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import pty
+import re
+import selectors
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import threading
+import time
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+SESSION = "ses_n04_fixture"
+TITLE = "N04 composer fixture"
+QUESTION = "consulta la memoria del proyecto: como compilar el proyecto"
+NOTE = "compilar el proyecto requiere N04_PRIVATE_FIXTURE_823"
+MARKER = "N04 synthetic answer"
+LOCK = threading.Lock()
+
+
+def main(bun, sdk):
+    requests = []
+
+    class Provider(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_POST(self):
+            if self.path != "/v1/chat/completions":
+                self.send_error(404)
+                return
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 2_000_000:
+                self.send_error(400)
+                return
+            body = json.loads(self.rfile.read(size))
+            if body.get("model") != "synthetic":
+                self.send_error(400)
+                return
+            with LOCK:
+                requests.append(body)
+            def chunk(delta, finish):
+                return {"id": "fixture", "object": "chat.completion.chunk", "created": 1,
+                        "model": "synthetic", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+            payload = "".join("data: " + json.dumps(x) + "\n\n" for x in (
+                chunk({"role": "assistant", "content": MARKER}, None), chunk({}, "stop"),
+                {"id": "fixture", "object": "chat.completion.chunk", "created": 1, "model": "synthetic",
+                 "choices": [], "usage": {"prompt_tokens": 25, "completion_tokens": 3, "total_tokens": 28}},
+            )) + "data: [DONE]\n\n"
+            data = payload.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as provider:
+        threading.Thread(target=provider.serve_forever, daemon=True).start()
+        try:
+            with tempfile.TemporaryDirectory(prefix="n04-real-tui-") as temporary:
+                home = Path(temporary).resolve()
+                project = home / "project"
+                consent = home / "consent"
+                reports = home / "reports"
+                config = home / "config"
+                for directory in (project, consent, reports, config):
+                    directory.mkdir(mode=0o700)
+                state = home / "state"
+                state.mkdir(mode=0o700)
+                store = state / "cli-open" / "memoria"
+                base = f"http://127.0.0.1:{provider.server_port}/v1"
+                env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "CI": "true",
+                       "TERM": "xterm-256color", "XDG_STATE_HOME": str(state),
+                       "XDG_CONFIG_HOME": str(config), "XDG_DATA_HOME": str(home / "data"),
+                       "XDG_CACHE_HOME": str(home / "cache"), "OPENCODE_CONFIG_DIR": str(config),
+                       "OPENCODE_CONFIG_PROJECT_DISABLE": "1", "OPENCODE_DISABLE_MODELS_FETCH": "1",
+                       "OPENCODE_DISABLE_FILEWATCHER": "1", "OPENCODE_DISABLE_FFF": "1",
+                       "OPENCODE_DISABLE_AUTOUPDATE": "1", "OPENCODE_PASSWORD": "fixture-only",
+                       "OPENCODE_CONFIG_CONTENT": json.dumps({"providers": {"fixture": {
+                           "package": "@opencode/ai/providers/openai-compatible",
+                           "settings": {"baseURL": base, "apiKey": "fixture-only"},
+                           "models": {"synthetic": {"capabilities": {"tools": True}}}}}}),
+                       "CLI_OPEN_N04_HOST": json.dumps({"project": str(project), "consent": str(consent),
+                           "store": str(store), "home": str(home), "python": str(Path(sys.executable).resolve()),
+                           "script": str(ROOT / "implementacion/memoria")}),
+                       "OPENCODE_CLI_CONFIG_CONTENT": json.dumps({"plugins": [{
+                           "package": str(ROOT / "implementacion/tui"), "options": {
+                               "nativeExtension": True, "nativePolicy": {"sourceDiscovery": True},
+                               "runtime": str(ROOT), "project": str(project), "reports": str(reports),
+                               "home": str(home), "memoryState": str(state), "memoryConsentDir": str(consent)}}]})}
+                memory = [sys.executable, "-I", "-B", str(ROOT / "implementacion/memoria"), "--store", str(store)]
+                subprocess.run(memory + ["add", "--project", str(project), "--text", NOTE], env=env, check=True,
+                               capture_output=True, timeout=15)
+                def active():
+                    result = subprocess.run(memory + ["native-consent-status", "--project", str(project),
+                                            "--consent-dir", str(consent)], input=json.dumps({"session": SESSION}),
+                                            env=env, capture_output=True, text=True, check=True, timeout=15)
+                    return json.loads(result.stdout)["active"]
+                entry = [str(bun), "--preload", "@opentui/solid/preload", str(sdk / "packages/cli/src/index.ts")]
+                cwd = sdk / "packages/cli"
+                # Create an existing root session through the real native API,
+                # then stop the setup server before opening the normal private TUI.
+                with tempfile.TemporaryFile() as log, subprocess.Popen(
+                    entry + ["serve", "--stdio", "--port", "0"], cwd=cwd, env=env,
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, start_new_session=True,
+                ) as setup:
+                    try:
+                        with selectors.DefaultSelector() as selector:
+                            selector.register(setup.stdout, selectors.EVENT_READ)
+                            if not selector.select(45):
+                                raise AssertionError("native setup server readiness timed out")
+                        ready = json.loads(setup.stdout.readline())
+                        if not ready["url"].startswith("http://127.0.0.1:"):
+                            raise AssertionError("setup server not loopback")
+                        headers = {"authorization": "Basic " + base64.b64encode(b"opencode:fixture-only").decode(),
+                                   "content-type": "application/json"}
+                        request = urllib.request.Request(ready["url"].rstrip("/") + "/api/session", method="POST",
+                            headers=headers, data=json.dumps({"id": SESSION, "title": TITLE,
+                                "location": {"directory": str(project)},
+                                "model": {"providerID": "fixture", "id": "synthetic"}}).encode())
+                        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                        with opener.open(request, timeout=15) as response:
+                            assert json.load(response)["data"]["id"] == SESSION
+                        setup.stdin.close()
+                        assert setup.wait(timeout=15) == 0
+                    finally:
+                        if setup.poll() is None:
+                            os.killpg(setup.pid, signal.SIGKILL)
+                            setup.wait(timeout=5)
+                pid, terminal = pty.fork()
+                if pid == 0:
+                    os.chdir(cwd)
+                    os.execve(str(bun), entry + ["--standalone", "--session", SESSION, str(project)], env)
+                output = bytearray()
+                exit_status = None
+                try:
+                    fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 45, 150, 0, 0))
+                    with selectors.DefaultSelector() as selector:
+                        selector.register(terminal, selectors.EVENT_READ)
+                        def pump(timeout=0.1):
+                            if selector.select(timeout):
+                                try:
+                                    chunk = os.read(terminal, 32768)
+                                except OSError as error:
+                                    if error.errno == errno.EIO:
+                                        raise AssertionError("native TUI exited unexpectedly") from error
+                                    raise
+                                if not chunk:
+                                    raise AssertionError("native TUI closed")
+                                output.extend(chunk)
+                                del output[:-131072]
+                        def wait(predicate, label, seconds=30):
+                            deadline = time.monotonic() + seconds
+                            while not predicate():
+                                if time.monotonic() >= deadline:
+                                    raise AssertionError("TUI timeout: " + label)
+                                pump()
+                        def visible(value):
+                            clean = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", bytes(output))
+                            return value.encode() in clean
+                        def send(data):
+                            output.clear()
+                            os.write(terminal, data)
+                        def count():
+                            with LOCK:
+                                return len(requests)
+                        def snapshot():
+                            with LOCK:
+                                return list(requests)
+                        wait(lambda: visible(TITLE) and visible("synthetic"), "root session and selected model", 45)
+                        before = count()
+                        assert not active()
+                        send(QUESTION.encode() + b"\r")
+                        wait(lambda: visible("Include relevant project path hints?"), "read request opened select")
+                        assert count() == before and not active()
+                        send(b"\r")
+                        wait(lambda: visible("Authorize CLI_OPEN action"), "native confirmation")
+                        assert count() == before and not active()
+                        send(b"\x1b[D\r")  # Native confirm defaults to Confirm; left toggles Cancel.
+                        wait(lambda: visible(QUESTION), "cancel retained original composer")
+                        assert count() == before and not active()
+                        send(b"\r")  # Retry retained draft, no retyping.
+                        wait(lambda: visible("Include relevant project path hints?"), "retained draft reopened select")
+                        send(b"\r")
+                        wait(lambda: visible("Authorize CLI_OPEN action"), "second confirmation")
+                        assert count() == before and not active()
+                        send(b"\r")
+                        wait(lambda: count() > before, "approved original request reached loopback", 45)
+                        wait(lambda: visible(MARKER), "native response rendered", 45)
+                        assert active()
+                        sent = [body for body in snapshot()[before:] if QUESTION in json.dumps(body, ensure_ascii=False)]
+                        assert len(sent) == 1, "original request duplicated or absent"
+                        assert "N04_PRIVATE_FIXTURE_823" in json.dumps(sent[0]), "authorized context absent from wire"
+                        # Let the native terminal completion event settle before the next action.
+                        deadline = time.monotonic() + 1
+                        while time.monotonic() < deadline:
+                            pump()
+                        send("revoca la memoria del proyecto".encode() + b"\r")
+                        wait(lambda: visible("Authorize CLI_OPEN action"), "revoke confirmation")
+                        send(b"\r")
+                        wait(lambda: visible("Automatic memory consent"), "revocation result")
+                        assert not active()
+                        send(b"\r")  # close local result
+                        before = count()
+                        send(b"explica como compilar el proyecto otra vez\r")
+                        wait(lambda: count() > before, "ordinary prompt after revoke", 45)
+                        wait(lambda: visible(MARKER), "second response rendered", 45)
+                        assert all("N04_PRIVATE_FIXTURE_823" not in json.dumps(x) for x in snapshot()[before:])
+                        send(b"\x04")
+                        deadline = time.monotonic() + 15
+                        while time.monotonic() < deadline:
+                            waited, status = os.waitpid(pid, os.WNOHANG)
+                            if waited:
+                                exit_status = os.waitstatus_to_exitcode(status)
+                                break
+                            time.sleep(0.05)
+                        assert exit_status == 0, "native TUI did not exit normally"
+                    print("PASS real N04 TUI Enter, cancellation/draft, approval, single wire request and revocation")
+                except BaseException:
+                    sys.stderr.buffer.write(output[-16000:])
+                    raise
+                finally:
+                    if exit_status is None:
+                        try:
+                            os.killpg(pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        os.waitpid(pid, 0)
+                    os.close(terminal)
+        finally:
+            provider.shutdown()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        raise SystemExit("usage: n04-tui-memory.py BUN PATCHED_SDK")
+    main(*(Path(value).resolve(strict=True) for value in sys.argv[1:]))
