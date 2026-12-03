@@ -483,6 +483,17 @@ export function projectMemoryReadIntent(text) {
   return /^(?:usa|usar|utiliza|utilizar|consulta|consultar|recupera|recuperar|lee|leer|accede a|acceder a) (?:la memoria (?:de este|del) proyecto|mi nota de (?:este )?proyecto|mi nota del proyecto|las notas (?:de este|del) proyecto)(?:$|[:,]\s*\S.+| (?:para|sobre|y dime|y explica|y responde) \S.+)$/u.test(value)||
     /^(?:use|read|retrieve|consult) (?:this project's memory|project memory|my project note|the project notes)(?:$|[:,]\s*\S.+| (?:to|about|and tell me) \S.+)$/u.test(value)
 }
+// Explicit operator request only; ordinary development prompts are untouched.
+export function guardedDelegationIntent(text){
+  if(typeof text!=="string"||text.length>2048||/[\r\n]/.test(text))return false
+  const v=text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim()
+    .replace(/^(?:por favor,?\s+|please\s+)/u,"")
+    .replace(/^(?:quiero|necesito|me gustaria) (?:que )?/u,"")
+    .replace(/[.!?]+$/u,"").trim()
+  return /^(?:delega|delegar|coordina|coordinar) (?:esta tarea|el trabajo|la investigacion|la tarea|con subagentes|en paralelo)(?:$|[: ,].+)$/u.test(v)||
+    /^(?:usa|usar|utiliza|utilizar|activa|activar) (?:los )?subagentes(?:$|[: ,].+)$/u.test(v)||
+    /^(?:delegate this task|use subagents|coordinate subagents)(?:$|[: ,].+)$/u.test(v)
+}
 function projectMemoryAction(text) {
   if(projectMemoryReadIntent(text))return "grant"
   if(typeof text!=="string"||text.length>4096||/[\r\n]/.test(text))return
@@ -1499,9 +1510,27 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       }finally{settingsBusy=false}
     })()
   }
-  if(config.nativeExtension&&!config.nativeSession&&typeof config.memoryConsentDir==="string"&&
-     typeof context.ui?.onProjectMemoryRequest==="function")
-    unsubscribeMemoryRequest=context.ui.onProjectMemoryRequest(nativeMemoryRequest)
+  function nativeOperatorRequest(text){
+    if(!guardedDelegationIntent(text))
+      return typeof config.memoryConsentDir==="string"?nativeMemoryRequest(text):undefined
+    return (async()=>{
+      if(disposed||settingsBusy||busy||active){
+        if(!disposed)notify("Finish the current action before opening a guarded session.","warning")
+        return "keep"
+      }
+      settingsBusy=true
+      try{
+        await guardedNativeMenu("budget")
+        // The launcher opens the approved existing session; no automatic task replay.
+        return "keep"
+      }catch(error){
+        if(error!==cancelled&&!disposed)notify("Delegation needs an idle local root and an applicable existing approved budget profile. No delegation started.","warning")
+        return "keep"
+      }finally{settingsBusy=false}
+    })()
+  }
+  if(config.nativeExtension&&!config.nativeSession&&typeof context.ui?.onProjectMemoryRequest==="function")
+    unsubscribeMemoryRequest=context.ui.onProjectMemoryRequest(nativeOperatorRequest)
   function idleNativeRoute(){
     const route=context.ui.router?.current?.()
     const observation=nativeSessionObservation(context)
@@ -1511,15 +1540,29 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     throw new Error("Finish or cancel active native work and return to the native home or an idle session.")
   }
   const sameRoute=(a,b)=>a.type===b.type && a.sessionID===b.sessionID
-  async function guardedNativeMenu(){
+  async function guardedNativeMenu(requestedMode){
     const route=idleNativeRoute()
     if(route.type!=="session" || !nativeMemoryProject(context))
       throw new Error("Open the exact existing local root session first.")
     const owner=context.data?.session?.get?.(route.sessionID)
     if(!owner || owner.parentID)throw new Error("Select a root native session.")
+    const project=nativeMemoryProject(context)
+    const model=context.ui?.model?.current?.()
+    const selectedModel=model?{providerID:model.providerID,modelID:model.modelID,variant:model.variant}:undefined
+    if(requestedMode){
+      if(!selectedModel?.providerID||!selectedModel?.modelID)throw new Error("Select a native model first.")
+      const choice=await select("Delegación supervisada — autorización existente",[
+        {title:"Usar un perfil de presupuesto ya aprobado",value:"existing"},
+        {title:"No tengo un perfil aplicable / cancelar",value:"back"},
+      ])
+      if(choice==="back"){
+        notify("Sin perfil aprobado aplicable no se inicia delegación.","warning")
+        return false
+      }
+    }
     const budgetProfile=absolute(await ask("Private N09 budget profile",
       "Existing canonical owner-only absolute JSON path; no profile or budget is created here."))
-    const mode=await select("Guarded native mode",[
+    const mode=requestedMode??await select("Guarded native mode",[
       {title:"Shared budget / Explore (only if authorized by the profile)",value:"budget"},
       {title:"Shared budget and existing N10 review plan",value:"review"},
       {title:"Back",value:"back"},
@@ -1530,9 +1573,12 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     await confirm("Exit the ordinary TUI and open guarded session "+route.sessionID+
       " with the selected existing N09 profile"+(reviewPlan?" and N10 plan":"")+
       "? All exact-target, budget, permission and plan checks remain. No new inference or review is submitted here. "+
-      "Finish other active work first; ordinary launch preferences do not carry into the guarded route.")
-    if(!sameRoute(route,idleNativeRoute()) || !nativeMemoryProject(context))
-      throw new Error("Session changed; no guarded launch.")
+      "Finish other active work first; ordinary launch preferences do not carry into the guarded route."+
+      (requestedMode?" The original task is not replayed; submit it in the guarded session after its admission checks.":""))
+    const current=context.ui?.model?.current?.()
+    if(!sameRoute(route,idleNativeRoute()) || nativeMemoryProject(context)!==project||
+       (requestedMode&&(current?.providerID!==selectedModel.providerID||current?.modelID!==selectedModel.modelID||current?.variant!==selectedModel.variant)))
+      throw new Error("Session, project or model changed; no guarded launch.")
     handoff(config,{action:"guarded-native",session:route.sessionID,budgetProfile,reviewPlan,approved:true},context)
     return true
   }
