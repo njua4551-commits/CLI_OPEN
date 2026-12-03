@@ -23,6 +23,7 @@ import termios
 import threading
 import time
 import urllib.request
+from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
 SESSION = "ses_n04_fixture"
@@ -143,6 +144,20 @@ def main(bun, sdk):
                         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
                         with opener.open(request, timeout=15) as response:
                             assert json.load(response)["data"]["id"] == SESSION
+                        # Verify the same real server route before driving the terminal.
+                        def preview(directory):
+                            query = urlencode({"location[directory]": str(project),
+                                               "projectDirectory": str(directory),
+                                               "providerID": "fixture", "id": "synthetic"})
+                            endpoint = ready["url"].rstrip("/") + "/api/model/memory-target?" + query
+                            with opener.open(urllib.request.Request(endpoint, headers=headers), timeout=15) as response:
+                                return json.load(response)
+                        target = preview(project)
+                        assert target["location"]["directory"] == str(project), "preview resolved another location"
+                        assert target["data"] == base + "/chat/completions", "native model target preview rejected synthetic provider"
+                        assert preview(home)["data"] is None, "preview accepted a mismatched project"
+                        with LOCK:
+                            assert not requests, "preview dispatched inference"
                         setup.stdin.close()
                         assert setup.wait(timeout=15) == 0
                     finally:

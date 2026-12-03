@@ -172,13 +172,14 @@ diff --git a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/comp
 diff --git a/packages/protocol/src/groups/model.ts b/packages/protocol/src/groups/model.ts
 --- a/packages/protocol/src/groups/model.ts
 +++ b/packages/protocol/src/groups/model.ts
-@@ -12,7 +12,25 @@
+@@ -12,7 +12,26 @@
    }),
  })
 
 -export const ModelGroup = HttpApiGroup.make("server.model")
 +const MemoryTargetQuery = Schema.Struct({
 +  ...LocationQuery.fields,
++  projectDirectory: Schema.String,
 +  providerID: Model.Ref.fields.providerID,
 +  id: Model.Ref.fields.id,
 +  variant: Model.Ref.fields.variant,
@@ -229,7 +230,7 @@ diff --git a/packages/server/src/handlers/model.ts b/packages/server/src/handler
 +          try {
 +            const host = JSON.parse(process.env.CLI_OPEN_N04_HOST)
 +            if (location.workspaceID !== undefined || host?.project !== location.directory ||
-+                ctx.query.location?.directory !== location.directory) return null
++                ctx.query.projectDirectory !== location.directory) return null
 +          } catch { return null }
 +          const ref = Model.Ref.make({ providerID: ctx.query.providerID, id: ctx.query.id, variant: ctx.query.variant })
 +          // Do not execute or predict hooks which can change the wire target.
@@ -284,7 +285,7 @@ diff --git a/packages/client/src/promise/generated/client.ts b/packages/client/s
 +          {
 +            method: "GET",
 +            path: "/api/model/memory-target",
-+            query: { location: input.location, providerID: input.providerID, id: input.id, variant: input.variant },
++            query: { location: input.location, projectDirectory: input.location.directory, providerID: input.providerID, id: input.id, variant: input.variant },
 +            successStatus: 200,
 +            declaredStatuses: [400, 401, 404, 503],
 +            empty: false,
