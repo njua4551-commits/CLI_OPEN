@@ -7,6 +7,16 @@ CLI_OPEN extends OpenCode's native TUI, sessions, models and tools with explicit
 
 The integrated CLI_OPEN source runtime currently targets **native Linux x86_64** (CachyOS is the observed workstation). Run the following once as a normal user, from a Bash terminal. You need Git, network access and enough disk space for the pinned SDK and its dependencies. This installs into your home directory, without replacing system OpenCode or importing another user's credentials.
 
+### Downloadable installer (review candidate)
+
+Download [CLI_OPEN-linux-x86_64.run](install/CLI_OPEN-linux-x86_64.run) using GitHub's Download raw file option. In your downloads directory run:
+
+```bash
+bash CLI_OPEN-linux-x86_64.run
+```
+
+The file installs the exact previously green review candidate `d449f6af6b4ef1a067321ba50c290f1a3ee0aba1`, not an arbitrary moving branch. It downloads the pinned engine and dependencies, checks readiness, prepares the integrated TUI and creates `~/.local/bin/cliopen` only after successful setup. It prompts before installing missing system packages or editing supported shell PATH configuration. For explicitly approved noninteractive setup, use `--install-system-deps --add-path`; otherwise answer the prompts or decline. Open a fresh terminal and run `cliopen`, or use `"$HOME/.local/bin/cliopen"`. Existing unrelated installations are refused rather than upgraded or replaced. A same-revision clean checkout can resume. This is not a signed stable release; installation requires network access and native Linux x86_64. Full install on other distributions remains unqualified.
+
 ### CachyOS / Arch Linux
 
 If Git is missing, install it first using your normal fully updated Arch package workflow. The following block explicitly opts into the existing system dependency installer (pacman may request sudo). If the dependencies are already installed or you do not authorize system package installation, remove `--install-system-deps` from the setup line.

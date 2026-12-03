@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# CLI_OPEN review-candidate network installer. No root execution, no auto-update.
+set -euo pipefail
+readonly REVISION=d449f6af6b4ef1a067321ba50c290f1a3ee0aba1
+readonly REPO=https://github.com/njua4551-commits/CLI_OPEN.git
+die() { printf 'CLI_OPEN: %s\n' "$*" >&2; exit 1; }
+usage() {
+  printf '%s\n' 'Usage: bash CLI_OPEN-linux-x86_64.run [--install-system-deps] [--add-path]' \
+    'Native Linux x86_64 only. Downloads the exact reviewed candidate into ~/.local/opt/CLI_OPEN.' \
+    'Missing dependencies require explicit approval. --add-path approves an optional shell PATH change.' \
+    'Existing installations and accounts are preserved. --help / --version do not install anything.'
+}
+deps_approved=0
+path_approved=0
+for arg in "$@"; do
+  case "$arg" in
+    --help|-h) usage; exit 0 ;;
+    --version) printf '%s\n' "$REVISION"; exit 0 ;;
+    --install-system-deps) deps_approved=1 ;;
+    --add-path) path_approved=1 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+[[ $(id -u) != 0 ]] || die 'Run as your ordinary user, not sudo/root.'
+[[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Integrated source runtime requires native Linux x86_64.'
+kernel=$(uname -r)
+[[ ${kernel,,} != *microsoft* && ${kernel,,} != *wsl* && -z ${WSL_DISTRO_NAME:-} && -z ${WSL_INTEROP:-} ]] || die 'WSL is not qualified.'
+[[ -n ${HOME:-} && $HOME == /* && -d $HOME ]] || die 'A valid absolute home directory is required.'
+root="$HOME/.local/opt/CLI_OPEN"
+link="$HOME/.local/bin/cliopen"
+launcher="$root/bin/cli-open"
+# Stop before downloads or privileged package requests if a path is occupied.
+for dir in "$HOME/.local" "$HOME/.local/opt" "$HOME/.local/bin"; do
+  [[ ! -L "$dir" && ( ! -e "$dir" || -d "$dir" ) ]] || die "Inspect existing path: $dir"
+done
+[[ ! -L "$root" && ( ! -e "$root" || -d "$root/.git" ) ]] || die "Existing installation path is not a normal checkout: $root"
+if [[ -e "$link" || -L "$link" ]]; then
+  [[ -L "$link" && $(readlink -- "$link") == "$launcher" ]] || die "Existing command will not be replaced: $link"
+fi
+missing=()
+for tool in git python3 node rg bwrap curl; do
+  command -v "$tool" >/dev/null || missing+=("$tool")
+done
+if ! /usr/bin/python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 11))' 2>/dev/null; then
+  missing+=(python3.11+)
+fi
+approve() {
+  local answer
+  [[ -t 0 ]] || return 1
+  read -r -p "$1 [y/N] " answer
+  [[ $answer == y || $answer == Y || $answer == yes ]]
+}
+if (( ${#missing[@]} )); then
+  printf 'Missing prerequisites: %s\n' "${missing[*]}"
+  (( deps_approved )) || approve 'Install distribution packages with sudo?' || die 'Package installation not approved.'
+  command -v sudo >/dev/null || die 'sudo unavailable; ask your system administrator.'
+  if command -v pacman >/dev/null; then
+    printf '%s\n' 'Arch/CachyOS: system must already be fully updated. No separate database refresh.'
+    sudo pacman -S --needed git python nodejs ripgrep bubblewrap curl
+  elif command -v apt-get >/dev/null; then
+    sudo apt-get install git python3 nodejs ripgrep bubblewrap curl
+  elif command -v dnf >/dev/null; then
+    sudo dnf install git python3 nodejs ripgrep bubblewrap curl
+  else
+    die 'No supported package manager found; install prerequisites manually.'
+  fi
+fi
+for tool in git python3 node rg bwrap curl; do
+  command -v "$tool" >/dev/null || die "Missing prerequisite: $tool"
+done
+/usr/bin/python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 11))' || die 'System Python 3.11+ required.'
+mkdir -p -- "$HOME/.local/opt" "$HOME/.local/bin"
+if [[ -e "$root" ]]; then
+  [[ $(git -C "$root" remote get-url origin) == "$REPO" ]] || die 'Existing checkout has a different origin.'
+  [[ $(git -C "$root" rev-parse HEAD) == "$REVISION" ]] || die 'Existing checkout is a different revision; use its existing update workflow.'
+  [[ -z $(git -C "$root" status --porcelain --untracked-files=normal) ]] || die 'Existing checkout has changes; no files overwritten.'
+else
+  stage=$(mktemp -d "$HOME/.local/opt/.cli-open-install.XXXXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  git -C "$stage" init -q
+  git -C "$stage" remote add origin "$REPO"
+  git -C "$stage" fetch --depth 1 origin "$REVISION"
+  git -C "$stage" checkout --detach FETCH_HEAD
+  [[ $(git -C "$stage" rev-parse HEAD) == "$REVISION" ]] || die 'Downloaded checkout revision mismatch.'
+  mv -T --no-clobber -- "$stage" "$root"
+  [[ ! -e "$stage" ]] || die 'Another installation appeared; nothing replaced.'
+  trap - EXIT INT TERM
+fi
+printf 'Preparing reviewed candidate %s\n' "$REVISION"
+cd "$root"
+bash scripts/setup-cachyos.sh
+bin/cli-open doctor --require-ready
+bin/cli-open n09-prepare --install-dependencies
+# Register the command only after successful preparation. Existing valid link is retained.
+if [[ ! -L "$link" ]]; then
+  ln -sT -- "$launcher" "$link"
+fi
+[[ -L "$link" && $(readlink -- "$link") == "$launcher" && -x "$link" ]] || die 'Command link is invalid.'
+case ":$PATH:" in
+  *":$HOME/.local/bin:"*) ;;
+  *)
+    if (( path_approved )) || approve 'Add ~/.local/bin to your shell startup PATH?'; then
+      case "${SHELL##*/}" in
+        fish)
+          command -v fish >/dev/null && fish -c 'fish_add_path "$HOME/.local/bin"' || printf '%s\n' 'Fish PATH configuration unavailable; use the direct command below.'
+          ;;
+        bash|zsh)
+          if [[ ${SHELL##*/} == bash ]]; then
+            rc="$HOME/.bashrc"
+          else
+            rc="${ZDOTDIR:-$HOME}/.zshrc"
+          fi
+          line='export PATH="$HOME/.local/bin:$PATH"'
+          if [[ ! -L "$rc" && ( ! -e "$rc" || ( -f "$rc" && -O "$rc" ) ) ]]; then
+            if [[ ! -f "$rc" ]] || ! grep -Fxq -- "$line" "$rc"; then
+              printf '\n# CLI_OPEN user-local commands\n%s\n' "$line" >> "$rc"
+            fi
+          else
+            printf '%s\n' 'Shell configuration is not a regular owned file; leaving it unchanged.'
+          fi
+          ;;
+        *) printf '%s\n' 'Unknown shell; leaving configuration unchanged.' ;;
+      esac
+    fi
+    printf '%s\n' 'Open a new terminal for PATH changes, or use the full command path.'
+    ;;
+esac
+printf '\nInstallation prepared. Launch from a project directory:\n  cliopen\n  %s\n' "$link"
+printf '%s\n' 'Select your own model/provider in the native TUI. Review candidate, not a signed stable release.'
