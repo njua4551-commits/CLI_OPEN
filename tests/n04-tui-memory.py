@@ -195,9 +195,27 @@ def main(bun, sdk):
                         def visible(value):
                             clean = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", bytes(output))
                             return value.encode() in clean
+                        def settle(seconds=0.25):
+                            # The pinned native dialog refocuses the composer on a timer.
+                            # Drain pending frames before sending another independent key.
+                            until = time.monotonic() + seconds
+                            while time.monotonic() < until:
+                                pump(min(0.05, max(0, until - time.monotonic())))
                         def send(data):
+                            settle()
                             output.clear()
                             os.write(terminal, data)
+                        def cancel_select(draft, label):
+                            # Native Dialog layer has an explicit Escape close action;
+                            # avoid batching a navigation escape sequence with Return.
+                            send(b"\x1b")
+                            wait(lambda: visible(draft), label)
+                            settle()
+                        def deny_confirmation(draft, label):
+                            send(b"\x1b[D")
+                            send(b"\r")
+                            wait(lambda: visible(draft), label)
+                            settle()
                         def count():
                             with LOCK:
                                 return len(requests)
@@ -213,8 +231,7 @@ def main(bun, sdk):
                         send(b"\r")
                         wait(lambda: visible("Authorize CLI_OPEN action"), "native confirmation")
                         assert count() == before and not active()
-                        send(b"\x1b[D\r")  # Native confirm defaults to Confirm; left toggles Cancel.
-                        wait(lambda: visible(QUESTION), "cancel retained original composer")
+                        deny_confirmation(QUESTION, "cancel retained original composer")
                         assert count() == before and not active()
                         send(b"\r")  # Retry retained draft, no retyping.
                         wait(lambda: visible("Include relevant project path hints?"), "retained draft reopened select")
@@ -243,6 +260,7 @@ def main(bun, sdk):
                         wait(lambda: count() > before, "ordinary prompt after revoke", 45)
                         wait(lambda: visible(MARKER), "second response rendered", 45)
                         assert all("N04_PRIVATE_FIXTURE_823" not in json.dumps(x) for x in snapshot()[before:])
+                        print("PASS N04 real composer consent, one original wire request and active revocation", flush=True)
                         # Local review actions enter through the same real composer.
                         # No synthetic-provider call is allowed for either local action.
                         deadline = time.monotonic() + 1
@@ -252,22 +270,23 @@ def main(bun, sdk):
                         quality = "muestra el detalle de calidad"
                         send(quality.encode() + b"\r")
                         wait(lambda: visible("Native quality evidence"), "quality selection")
-                        send(b"\x1b[B\r")  # Back
-                        wait(lambda: visible(quality), "quality cancellation retained draft")
+                        cancel_select(quality, "quality cancellation retained draft")
                         assert count() == before
                         send(b"\r")
                         wait(lambda: visible("Native quality evidence"), "quality retry")
+                        assert count() == before
                         send(b"\r")
-                        wait(lambda: visible("No eligible current native task evidence.") or visible("Cached evidence only."),
+                        wait(lambda: visible("No eligible current native task evidence.") or visible("Observed mutations:"),
                              "quality detail result")
                         assert count() == before
                         send(b"\r")  # close local alert
+                        settle()
+                        print("PASS real composer quality cancel, retry and local detail without dispatch", flush=True)
                         pattern = "revisa un patron del proyecto"
                         initial_patterns = patterns()
                         send(pattern.encode() + b"\r")
                         wait(lambda: visible("Review a local pattern before saving"), "pattern review selection")
-                        send(b"\x1b[B\r")  # Back (synthetic history has no shell/error patterns)
-                        wait(lambda: visible(pattern), "pattern cancellation retained draft")
+                        cancel_select(pattern, "pattern cancellation retained draft")
                         assert count() == before and patterns() == initial_patterns
                         send(b"\r")
                         wait(lambda: visible("Review a local pattern before saving"), "pattern retry")
@@ -284,8 +303,7 @@ def main(bun, sdk):
                             wait(lambda: visible("Authorize CLI_OPEN action"), "separate persistence confirmation")
                             assert count() == before and patterns() == initial_patterns
                         stage_pattern()
-                        send(b"\x1b[D\r")  # Deny persistence.
-                        wait(lambda: visible(pattern), "save denial retained draft")
+                        deny_confirmation(pattern, "save denial retained draft")
                         assert count() == before and patterns() == initial_patterns
                         send(b"\r")
                         wait(lambda: visible("Review a local pattern before saving"), "pattern retry after denial")
@@ -297,6 +315,8 @@ def main(bun, sdk):
                         assert any(row["text"] == "Fixture convention" and row["kind"] == "convention"
                                    and row["file_count"] == 1 and not row["stale"] for row in saved)
                         send(b"\r")
+                        settle()
+                        print("PASS real composer pattern cancel, denial and confirmed local persistence", flush=True)
                         send(b"\x04")
                         deadline = time.monotonic() + 15
                         while time.monotonic() < deadline:
