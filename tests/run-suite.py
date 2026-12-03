@@ -248,6 +248,11 @@ def native_budget_candidate(bun):
                            check=True, timeout=120)
             subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tests/n09-cli-startup.py"),
                             str(bun), str(sdk)], cwd=ROOT, check=True, timeout=160)
+            # The actual native composer uses a disposable PTY, isolated local
+            # state and a loopback-only synthetic provider. Do not substitute
+            # the panel mocks for this acceptance gate.
+            subprocess.run([sys.executable, "-I", "-B", str(ROOT / "tests/n04-tui-memory.py"),
+                            str(bun), str(sdk)], cwd=ROOT, check=True, timeout=480)
             subprocess.run([str(bun), "test", "test/codemode.test.ts", "test/codemode/instructions.test.ts",
                             "test/plugin/mcp-codemode-defaults.test.ts"], cwd=sdk / "packages/core",
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},

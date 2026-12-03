@@ -1,4 +1,4 @@
-"""Opt-in real native TUI/loopback-provider acceptance for PR #11.
+"""Real native TUI/loopback-provider acceptance for memory and local reviews.
 
 Run only against a disposable, prepared exact patched source tree:
 python3 -I -B tests/n04-tui-memory.py BUN PATCHED_SDK
@@ -80,7 +80,7 @@ def main(bun, sdk):
                 config = home / "config"
                 for directory in (project, consent, reports, config):
                     directory.mkdir(mode=0o700)
-                (project / "README.md").write_text("Disposable pattern evidence.\n".replace("\\n", "\n"))
+                (project / "README.md").write_text("Disposable pattern evidence.\n", encoding="utf-8")
                 state = home / "state"
                 state.mkdir(mode=0o700)
                 store = state / "cli-open" / "memoria"
@@ -112,6 +112,12 @@ def main(bun, sdk):
                                             "--consent-dir", str(consent)], input=json.dumps({"session": SESSION}),
                                             env=env, capture_output=True, text=True, check=True, timeout=15)
                     return json.loads(result.stdout)["active"]
+                def patterns():
+                    result = subprocess.run(memory + ["native-pattern-list", "--project", str(project)],
+                                            env=env, capture_output=True, text=True, check=True, timeout=15)
+                    data = json.loads(result.stdout)
+                    assert data["authority"] == "none" and data["dispatched"] is False
+                    return data["patterns"]
                 entry = [str(bun), "--preload", "@opentui/solid/preload", str(sdk / "packages/cli/src/index.ts")]
                 cwd = sdk / "packages/cli"
                 # Create an existing root session through the real native API,
@@ -242,27 +248,39 @@ def main(bun, sdk):
                         assert count() == before
                         send(b"\r")  # close local alert
                         pattern = "revisa un patron del proyecto"
+                        initial_patterns = patterns()
                         send(pattern.encode() + b"\r")
                         wait(lambda: visible("Review a local pattern before saving"), "pattern review selection")
                         send(b"\x1b[B\r")  # Back (synthetic history has no shell/error patterns)
                         wait(lambda: visible(pattern), "pattern cancellation retained draft")
-                        assert count() == before
+                        assert count() == before and patterns() == initial_patterns
                         send(b"\r")
                         wait(lambda: visible("Review a local pattern before saving"), "pattern retry")
+                        def stage_pattern():
+                            send(b"\r")
+                            wait(lambda: visible("Project pattern category"), "pattern category")
+                            send(b"\r")
+                            wait(lambda: visible("Review and edit the pattern"), "reviewed note")
+                            send(b"Fixture convention\r")
+                            wait(lambda: visible("Evidence files"), "file-bound evidence")
+                            send(b"README.md\r")
+                            wait(lambda: visible("Pattern retention"), "pattern retention")
+                            send(b"\r")
+                            wait(lambda: visible("Authorize CLI_OPEN action"), "separate persistence confirmation")
+                            assert count() == before and patterns() == initial_patterns
+                        stage_pattern()
+                        send(b"\x1b[D\r")  # Deny persistence.
+                        wait(lambda: visible(pattern), "save denial retained draft")
+                        assert count() == before and patterns() == initial_patterns
                         send(b"\r")
-                        wait(lambda: visible("Project pattern category"), "pattern category")
-                        send(b"\r")
-                        wait(lambda: visible("Review and edit the pattern"), "reviewed note")
-                        send(b"Fixture convention\r")
-                        wait(lambda: visible("Evidence files"), "file-bound evidence")
-                        send(b"README.md\r")
-                        wait(lambda: visible("Pattern retention"), "pattern retention")
-                        send(b"\r")
-                        wait(lambda: visible("Authorize CLI_OPEN action"), "separate persistence confirmation")
-                        assert count() == before
+                        wait(lambda: visible("Review a local pattern before saving"), "pattern retry after denial")
+                        stage_pattern()
                         send(b"\r")
                         wait(lambda: visible("Stored entry ID:"), "pattern saved locally")
-                        assert count() == before
+                        saved = patterns()
+                        assert count() == before and len(saved) == len(initial_patterns) + 1
+                        assert any(row["text"] == "Fixture convention" and row["kind"] == "convention"
+                                   and row["file_count"] == 1 and not row["stale"] for row in saved)
                         send(b"\r")
                         send(b"\x04")
                         deadline = time.monotonic() + 15

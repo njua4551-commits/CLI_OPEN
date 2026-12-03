@@ -146,3 +146,6 @@ Explicit delegation prompts offer the existing guarded profile authorization pat
 ### N10 approved-review natural entry (dependent on N07 entry)
 
 Explicit approved-plan requests now offer the existing guarded profile and plan selection/confirmation in the ordinary composer; unqualified ordinary review prompts remain native. No new plan, command, worktree or authority is inferred. No review or inference starts during handoff. Existing N10 admission, validation, correction limits and separate publication remain unchanged. Actual guarded natural invocation still missing (the existing guarded review action is required), as are real Enter-to-handoff and isolated validation acceptance. Focused panel tests added; not yet executed locally.
+
+
+Hosted qualification follow-up (base e349431): register `tests/n04-tui-memory.py` in the existing Linux/OpenCode exact-pin patched-source CI gate, after the native startup fixture and before remaining patched-source tests. The disposable PTY fixture uses only a loopback synthetic provider and temporary state; it additionally checks pattern-save denial and actual local inventory before/after approval. A CI failure must be reported, not bypassed. This is registration, not proof of a pass. No new external provider, credentials, workflow, pin or permission.
