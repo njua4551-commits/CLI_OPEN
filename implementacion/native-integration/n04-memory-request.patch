@@ -32,7 +32,7 @@ diff --git a/packages/plugin/src/tui/context.ts b/packages/plugin/src/tui/contex
 +  /** Claims a place in the slot tree; see SlotClaim. */
    readonly slot: (claim: SlotClaim) => () => void
  }
- 
+
 diff --git a/packages/tui/src/plugin/api.tsx b/packages/tui/src/plugin/api.tsx
 --- a/packages/tui/src/plugin/api.tsx
 +++ b/packages/tui/src/plugin/api.tsx
@@ -43,9 +43,9 @@ diff --git a/packages/tui/src/plugin/api.tsx b/packages/tui/src/plugin/api.tsx
 -import { abbreviateHome } from "../util/path-format"
 +import { abbreviateHome } from "../util/path-format"
 +import { registerProjectMemoryRequest } from "../prompt/project-memory-request"
- 
+
  export type Dispose = () => Promise<void>
- 
+
 @@ -220,8 +221,16 @@
        memory: (key, options) => host.storage.memory(`plugin.${input.id}.${key}`, options),
      },
@@ -86,12 +86,12 @@ diff --git a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/comp
 -          if (!handled) return
 +          const handled = await submit("steer", Boolean(event))
 +          if (!handled) return
- 
+
            dialog.clear()
          },
 @@ -1091,7 +1092,7 @@
    })
- 
+
    let submitting = false
 -  async function submit(delivery: SessionInbox.Delivery = "steer") {
 +  async function submit(delivery: SessionInbox.Delivery = "steer", userInitiated = false) {
