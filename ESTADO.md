@@ -137,3 +137,7 @@ Base [5dfa3ee](https://github.com/njua4551-commits/CLI_OPEN/commit/5dfa3ee285ae8
 Follow the authorized economy-first residual order in CONTINUAR, retaining the N09, N10 and N07 gates and final audit. Do not restart completed development phases.
 
 [Previous checkpoint](https://github.com/njua4551-commits/CLI_OPEN/blob/7452c94d50b910022d948e577e5bc3a6dfe19032/ESTADO.md) · [Evidence](docs/PRUEBAS.md) · [Changes](docs/CAMBIOS.md) · [Decisions](docs/DECISIONES.md). Historical entries describe their own revision, not a live backlog.
+
+## N07/N09 natural guarded-entry candidate (stacked on PR #11)
+
+Explicit delegation intent in the ordinary native composer offers the existing guarded launch with an operator-approved private profile. Cancellation, missing profile and changed session/project/model do not hand off; no profile or budget is minted. Existing launcher admission remains authoritative. Profile path selection and separate task submission after guarded restart remain technical steps; no original-task replay or full delegation acceptance is claimed. Added focused panel fixtures, actual native Enter-to-handoff and guarded child/shared-budget tests pending.

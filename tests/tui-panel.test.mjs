@@ -1065,3 +1065,27 @@ test("N04 cancellation or changed scope never invokes grant or lookup",async()=>
   assert.deepEqual(unavailable.calls,[])
   await unavailable.dispose()
 })
+
+test("N07 explicit delegation opens approved-profile handoff without Settings",async()=>{
+  const {guardedDelegationIntent}=await import("../implementacion/tui/panel.mjs")
+  for(const v of ["quiero delegar esta tarea","usa subagentes para investigar","coordina en paralelo: revisa los tests","use subagents"])assert.equal(guardedDelegationIntent(v),true,v)
+  for(const v of ["no uses subagentes","explica la delegación","'usa subagentes'","archivo:\nusa subagentes","lee README.md"])assert.equal(guardedDelegationIntent(v),false,v)
+  for(const scenario of ["approve","cancel","no-profile","changed-model","changed-session"]){
+    const handoffs=[],calls=[],notices=[]
+    let listener,sessionID="ses_fixture",modelID="fixture-model"
+    const context={
+      options:{runtime:"/runtime",project:"/project",reports:"/reports",nativeExtension:true},
+      keymap:{layer(){}},data:{session:{get:id=>({id,location:{directory:"/project"}}),status:()=>"idle",pending:{list:()=>[]}}},
+      ui:{router:{current:()=>({type:"session",sessionID})},model:{current:()=>({providerID:"fixture",modelID})},
+        onProjectMemoryRequest(fn){listener=fn;return ()=>{listener=undefined}},toast:{show:n=>notices.push(n)},
+        dialog:{select:async()=>scenario==="no-profile"?"back":"existing",prompt:async()=>"/private/profile.json",
+          confirm:async()=>{if(scenario==="changed-model")modelID="other";if(scenario==="changed-session")sessionID="ses_other";return scenario!=="cancel"}}}
+    }
+    const dispose=registerPanel(context,(...args)=>{calls.push(args);throw Error("unexpected dispatch")},undefined,undefined,(_config,data)=>handoffs.push(data))
+    assert.equal(listener("lee README.md"),undefined)
+    assert.equal(await listener("quiero delegar esta tarea"),"keep")
+    assert.deepEqual(calls,[])
+    assert.deepEqual(handoffs,scenario==="approve"?[{action:"guarded-native",session:"ses_fixture",budgetProfile:"/private/profile.json",reviewPlan:null,approved:true}]:[],scenario)
+    await dispose()
+  }
+})
