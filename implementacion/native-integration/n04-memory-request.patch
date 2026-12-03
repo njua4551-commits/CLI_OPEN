@@ -353,3 +353,27 @@ new file mode 100644
 +  expect(memoryTarget("https://provider.test/v1", "/messages", { key: "x" }, "http-json")).toBeNull()
 +  expect(memoryTarget("https://provider.test/v1", "/messages", undefined, "websocket")).toBeNull()
 +})
+diff --git a/packages/plugin/src/promise/model.ts b/packages/plugin/src/promise/model.ts
+--- a/packages/plugin/src/promise/model.ts
++++ b/packages/plugin/src/promise/model.ts
+@@ -22,7 +22,7 @@
+   }
+ }
+
+-export interface ModelDomain extends ModelApi {
++export interface ModelDomain extends Omit<ModelApi, "memoryTarget"> {
+   readonly transform: Transform<ModelEditor>
+   readonly reload: () => Promise<void>
+ }
+diff --git a/packages/plugin/src/effect/model.ts b/packages/plugin/src/effect/model.ts
+--- a/packages/plugin/src/effect/model.ts
++++ b/packages/plugin/src/effect/model.ts
+@@ -22,7 +22,7 @@
+   }
+ }
+
+-export interface ModelDomain extends ModelApi<unknown> {
++export interface ModelDomain extends Omit<ModelApi<unknown>, "memoryTarget"> {
+   readonly transform: Transform<ModelEditor>
+   readonly reload: () => Effect.Effect<void>
+ }
