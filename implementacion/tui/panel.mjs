@@ -494,6 +494,17 @@ export function guardedDelegationIntent(text){
     /^(?:usa|usar|utiliza|utilizar|activa|activar) (?:los )?subagentes(?:$|[: ,].+)$/u.test(v)||
     /^(?:delegate this task|use subagents|coordinate subagents)(?:$|[: ,].+)$/u.test(v)
 }
+// Offer the isolated approved-plan path only when the user explicitly asks
+// for that review. Ordinary model-based reviews and test prompts stay native.
+export function guardedReviewIntent(text){
+  if(typeof text!=="string"||text.length>2048||/[\r\n]/.test(text))return false
+  const v=text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim()
+    .replace(/^(?:por favor,?\s+|please\s+)/u,"")
+    .replace(/^(?:quiero|necesito|me gustaria) (?:que )?/u,"")
+    .replace(/[.!?]+$/u,"").trim()
+  return /^(?:revisa|revisar|valida|validar|corrige|corregir|ejecuta|ejecutar) (?:el plan aprobado|con el plan aprobado|la revision aprobada|la validacion aislada|la correccion aprobada|el plan de revision)(?:$|[: ,].+)$/u.test(v)||
+    /^(?:run|start|execute) (?:the approved review|approved validation|the approved review plan)(?:$|[: ,].+)$/u.test(v)
+}
 function projectMemoryAction(text) {
   if(projectMemoryReadIntent(text))return "grant"
   if(typeof text!=="string"||text.length>4096||/[\r\n]/.test(text))return
@@ -1511,8 +1522,8 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     })()
   }
   function nativeOperatorRequest(text){
-    if(!guardedDelegationIntent(text))
-      return typeof config.memoryConsentDir==="string"?nativeMemoryRequest(text):undefined
+    const mode=guardedReviewIntent(text)?"review":guardedDelegationIntent(text)?"budget":undefined
+    if(!mode)return typeof config.memoryConsentDir==="string"?nativeMemoryRequest(text):undefined
     return (async()=>{
       if(disposed||settingsBusy||busy||active){
         if(!disposed)notify("Finish the current action before opening a guarded session.","warning")
@@ -1520,11 +1531,11 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       }
       settingsBusy=true
       try{
-        await guardedNativeMenu("budget")
+        await guardedNativeMenu(mode)
         // The launcher opens the approved existing session; no automatic task replay.
         return "keep"
       }catch(error){
-        if(error!==cancelled&&!disposed)notify("Delegation needs an idle local root and an applicable existing approved budget profile. No delegation started.","warning")
+        if(error!==cancelled&&!disposed)notify("Guarded action needs an idle local root and an applicable approved budget profile"+(mode==="review"?" and review plan":"")+". Nothing started.","warning")
         return "keep"
       }finally{settingsBusy=false}
     })()
@@ -1551,12 +1562,12 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     const selectedModel=model?{providerID:model.providerID,modelID:model.modelID,variant:model.variant}:undefined
     if(requestedMode){
       if(!selectedModel?.providerID||!selectedModel?.modelID)throw new Error("Select a native model first.")
-      const choice=await select("Delegación supervisada — autorización existente",[
+      const choice=await select(requestedMode==="review"?"Revisión aislada — autorización existente":"Delegación supervisada — autorización existente",[
         {title:"Usar un perfil de presupuesto ya aprobado",value:"existing"},
         {title:"No tengo un perfil aplicable / cancelar",value:"back"},
       ])
       if(choice==="back"){
-        notify("Sin perfil aprobado aplicable no se inicia delegación.","warning")
+        notify("Sin perfil aprobado aplicable no se inicia la acción supervisada.","warning")
         return false
       }
     }
@@ -1574,7 +1585,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       " with the selected existing N09 profile"+(reviewPlan?" and N10 plan":"")+
       "? All exact-target, budget, permission and plan checks remain. No new inference or review is submitted here. "+
       "Finish other active work first; ordinary launch preferences do not carry into the guarded route."+
-      (requestedMode?" The original task is not replayed; submit it in the guarded session after its admission checks.":""))
+      (requestedMode==="budget"?" The original task is not replayed; submit it in the guarded session after its admission checks.":requestedMode==="review"?" The approved plan must pass launcher admission. Review does not start on restart; use the existing guarded review action.":""))
     const current=context.ui?.model?.current?.()
     if(!sameRoute(route,idleNativeRoute()) || nativeMemoryProject(context)!==project||
        (requestedMode&&(current?.providerID!==selectedModel.providerID||current?.modelID!==selectedModel.modelID||current?.variant!==selectedModel.variant)))

@@ -121,3 +121,7 @@ Natural-language memory follow-up (PR #11, base 847cfc7): expanded explicit read
 ### N07/N09 follow-up candidate
 
 Explicit delegation prompts offer the existing guarded profile authorization path in the ordinary native composer. Existing profile path input, launcher checks and separate task submission in the guarded session remain. No automatic replay or new authority. Qualify exact-head CI, actual native Enter/cancel/handoff, admitted children, shared budget and cancellation before acceptance.
+
+### N10 approved-review natural entry (dependent on N07 entry)
+
+Explicit approved-plan requests now offer the existing guarded profile and plan selection/confirmation in the ordinary composer; unqualified ordinary review prompts remain native. No new plan, command, worktree or authority is inferred. No review or inference starts during handoff. Existing N10 admission, validation, correction limits and separate publication remain unchanged. Actual guarded natural invocation still missing (the existing guarded review action is required), as are real Enter-to-handoff and isolated validation acceptance. Focused panel tests added; not yet executed locally.

@@ -1089,3 +1089,27 @@ test("N07 explicit delegation opens approved-profile handoff without Settings",a
     await dispose()
   }
 })
+
+test("N10 explicit approved review offers existing plan, never runs review on ordinary route",async()=>{
+  const {guardedReviewIntent}=await import("../implementacion/tui/panel.mjs")
+  for(const v of ["quiero ejecutar el plan aprobado","valida con el plan aprobado","corrige la corrección aprobada","run the approved review"])assert.equal(guardedReviewIntent(v),true,v)
+  for(const v of ["revisa el código","no ejecutes el plan aprobado","'ejecuta el plan aprobado'","archivo:\nejecuta el plan aprobado"])assert.equal(guardedReviewIntent(v),false,v)
+  for(const scenario of ["approve","cancel","no-profile","changed-session"]){
+    const handoffs=[],calls=[]
+    let listener,sessionID="ses_fixture",prompts=0
+    const context={
+      options:{runtime:"/runtime",project:"/project",reports:"/reports",nativeExtension:true},
+      keymap:{layer(){}},data:{session:{get:id=>({id,location:{directory:"/project"}}),status:()=>"idle",pending:{list:()=>[]}}},
+      ui:{router:{current:()=>({type:"session",sessionID})},model:{current:()=>({providerID:"fixture",modelID:"fixture-model"})},
+        onProjectMemoryRequest(fn){listener=fn;return ()=>{listener=undefined}},toast:{show(){}},
+        dialog:{select:async()=>scenario==="no-profile"?"back":"existing",prompt:async()=>++prompts===1?"/private/profile.json":"/private/plan.json",
+          confirm:async()=>{if(scenario==="changed-session")sessionID="ses_other";return scenario!=="cancel"}}}
+    }
+    const dispose=registerPanel(context,(...args)=>{calls.push(args);throw Error("unexpected dispatch")},undefined,undefined,(_config,data)=>handoffs.push(data))
+    assert.equal(listener("revisa el código"),undefined)
+    assert.equal(await listener("quiero ejecutar el plan aprobado"),"keep")
+    assert.deepEqual(calls,[])
+    assert.deepEqual(handoffs,scenario==="approve"?[{action:"guarded-native",session:"ses_fixture",budgetProfile:"/private/profile.json",reviewPlan:"/private/plan.json",approved:true}]:[],scenario)
+    await dispose()
+  }
+})

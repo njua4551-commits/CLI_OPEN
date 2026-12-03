@@ -1800,3 +1800,7 @@ CI 47011906187 at ad774c6: portable, Linux and both platform policy jobs passed;
 ## N07/N09 natural guarded-entry candidate (stacked on PR #11)
 
 Explicit delegation intent in the ordinary native composer offers the existing guarded launch with an operator-approved private profile. Cancellation, missing profile and changed session/project/model do not hand off; no profile or budget is minted. Existing launcher admission remains authoritative. Profile path selection and separate task submission after guarded restart remain technical steps; no original-task replay or full delegation acceptance is claimed. Added focused panel fixtures, actual native Enter-to-handoff and guarded child/shared-budget tests pending.
+
+### N10 approved-review natural entry (dependent on N07 entry)
+
+Explicit approved-plan requests now offer the existing guarded profile and plan selection/confirmation in the ordinary composer; unqualified ordinary review prompts remain native. No new plan, command, worktree or authority is inferred. No review or inference starts during handoff. Existing N10 admission, validation, correction limits and separate publication remain unchanged. Actual guarded natural invocation still missing (the existing guarded review action is required), as are real Enter-to-handoff and isolated validation acceptance. Focused panel tests added; not yet executed locally.
