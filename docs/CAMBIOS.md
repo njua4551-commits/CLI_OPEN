@@ -1,5 +1,9 @@
 # Cambios
 
+## Catalog, Skill and memory acceptance record
+
+Record manual model selection as accepted, the operator-reported Skill and local memory checks, and the remaining interactive qualification steps.
+
 ## Live TUI acceptance record
 
 Record the operator-reported temporary edit and validation cycle, live Windows guest MCP read and remaining acceptance gates at e88c7b1.

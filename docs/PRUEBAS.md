@@ -1,5 +1,13 @@
 # Pruebas y evidencia
 
+## Live catalog, Skill and local memory follow-up at 2ff369e
+
+Operator-reported evidence from the ordinary TUI with openai/gpt-6-sol. The native catalog listed GPT-5.5, GPT-6 Sol and GPT-6.2 Sol with empty cost arrays. Availability passed; relative price and capability remain unmeasured. The operator accepts manual model changes in the native /models selector. A native OpenCode Skill loaded and was used for a read-only review.
+
+An approved benign note was saved to local project memory and subsequently found by exact ID and text. The revoke action succeeded and a subsequent check showed active: false. Consent was inactive before the test and no grant was issued, so this verifies the revoke action in the inactive state. Automatic retrieval in a provider request and revocation of an active grant remain untested. The note was retained. No additional inference or repository changes were reported.
+
+Pair Device was deferred to the installed CLI_OPEN. Delegation and N10 were omitted because the ordinary session lacked a bound approved budget profile and review plan.
+
 ## Ordinary TUI live acceptance at e88c7b1
 
 Evidence supplied by the operator from the original TUI on CachyOS Linux, using the prepared patched source and the ChatGPT provider with GPT-6 Sol. Runtime base e88c7b17ce9c687864ddfab6c9385dfc01bb35ae. The push run [46998208556](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46998208556) passed all five jobs. CI and the interactive evidence cover different checks.

@@ -1,5 +1,9 @@
 # CLI_OPEN — current checkpoint
 
+## Live catalog, Skill and local memory follow-up
+
+At 2ff369e, the operator reported live native catalog listing, a successful Skill-assisted read, local memory save and retrieval, and successful revocation in the inactive state. Manual model selection via /models is accepted. Pair Device is deferred to the installed CLI_OPEN. See [test evidence](docs/PRUEBAS.md#live-catalog-skill-and-local-memory-follow-up-at-2ff369e) and the pending checks in CONTINUAR.md.
+
 ## Ordinary TUI live acceptance and self-improvement trial readiness
 
 At e88c7b1, the operator reported a live ChatGPT turn with native search, planning, isolated Python edits and a reproduced red-to-green test. A separate native MCP run loaded windows-control-mcp in the active TUI and completed a read-only guest query. The tested repository stayed clean. Exact-head push CI passed five jobs. The workstation is ready for a bounded self-improvement trial in disposable work. Guarded and untested capabilities retain their existing acceptance gates. See [interactive evidence](docs/PRUEBAS.md#ordinary-tui-live-acceptance-at-e88c7b1).

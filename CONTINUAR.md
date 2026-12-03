@@ -1,5 +1,14 @@
 # Continue CLI_OPEN — current handoff
 
+## Pending interactive checks after local memory acceptance
+
+1. Memory: after explicit approval of a temporary grant on a supported route, verify automatic retrieval of the benign note in the bound session. Revoke the active grant and verify that the next eligible request omits the note.
+2. Delegation: use a disposable task and an approved compatible N09 profile. Verify bounded Explore delegation and shared-budget accounting.
+3. N10: use the approved review plan for the same guarded session and disposable worktree. Run the native review and inspect its validation evidence.
+4. Pair Device: test from the installed CLI_OPEN using the native pairing action and verify the intended session from the paired device.
+
+The native /models selector is the accepted way to change models. Catalog price estimates remain unavailable for the tested GPT entries.
+
 ## Next authorized trial
 
 The ordinary TUI tool loop and a real read-only Windows guest MCP query passed at e88c7b1. Use disposable work for the self-improvement trial, verify the diff and rerun validation before any integration. A supervised trial still requires the existing profile and plan approvals. See [interactive evidence](docs/PRUEBAS.md#ordinary-tui-live-acceptance-at-e88c7b1) and MEJORAS.md.
