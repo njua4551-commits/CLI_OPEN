@@ -202,16 +202,17 @@ diff --git a/packages/protocol/src/groups/model.ts b/packages/protocol/src/group
 diff --git a/packages/server/src/handlers/model.ts b/packages/server/src/handlers/model.ts
 --- a/packages/server/src/handlers/model.ts
 +++ b/packages/server/src/handlers/model.ts
-@@ -1,4 +1,7 @@
+@@ -1,4 +1,8 @@
 -import { Model } from "@opencode/core/model"
 +import { Model } from "@opencode/core/model"
 +import { ModelResolver } from "@opencode/core/model-resolver"
++import { Location } from "@opencode/core/location"
 +import { PluginHooks } from "@opencode/core/plugin/hooks"
 +import { memoryTarget } from "../native-memory-target"
  import { Effect } from "effect"
  import { HttpApiBuilder } from "effect/http-api"
  import { Api } from "../api"
-@@ -6,8 +9,25 @@
+@@ -6,8 +10,31 @@
 
  export const ModelHandler = HttpApiBuilder.group(Api, "server.model", (handlers) =>
    Effect.gen(function* () {
@@ -224,6 +225,12 @@ diff --git a/packages/server/src/handlers/model.ts b/packages/server/src/handler
 +        const hooks = yield* PluginHooks.Service
 +        return yield* response(Effect.gen(function* () {
 +          if (!process.env.CLI_OPEN_N04_HOST || process.env.CLI_OPEN_N09_PROFILE) return null
++          const location = yield* Location.Service
++          try {
++            const host = JSON.parse(process.env.CLI_OPEN_N04_HOST)
++            if (location.workspaceID !== undefined || host?.project !== location.directory ||
++                ctx.query.location?.directory !== location.directory) return null
++          } catch { return null }
 +          const ref = Model.Ref.make({ providerID: ctx.query.providerID, id: ctx.query.id, variant: ctx.query.variant })
 +          // Do not execute or predict hooks which can change the wire target.
 +          if ((yield* hooks.has("session", "model.request", ref.providerID)) ||
