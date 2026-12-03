@@ -2,7 +2,7 @@
 
 ## Live catalog, Skill and local memory follow-up
 
-At 2ff369e, the operator reported live native catalog listing, a successful Skill-assisted read, local memory save and retrieval, and successful revocation in the inactive state. Manual model selection via /models is accepted. Pair Device is deferred to the installed CLI_OPEN. See [test evidence](docs/PRUEBAS.md#live-catalog-skill-and-local-memory-follow-up-at-2ff369e) and the pending checks in CONTINUAR.md.
+At 2ff369e, the operator reported live native catalog listing, a successful Skill-assisted read, local memory save and retrieval, and successful revocation in the inactive state. Manual model selection via /models is accepted. Natural-language initiation of the existing memory consent confirmation remains an open usability requirement. Pair Device is deferred to the installed CLI_OPEN. See [test evidence](docs/PRUEBAS.md#live-catalog-skill-and-local-memory-follow-up-at-2ff369e) and the pending checks in CONTINUAR.md.
 
 ## Ordinary TUI live acceptance and self-improvement trial readiness
 

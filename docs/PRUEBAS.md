@@ -4,7 +4,7 @@
 
 Operator-reported evidence from the ordinary TUI with openai/gpt-6-sol. The native catalog listed GPT-5.5, GPT-6 Sol and GPT-6.2 Sol with empty cost arrays. Availability passed; relative price and capability remain unmeasured. The operator accepts manual model changes in the native /models selector. A native OpenCode Skill loaded and was used for a read-only review.
 
-An approved benign note was saved to local project memory and subsequently found by exact ID and text. The revoke action succeeded and a subsequent check showed active: false. Consent was inactive before the test and no grant was issued, so this verifies the revoke action in the inactive state. Automatic retrieval in a provider request and revocation of an active grant remain untested. The note was retained. No additional inference or repository changes were reported.
+An approved benign note was saved to local project memory and subsequently found by exact ID and text. The revoke action succeeded and a subsequent check showed active: false. Consent was inactive before the test and no grant was issued, so this verifies the revoke action in the inactive state. Automatic retrieval in a provider request and revocation of an active grant remain untested. The note was retained. No additional inference or repository changes were reported. The user requested natural-language initiation of the existing consent prompt. This path is pending implementation and was not exercised. The current confirmation starts from Settings.
 
 Pair Device was deferred to the installed CLI_OPEN. Delegation and N10 were omitted because the ordinary session lacked a bound approved budget profile and review plan.
 

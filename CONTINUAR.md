@@ -2,7 +2,7 @@
 
 ## Pending interactive checks after local memory acceptance
 
-1. Memory: after explicit approval of a temporary grant on a supported route, verify automatic retrieval of the benign note in the bound session. Revoke the active grant and verify that the next eligible request omits the note.
+1. Memory UX: connect an explicit natural-language request to use project memory to the existing TUI consent confirmation. Preserve the exact scope and keep Settings as an alternate entry point. Then, after explicit approval of a temporary grant on a supported route, verify automatic retrieval of the benign note in the bound session. Revoke the active grant and verify that the next eligible request omits the note.
 2. Delegation: use a disposable task and an approved compatible N09 profile. Verify bounded Explore delegation and shared-budget accounting.
 3. N10: use the approved review plan for the same guarded session and disposable worktree. Run the native review and inspect its validation evidence.
 4. Pair Device: test from the installed CLI_OPEN using the native pairing action and verify the intended session from the paired device.
