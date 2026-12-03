@@ -1,0 +1,187 @@
+diff --git a/packages/tui/src/prompt/project-memory-request.ts b/packages/tui/src/prompt/project-memory-request.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/tui/src/prompt/project-memory-request.ts
+@@ -0,0 +1,16 @@
++// Local TUI-only entry point. No server event, prompt append, or model hook.
++type Handler = (text: string) => Promise<void> | undefined
++let active: Handler | undefined
++
++export function registerProjectMemoryRequest(handler: Handler) {
++  if (active) throw new Error("Project memory request handler already registered")
++  active = handler
++  return () => {
++    if (active === handler) active = undefined
++  }
++}
++
++// Ordinary prompts remain synchronous until the native composer snapshots them.
++export function offerProjectMemoryRequest(text: string, userInitiated: boolean) {
++  if (userInitiated) return active?.(text)
++}
+diff --git a/packages/plugin/src/tui/context.ts b/packages/plugin/src/tui/context.ts
+--- a/packages/plugin/src/tui/context.ts
++++ b/packages/plugin/src/tui/context.ts
+@@ -537,7 +537,9 @@
+       set(variant: string | undefined): boolean
+     }
+   }
+-  /** Claims a place in the slot tree; see SlotClaim. */
++  /** CLI_OPEN local composer-only request interception; unavailable in the original binary. */
++  readonly onProjectMemoryRequest?: (handler: (text: string) => Promise<void> | undefined) => () => void
++  /** Claims a place in the slot tree; see SlotClaim. */
+   readonly slot: (claim: SlotClaim) => () => void
+ }
+ 
+diff --git a/packages/tui/src/plugin/api.tsx b/packages/tui/src/plugin/api.tsx
+--- a/packages/tui/src/plugin/api.tsx
++++ b/packages/tui/src/plugin/api.tsx
+@@ -45,7 +45,8 @@
+ import { useOptionalPanel } from "../context/panel"
+ import { useLocal } from "../context/local"
+ import { errorMessage } from "../util/error"
+-import { abbreviateHome } from "../util/path-format"
++import { abbreviateHome } from "../util/path-format"
++import { registerProjectMemoryRequest } from "../prompt/project-memory-request"
+ 
+ export type Dispose = () => Promise<void>
+ 
+@@ -220,8 +221,16 @@
+       memory: (key, options) => host.storage.memory(`plugin.${input.id}.${key}`, options),
+     },
+     ui: {
+-      dialog: dialogApi,
+-      toast: toastApi,
++      dialog: dialogApi,
++      toast: toastApi,
++      ...(input.id === "cli-open.control-center" ? {
++        onProjectMemoryRequest: (handler: (text: string) => Promise<void> | undefined) => {
++          if (!cleanups) throw new Error("Plugin is inactive")
++          const unregister = registerProjectMemoryRequest(handler)
++          input.owned.push(async () => unregister())
++          return unregister
++        },
++      } : {}),
+       format: {
+         path: (value) => abbreviateHome(value, host.paths.home),
+       },
+diff --git a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/component/prompt/index.tsx
+--- a/packages/tui/src/component/prompt/index.tsx
++++ b/packages/tui/src/component/prompt/index.tsx
+@@ -54,7 +54,8 @@
+ import { locationKey, useData } from "../../context/data"
+ import { useLocation } from "../../context/location"
+ import { useArgs } from "../../context/args"
+-import { Keymap, type KeymapCommand } from "../../context/keymap"
++import { Keymap, type KeymapCommand } from "../../context/keymap"
++import { offerProjectMemoryRequest } from "../../prompt/project-memory-request"
+ import { useInteractivity } from "../../context/interactivity"
+ import { abbreviateHome } from "../../runtime"
+ import { Slot } from "../../plugin/render"
+@@ -438,8 +439,8 @@
+           event?.preventDefault()
+           event?.stopPropagation()
+           if (!input.focused) return
+-          const handled = await submit()
+-          if (!handled) return
++          const handled = await submit("steer", Boolean(event))
++          if (!handled) return
+ 
+           dialog.clear()
+         },
+@@ -1091,7 +1092,7 @@
+   })
+ 
+   let submitting = false
+-  async function submit(delivery: SessionInbox.Delivery = "steer") {
++  async function submit(delivery: SessionInbox.Delivery = "steer", userInitiated = false) {
+     if (disabled()) return false
+     // Prevent overlapping invocations (e.g. a double-pressed Enter, or the
+     // input's native onSubmit racing another dispatch). Without this guard,
+@@ -1102,13 +1103,13 @@
+     if (submitting) return false
+     submitting = true
+     try {
+-      return await submitInner(delivery)
+-    } finally {
+-      submitting = false
+-    }
+-  }
+-
+-  async function submitInner(delivery: SessionInbox.Delivery) {
++      return await submitInner(delivery, userInitiated)
++    } finally {
++      submitting = false
++    }
++  }
++
++  async function submitInner(delivery: SessionInbox.Delivery, userInitiated: boolean) {
+     // IME: double-defer may fire before onContentChange flushes the last
+     // composed character (e.g. Korean hangul) to the store, so read
+     // plainText directly and sync before any downstream reads.
+@@ -1157,9 +1158,28 @@
+       toast.show({ message: "Editor context cannot be queued", variant: "warning" })
+       return false
+     }
+-    const agent = local.agent.current()
+-    if (!agent) return false
+-    const selection = local.model.selection()
++    // Only local user input can request consent, not server events or attachments.
++    if (userInitiated && delivery === "steer" && store.mode === "normal" &&
++        !slashHead && !isCommand && !pendingEditorSelection && !store.prompt.pasted.length &&
++        !(store.prompt.files?.length ?? 0)) {
++      const original = store.prompt.text
++      const originalSession = props.sessionID
++      try {
++        const request = offerProjectMemoryRequest(original, userInitiated)
++        if (request) {
++          await request
++          if (!disposed && !input.isDestroyed && props.sessionID === originalSession &&
++              input.plainText === original && store.prompt.text === original) resetComposer()
++          return false // Local action consumed; no model request.
++        }
++      } catch {
++        toast.show({ title: "Project memory", message: "Consent request could not be completed.", variant: "warning" })
++        return false
++      }
++    }
++    const agent = local.agent.current()
++    if (!agent) return false
++    const selection = local.model.selection()
+     if (!selection) {
+       void promptModelWarning()
+       return false
+@@ -1790,7 +1810,7 @@
+                 if (disabled()) return
+                 // IME: double-defer so the last composed character (e.g. Korean
+                 // hangul) is flushed to plainText before we read it for submission.
+-                setTimeout(() => setTimeout(() => submit(), 0), 0)
++                setTimeout(() => setTimeout(() => submit("steer", true), 0), 0)
+               }}
+               onPaste={(event: PasteEvent) => {
+                 if (disabled()) {
+diff --git a/packages/tui/test/n04-project-memory-request.test.ts b/packages/tui/test/n04-project-memory-request.test.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/tui/test/n04-project-memory-request.test.ts
+@@ -0,0 +1,20 @@
++import { expect, test } from "bun:test"
++import { offerProjectMemoryRequest, registerProjectMemoryRequest } from "../src/prompt/project-memory-request"
++
++test("N04 local composer authority and registration lifecycle", async () => {
++  const calls: string[] = []
++  const unregister = registerProjectMemoryRequest((text) => {
++    calls.push(text)
++    if (text === "usa la memoria de este proyecto") return Promise.resolve()
++  })
++  try {
++    expect(offerProjectMemoryRequest("usa la memoria de este proyecto", false)).toBeUndefined()
++    expect(calls).toEqual([])
++    expect(offerProjectMemoryRequest("ordinary prompt", true)).toBeUndefined()
++    await offerProjectMemoryRequest("usa la memoria de este proyecto", true)
++    expect(calls).toEqual(["ordinary prompt", "usa la memoria de este proyecto"])
++  } finally {
++    unregister()
++  }
++  expect(offerProjectMemoryRequest("usa la memoria de este proyecto", true)).toBeUndefined()
++})

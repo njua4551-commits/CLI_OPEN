@@ -1784,3 +1784,7 @@ N10 candidate adapter `implementacion/supervisor/native_review.py` reuses candid
 ## N11 candidate increment
 
 N11 partial: task_skills.ts validates selected virtual skill IDs, duplicates and aggregate context before native registration (32 skills, 64 KiB). Limits are candidate defaults for the supervised extension only. Ordinary native registry, plugin configuration and permissions unchanged. Not tested; native collision handling, ordinary context integration and positive/negative regression qualification remain pending.
+
+### N04 natural-language consent candidate — base f4ab235
+
+Added portable TUI-panel regressions for Spanish read intent, ordinary/save/quoted text, cancellation and session/model/project changes before confirmation, exact grant scope and disposal. Extended the existing local memory-store fixture for absence of disclosure before grant and after revocation. Added a pinned native TUI registry regression for local user provenance and unregister, scheduled in hosted integration. The editor cannot clone GitHub or run the full pinned SDK/TUI. Exact-head CI and workstation acceptance are pending. No real credentials or inference used.

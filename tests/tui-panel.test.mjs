@@ -989,3 +989,74 @@ test("stage 2 block 15 native skill metadata suggestions never copy content or i
   assert.equal(skillCatalogSummary(rows,"unrelated").length,0)
   assert.equal(skillCatalogSummary(undefined,"pytest"),undefined)
 })
+
+test("N04 whole-message read intent rejects note writes and unrelated input", async()=>{
+  const {projectMemoryReadIntent}=await import("../implementacion/tui/panel.mjs")
+  for(const text of ["usa la memoria de este proyecto","Recupera mi nota de proyecto.","Por favor, consulta la memoria del proyecto","use project memory"])
+    assert.equal(projectMemoryReadIntent(text),true,text)
+  for(const text of ["guarda mi nota de proyecto","no uses la memoria de este proyecto","explica la memoria de este proyecto","'usa la memoria de este proyecto'","file content:\nusa la memoria de este proyecto","lee README.md","usa la memoria de este proyecto y guarda una nota"])
+    assert.equal(projectMemoryReadIntent(text),false,text)
+})
+
+function memoryRequestFixture({approval=true,change,available=true}={}){
+  const calls=[],dialogs=[],notices=[]
+  let listener,selected={providerID:"fixture",modelID:"fixture-model"}
+  let sessionID="ses_fixture",directory="/project"
+  const context={
+    options:{runtime:"/runtime",project:"/project",reports:"/reports",nativeExtension:true,memoryConsentDir:"/consent"},
+    keymap:{layer(){}},
+    data:{session:{get:id=>({id,location:{directory}}),root:id=>id,status:()=>"idle",pending:{list:()=>[]}}},
+    ui:{
+      router:{current:()=>({type:"session",sessionID})},model:{current:()=>selected},
+      onProjectMemoryRequest(fn){listener=fn;return ()=>{listener=undefined}},
+      toast:{show:n=>notices.push(n)},
+      dialog:{
+        prompt:async()=>{dialogs.push("target");return "https://provider.test/v1/chat/completions"},
+        select:async()=>{dialogs.push("paths");return "notes"},
+        confirm:async({message})=>{
+          dialogs.push("confirm")
+          assert.match(message,/fixture \/ fixture-model at https:\/\/provider\.test/)
+          assert.equal(calls.length,0)
+          if(change==="session")sessionID="ses_other"
+          if(change==="model")selected={providerID:"fixture",modelID:"other"}
+          if(change==="project")directory="/other"
+          return approval
+        },
+        alert:async()=>dialogs.push("alert"),
+      },
+    },
+  }
+  if(!available)delete context.options.memoryConsentDir
+  const dispose=registerPanel(context,(_config,argv,input,memory)=>{
+    calls.push({argv,input:JSON.parse(input),memory})
+    return {cancel(){},done:Promise.resolve({data:{active:true,expires:2000000000}})}
+  })
+  return {calls,dialogs,notices,dispose,request:text=>listener?.(text)}
+}
+
+test("N04 explicit Spanish read opens existing grant confirmation without Settings",async()=>{
+  const x=memoryRequestFixture()
+  assert.equal(x.request("lee README.md"),undefined)
+  assert.equal(x.request("guarda mi nota de proyecto"),undefined)
+  assert.deepEqual(x.dialogs,[])
+  await x.request("recupera mi nota de proyecto")
+  assert.deepEqual(x.dialogs,["target","paths","confirm","alert"])
+  assert.deepEqual(x.calls,[{argv:["native-consent-grant","--project=/project","--consent-dir=/consent"],
+    input:{session:"ses_fixture",provider:"fixture",model:"fixture-model",target:"https://provider.test/v1/chat/completions",paths:false},memory:true}])
+  await x.dispose()
+  assert.equal(x.request("usa la memoria de este proyecto"),undefined)
+})
+
+test("N04 cancellation or changed scope never invokes grant or lookup",async()=>{
+  for(const options of [{approval:false},{change:"session"},{change:"model"},{change:"project"}]){
+    const x=memoryRequestFixture(options)
+    await x.request("usa la memoria de este proyecto")
+    assert.deepEqual(x.calls,[],JSON.stringify(options))
+    assert.deepEqual(x.dialogs,["target","paths","confirm"])
+    await x.dispose()
+  }
+  const unavailable=memoryRequestFixture({available:false})
+  assert.equal(unavailable.request("usa la memoria de este proyecto"),undefined)
+  assert.deepEqual(unavailable.calls,[])
+  await unavailable.dispose()
+})

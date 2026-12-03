@@ -471,6 +471,17 @@ export function nativeSessionObservation(context) {
   }
 }
 
+// Whole-message grammar: questions, quoted instructions, code and note writes
+// are not consent. No classifier inference or access to stored memory.
+export function projectMemoryReadIntent(text) {
+  if(typeof text!=="string"||text.length>160||/[\r\n]/.test(text))return false
+  const value=text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim()
+    .replace(/[.!?¡¿]+$/u,"").trim().replace(/^(?:por favor,?\s+|please\s+)/u,"")
+    .replace(/,?\s+(?:por favor|please)$/u,"").trim()
+  return /^(?:usa|utiliza|consulta|recupera|lee|accede a) (?:la memoria (?:de este|del) proyecto|mi nota de (?:este )?proyecto|mi nota del proyecto|las notas (?:de este|del) proyecto)$/.test(value)||
+    /^(?:use|read|retrieve|consult) (?:this project's memory|project memory|my project note|the project notes)$/.test(value)
+}
+
 // Reject workspaces and other projects rather than using a stale launcher
 // project to select memory. The native data API supplies location identity.
 export function nativeMemoryProject(context) {
@@ -509,6 +520,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
   // The active projection comes from the launcher, not a preference or a model.
   const launchedPolicy = nativePolicy(config.nativePolicy)
   let settingsBusy = false
+  let unsubscribeMemoryRequest
   const updateChannel = config.nativeExtension && ["managed","pinned"].includes(config.updateChannel) ? config.updateChannel : null
   let updateOperation, updatePromise, updateTimer, announcedUpdate
   let approvedFiles=[],approvedSkills=[]
@@ -1281,13 +1293,13 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       await show("Reviewed development candidate", await run(argv, prompt))
     },
   }
-  async function nativeMemoryMenu(){
+  async function nativeMemoryMenu(requestedChoice, expectedModel){
     const project=nativeMemoryProject(context)
     if(!project) throw new Error("Memory is available only in the original local project. Switch to its native session or home.")
     const route=context.ui?.router?.current?.()
     const sessionID=route?.type==="session"?route.sessionID:undefined
     const consentAvailable=typeof config.memoryConsentDir==="string" && typeof sessionID==="string"
-    const choice=await select("Native project memory — scoped consent",[
+    const choice=requestedChoice??await select("Native project memory — scoped consent",[
       {title:"Prepare a memory-enriched prompt",value:"prepare",description:"Retrieve relevant entries locally; review and manually submit"},
       {title:"Save a memory entry",value:"save",description:"Explicit local persistence; never automatic"},
       {title:"Forget a memory entry",value:"forget",description:"Remove an entry by its exact ID"},
@@ -1342,20 +1354,30 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     }
     if(["grant","status","revoke"].includes(choice)){
       if(!consentAvailable)throw new Error("Open a session in the patched native TUI first.")
-      const stillCurrent=()=>!disposed&&nativeMemoryProject(context)===project&&
-        context.ui?.router?.current?.()?.type==="session"&&
-        context.ui.router.current().sessionID===sessionID
+      const stillCurrent=()=>{
+        if(disposed||nativeMemoryProject(context)!==project||
+          context.ui?.router?.current?.()?.type!=="session"||
+          context.ui.router.current().sessionID!==sessionID)return false
+        if(!expectedModel)return true // Preserve the existing Settings entry.
+        const current=context.ui?.model?.current?.()
+        return current?.providerID===expectedModel.providerID&&current?.modelID===expectedModel.modelID&&
+          current?.variant===expectedModel.variant&&context.data?.session?.root?.(sessionID)===sessionID&&
+          context.data?.session?.status?.(sessionID)==="idle"&&
+          context.data?.session?.pending?.list?.(sessionID)?.length===0
+      }
+      if(!stillCurrent())throw new Error("Session or model changed; no consent operation started.")
       const data={session:sessionID}
       if(choice==="grant"){
         const owner=context.data?.session?.get?.(sessionID)
-        data.provider=await ask("Exact native provider ID","The model selection is not changed.",
+        data.provider=expectedModel?.providerID??await ask("Exact native provider ID","The model selection is not changed.",
           typeof owner?.model?.providerID==="string"?owner.model.providerID:undefined)
-        data.model=await ask("Exact native model ID","Use the catalog ID, not a display label.",
+        data.model=expectedModel?.modelID??await ask("Exact native model ID","Use the catalog ID, not a display label.",
           typeof owner?.model?.id==="string"?owner.model.id:undefined)
         data.target=await ask("Exact final HTTP request URL",
           "Enter the credential-free full inference URL, for example https://api.example.com/v1/chat/completions. No query, wildcard or API key.")
         data.paths=(await select("Include relevant project path hints?",[
           {title:"Notes only",value:"notes"},{title:"Notes and non-sensitive relative paths",value:"paths"}]))==="paths"
+        if(!stillCurrent())throw new Error("Session or model changed; no consent operation started.")
         await confirm("Allow relevant saved notes"+(data.paths?" and lexical project paths":"")+
           " to be sent automatically for up to one hour, only from this session to "+
           data.provider+" / "+data.model+" at "+data.target+
@@ -1364,7 +1386,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       }else if(choice==="revoke"){
         await confirm("Revoke future automatic memory disclosures for this session? Earlier requests are unchanged.")
       }
-      if(!stillCurrent())throw new Error("Session or project changed; no consent operation started.")
+      if(!stillCurrent())throw new Error("Session, model or project changed; no consent operation started.")
       const result=await run(["native-consent-"+choice,"--project="+project,
         "--consent-dir="+config.memoryConsentDir],JSON.stringify(data),true)
       if(!stillCurrent())return
@@ -1401,6 +1423,37 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         ". Earlier messages and reports are unchanged."})
     }
   }
+  // Called only by the patched local composer, not by the event bus.
+  function nativeMemoryRequest(text){
+    if(!projectMemoryReadIntent(text))return undefined
+    return (async()=>{
+      if(disposed)return
+      if(settingsBusy||busy||active){
+        notify("Finish the current CLI_OPEN action before requesting memory.","warning")
+        return
+      }
+      const route=context.ui?.router?.current?.()
+      const current=context.ui?.model?.current?.()
+      if(!nativeMemoryProject(context)||route?.type!=="session"||
+        typeof current?.providerID!=="string"||!current.providerID||
+        typeof current?.modelID!=="string"||!current.modelID||
+        context.data?.session?.root?.(route.sessionID)!==route.sessionID||
+        context.data?.session?.status?.(route.sessionID)!=="idle"||
+        context.data?.session?.pending?.list?.(route.sessionID)?.length!==0){
+        notify("Project memory needs an idle original local root session and a selected model. No access granted.","warning")
+        return
+      }
+      const expectedModel={providerID:current.providerID,modelID:current.modelID,variant:current.variant}
+      settingsBusy=true
+      try{await nativeMemoryMenu("grant",expectedModel)}
+      catch(error){
+        if(error!==cancelled&&!disposed)notify("Project memory consent was not completed. Check the current scope and exact HTTP target.","warning")
+      }finally{settingsBusy=false}
+    })()
+  }
+  if(config.nativeExtension&&!config.nativeSession&&typeof config.memoryConsentDir==="string"&&
+     typeof context.ui?.onProjectMemoryRequest==="function")
+    unsubscribeMemoryRequest=context.ui.onProjectMemoryRequest(nativeMemoryRequest)
   function idleNativeRoute(){
     const route=context.ui.router?.current?.()
     const observation=nativeSessionObservation(context)
@@ -1833,6 +1886,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
     checking?.cancel()
     if(checking)await checking.done.catch(()=>{})
     if(typeof unsubscribeRouting==="function")unsubscribeRouting()
+    if(typeof unsubscribeMemoryRequest==="function")unsubscribeMemoryRequest()
     directView?.dispose?.()
     const operation = active
     operation?.cancel()

@@ -1098,3 +1098,7 @@ N10 candidate adapter `implementacion/supervisor/native_review.py` reuses candid
 ## N11 candidate increment
 
 N11 partial: task_skills.ts validates selected virtual skill IDs, duplicates and aggregate context before native registration (32 skills, 64 KiB). Limits are candidate defaults for the supervised extension only. Ordinary native registry, plugin configuration and permissions unchanged. Not tested; native collision handling, ordinary context integration and positive/negative regression qualification remain pending.
+
+### N04 — local natural-language consent entry (base f4ab235)
+
+Added a narrowly scoped native composer hook and connected explicit standalone read intent to the existing grant dialog. No new memory store, model prompt, inference, model routing, delegation, review or pin changes. The control request is consumed locally; Settings remains available. Review branch only.

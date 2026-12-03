@@ -1,5 +1,9 @@
 # CLI_OPEN — current checkpoint
 
+## N04 natural-language consent candidate (base f4ab235; review branch)
+
+A narrow source patch exposes a local keyboard composer hook to the CLI_OPEN TUI plugin. Standalone explicit memory-read requests initiate the existing scoped grant dialog in an idle original root session; the request is consumed without inference. Save and revoke remain separate, with Settings retained. Exact-head CI, native TUI interaction and automatic retrieval/revocation remain pending. The pinned binary and wire restrictions remain unchanged.
+
 ## Live catalog, Skill and local memory follow-up
 
 At 2ff369e, the operator reported live native catalog listing, a successful Skill-assisted read, local memory save and retrieval, and successful revocation in the inactive state. Manual model selection via /models is accepted. Natural-language initiation of the existing memory consent confirmation remains an open usability requirement. Pair Device is deferred to the installed CLI_OPEN. See [test evidence](docs/PRUEBAS.md#live-catalog-skill-and-local-memory-follow-up-at-2ff369e) and the pending checks in CONTINUAR.md.
