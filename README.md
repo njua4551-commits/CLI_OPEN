@@ -2,6 +2,73 @@
 
 CLI_OPEN extends OpenCode's native TUI, sessions, models and tools with explicit scopes, durable budgets, private evidence and reviewed validation. See [current status](ESTADO.md), [next steps](CONTINUAR.md), the **[live feature and residual-work matrix](MEJORAS.md)** and the [N01–N18 contract](docs/INTEGRACION_NATIVA.md). Full integration remains NO-GO; the observed ordinary read-only workflow is usable on the verified CachyOS workstation.
 
+
+## Quick installation on another PC
+
+The integrated CLI_OPEN source runtime currently targets **native Linux x86_64** (CachyOS is the observed workstation). Run the following once as a normal user, from a Bash terminal. You need Git, network access and enough disk space for the pinned SDK and its dependencies. This installs into your home directory, without replacing system OpenCode or importing another user's credentials.
+
+### Downloadable installer (review candidate)
+
+Download [CLI_OPEN-linux-x86_64.run](install/CLI_OPEN-linux-x86_64.run) using GitHub's Download raw file option. In your downloads directory run:
+
+```bash
+bash CLI_OPEN-linux-x86_64.run
+```
+
+The file installs the exact previously green review candidate `d449f6af6b4ef1a067321ba50c290f1a3ee0aba1`, not an arbitrary moving branch. It downloads the pinned engine and dependencies, checks readiness, prepares the integrated TUI and creates `~/.local/bin/cliopen` only after successful setup. It prompts before installing missing system packages or editing supported shell PATH configuration. For explicitly approved noninteractive setup, use `--install-system-deps --add-path`; otherwise answer the prompts or decline. Open a fresh terminal and run `cliopen`, or use `"$HOME/.local/bin/cliopen"`. Existing unrelated installations are refused rather than upgraded or replaced. A same-revision clean checkout can resume. This is not a signed stable release; installation requires network access and native Linux x86_64. Full install on other distributions remains unqualified.
+
+### CachyOS / Arch Linux
+
+If Git is missing, install it first using your normal fully updated Arch package workflow. The following block explicitly opts into the existing system dependency installer (pacman may request sudo). If the dependencies are already installed or you do not authorize system package installation, remove `--install-system-deps` from the setup line.
+
+```bash
+(
+  set -e
+  mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
+  git clone https://github.com/njua4551-commits/CLI_OPEN.git "$HOME/.local/opt/CLI_OPEN"
+  cd "$HOME/.local/opt/CLI_OPEN"
+
+  bash scripts/setup-cachyos.sh --install-system-deps
+  bin/cli-open doctor --require-ready
+  bin/cli-open n09-prepare --install-dependencies
+
+  # The existing launcher resolves symlinks to its real checkout.
+  # Never overwrite an existing cliopen command or link.
+  ln -s "$HOME/.local/opt/CLI_OPEN/bin/cli-open" "$HOME/.local/bin/cliopen"
+)
+```
+
+Then start the ordinary integrated TUI with:
+
+```bash
+cliopen
+```
+
+If the shell cannot find the command, run `"$HOME/.local/bin/cliopen"` directly. Add `$HOME/.local/bin` to PATH once if necessary: Bash/Zsh can use `export PATH="$HOME/.local/bin:$PATH"` in the appropriate shell startup file; Fish can use `fish_add_path "$HOME/.local/bin"`. Open a new terminal and run `cliopen` from any project directory. Select your provider/model and sign in inside the native TUI as needed. Installation does not create paid subscriptions, approve tools, or transfer account state.
+
+The block is for a fresh checkout. If cloning, setup or preparation was interrupted, keep the existing checkout and rerun its setup, doctor and preparation commands after resolving the error; do not clone over it. If `cliopen` already exists, inspect it instead of overwriting it. A failed step stops the block before installing the command. To prepare an approved updated revision, use the existing updater workflow described below; never reset or replace a dirty checkout.
+
+### Other operating systems
+
+| Platform | Installation scope |
+|---|---|
+| CachyOS / Arch, native x86_64 | Existing bootstrap and integrated source candidate; host readiness is required. |
+| Ubuntu / Debian / Fedora, native x86_64 | Candidate only: install the equivalent dependencies below, then use the same quick-install block **without** `--install-system-deps`. Host and distro qualification remain required. |
+| Windows, macOS, WSL, other supported upstream architectures | Original pinned OpenCode release path only where an asset exists; no equivalent integrated source or supervised-runtime qualification. Do not run the CachyOS bootstrap here. |
+
+On other native Linux distributions, the bootstrap's default path requires `git`, `/usr/bin/python3` (3.11+), `node`, `rg`, `bwrap`, `curl`, and standard Linux shell tools. Example package names (subject to the distribution release):
+
+```bash
+# Ubuntu / Debian (choose only on an apt-based system)
+sudo apt install git python3 nodejs ripgrep bubblewrap curl
+
+# Fedora (choose only on a dnf-based system)
+sudo dnf install git python3 nodejs ripgrep bubblewrap curl
+```
+
+Package installation is an explicit operator choice. Python and Node versions must satisfy the existing setup and SDK requirements. If doctor rejects the host's namespace or runtime prerequisites, stop; do not disable host security or treat the original-only mode as a fully integrated installation. The non-Arch examples are source-inspected preparation guidance, not tested installation guarantees. See [current qualification](ESTADO.md) and [platform policy](implementacion/supervisor/platform_policy.py). For a supported original-only release, use the matching verified archive indicated by doctor; this is not the CLI_OPEN integration.
+
+
 ## Native runtime
 
 Integral ordinary startup candidate: after the existing one-time source preparation (`bin/cli-open n09-prepare --install-dependencies`), plain `bin/cli-open` or `bin/cli-open tui` selects the verified patched native engine with Token economy and progressive source discovery enabled. No per-task slash command or flag is necessary for the connected native request/tool/event features. Explicit launch selections and explicitly remembered applied settings take precedence, including all-off. Missing or invalid source preparation stops rather than silently starting an unintegrated engine. `--native-only` remains an explicit original-engine bypass. No memory disclosure, provider switch, resource governor, guarded budget/family/review or mobile consent is created by this default. Ordinary permissions remain native; real TUI qualification and guarded/manual-only residuals remain open.
@@ -65,7 +132,7 @@ bin/cli-open doctor --check
 bin/cli-open plan
 ```
 
-If dependencies are missing, explicitly opt in to the Arch package installation with `bash scripts/setup-cachyos.sh --install-system-deps`. The script preserves an existing pinned SDK and known local executable, refuses incompatible tracked changes, and never changes host-wide sandbox settings. The launcher is checkout-local; optionally add its bin directory to PATH. The bootstrap fetches only the pinned SDK revision into a temporary sibling directory, preserves existing checkouts, and fails if dependency installation or the readiness check fails. On Arch, keep the system fully updated; the optional package step does not refresh the package databases separately. A GitHub dependency download error is not proof of rate limiting. The doctor check verifies pinned binaries and attempts a fixed namespace probe; this is not full integration qualification. Use `doctor --require-ready` for a nonzero exit when prerequisites are missing. Run all profiles below.
+If dependencies are missing, explicitly opt in to the Arch package installation with `bash scripts/setup-cachyos.sh --install-system-deps`. The script preserves an existing pinned SDK and known local executable, refuses incompatible tracked changes, and never changes host-wide sandbox settings. The launcher is checkout-local; the quick installation above creates a non-overwriting user-local command that resolves to this checkout. The bootstrap fetches only the pinned SDK revision into a temporary sibling directory, preserves existing checkouts, and fails if dependency installation or the readiness check fails. On Arch, keep the system fully updated; the optional package step does not refresh the package databases separately. A GitHub dependency download error is not proof of rate limiting. The doctor check verifies pinned binaries and attempts a fixed namespace probe; this is not full integration qualification. Use `doctor --require-ready` for a nonzero exit when prerequisites are missing. Run all profiles below.
 
 The remote smoke fixture is opt-in only. It requires a locally supplied key, the exact HTTPS endpoint, model and operator approval. It sends only a synthetic marker for qualification. TLS uses the system trust store; proxies and custom CA environment overrides are not inherited. Token/byte limits do not guarantee a monetary limit. A missing usage field does not itself invalidate a complete SSE stream. No automatic retries or remote recovery are provided.
 

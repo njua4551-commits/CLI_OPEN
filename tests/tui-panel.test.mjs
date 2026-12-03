@@ -1113,3 +1113,55 @@ test("N10 explicit approved review offers existing plan, never runs review on or
     await dispose()
   }
 })
+
+test("ordinary composer offers local quality and reviewed pattern actions without Settings",async()=>{
+  const {localReviewIntent}=await import("../implementacion/tui/panel.mjs")
+  for(const value of ["muestra el detalle de calidad","quiero revisar la evidencia de calidad","show quality evidence"])
+    assert.equal(localReviewIntent(value),"quality")
+  for(const value of ["revisa un patrón del proyecto","revisa y guarda el patrón de este proyecto","review a project pattern"])
+    assert.equal(localReviewIntent(value),"pattern-save")
+  for(const value of ["no muestres la evidencia de calidad","'review a project pattern'","file:\nshow quality evidence","revisa el código","show quality evidence and run tests"])
+    assert.equal(localReviewIntent(value),undefined)
+  for(const action of ["quality","pattern-save"]){
+    for(const scenario of ["approve","back","deny","changed-session","busy-session"]){
+      let listener,sessionID="ses_fixture",activity="idle"
+      const calls=[],alerts=[],prompts=["Reviewed fixture convention","README.md"],notices=[]
+      const context={options:{runtime:"/runtime",project:"/project",reports:"/reports",nativeExtension:true,memoryConsentDir:"/consent"},
+        keymap:{layer(){}},data:{session:{get:id=>({id,location:{directory:"/project"}}),status:()=>activity,pending:{list:()=>[]}}},
+        ui:{router:{current:()=>({type:"session",sessionID})},onProjectMemoryRequest(fn){listener=fn;return ()=>{}},
+          toast:{show:n=>notices.push(n)},dialog:{
+            select:async({title})=>{
+              if(scenario==="back")return "back"
+              if(action==="quality"){
+                if(scenario==="changed-session")sessionID="ses_other"
+                if(scenario==="busy-session")activity="running"
+                return scenario==="deny"?undefined:"review"
+              }
+              if(title==="Review a local pattern before saving")return "manual"
+              if(title==="Project pattern category")return "convention"
+              if(title==="Pattern retention")return "7"
+              throw Error("unexpected select")
+            },
+            prompt:async()=>prompts.shift(),
+            confirm:async()=>{
+              if(scenario==="changed-session")sessionID="ses_other"
+              if(scenario==="busy-session")activity="running"
+              return scenario!=="deny"
+            },
+            alert:async value=>alerts.push(value),
+          }}}
+      const dispose=registerPanel(context,(_config,argv,input,memory)=>{
+        calls.push({argv,input:JSON.parse(input),memory})
+        return {cancel(){},done:Promise.resolve({data:{authority:"none",dispatched:false,stored:"fixture"}})}
+      })
+      const outcome=await listener(action==="quality"?"muestra el detalle de calidad":"revisa un patrón del proyecto")
+      assert.equal(outcome,scenario==="approve"?"consume":"keep",action+" "+scenario)
+      assert.equal(alerts.length,scenario==="approve"?1:0)
+      assert.deepEqual(calls,action==="pattern-save"&&scenario==="approve"?[{
+        argv:["native-pattern-save","--project=/project"],
+        input:{kind:"convention",text:"Reviewed fixture convention",files:["README.md"],ttl_days:7},memory:true
+      }]:[])
+      await dispose()
+    }
+  }
+})
