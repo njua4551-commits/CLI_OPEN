@@ -5,6 +5,7 @@ python3 -I -B tests/n04-tui-memory.py BUN PATCHED_SDK
 No real credentials, network provider, operator configuration or memory.
 """
 import base64
+import codecs
 import errno
 import fcntl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,6 +23,7 @@ import tempfile
 import termios
 import threading
 import time
+import unicodedata
 import urllib.request
 from urllib.parse import urlencode
 
@@ -32,6 +34,189 @@ QUESTION = "consulta la memoria del proyecto: como compilar el proyecto"
 NOTE = "compilar el proyecto requiere N04_PRIVATE_FIXTURE_823"
 MARKER = "N04 synthetic answer"
 LOCK = threading.Lock()
+
+
+
+class TerminalScreen:
+    """Small VT screen for the pinned OpenTUI differential renderer, not a TUI mock.
+
+    Maintain cells across reads and input events; cursor-addressed updates can
+    omit unchanged letters. Observe only completed synchronized frames.
+    """
+    csi = re.compile(r"\x1b\[([0-?]*)([ -/]*)([@-~])")
+
+    def __init__(self, rows=45, cols=150):
+        self.rows, self.cols = rows, cols
+        self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        self.pending = ""
+        self.synchronized = False
+        self.clear()
+        self.saved = (0, 0)
+
+    def clear(self):
+        self.cells = [[" "] * self.cols for _ in range(self.rows)]
+        self.y = self.x = 0
+
+    def text(self):
+        return "\n".join("".join(row).rstrip() for row in self.cells)
+
+    def visible(self, value):
+        return not self.synchronized and " ".join(value.split()) in " ".join(self.text().split())
+
+    def move(self, y, x):
+        self.y = max(0, min(self.rows - 1, y))
+        self.x = max(0, min(self.cols - 1, x))
+
+    def linefeed(self):
+        if self.y == self.rows - 1:
+            self.cells.pop(0)
+            self.cells.append([" "] * self.cols)
+        else:
+            self.y += 1
+
+    def control(self, raw, intermediate, cmd):
+        if raw.startswith("?"):
+            modes = raw[1:].split(";")
+            if cmd in ("h", "l"):
+                if "1049" in modes or "1047" in modes:
+                    self.clear()
+                if "2026" in modes:
+                    self.synchronized = cmd == "h"
+            return
+        if intermediate or raw.startswith((">", "=", "<")):
+            return
+        try:
+            args = [int(v or 0) for v in raw.split(";")]
+        except ValueError:
+            return
+        n = args[0] or 1
+        if cmd in ("H", "f"):
+            self.move(n - 1, (args[1] or 1) - 1 if len(args) > 1 else 0)
+        elif cmd == "A":
+            self.move(self.y - n, self.x)
+        elif cmd in ("B", "e"):
+            self.move(self.y + n, self.x)
+        elif cmd in ("C", "a"):
+            self.move(self.y, self.x + n)
+        elif cmd == "D":
+            self.move(self.y, self.x - n)
+        elif cmd in ("G", "\x60"):
+            self.move(self.y, n - 1)
+        elif cmd == "d":
+            self.move(n - 1, self.x)
+        elif cmd == "E":
+            self.move(self.y + n, 0)
+        elif cmd == "F":
+            self.move(self.y - n, 0)
+        elif cmd == "J":
+            mode = args[0]
+            if mode == 2:
+                self.cells = [[" "] * self.cols for _ in range(self.rows)]
+            elif mode == 0:
+                self.cells[self.y][self.x:] = [" "] * (self.cols - self.x)
+                for y in range(self.y + 1, self.rows):
+                    self.cells[y] = [" "] * self.cols
+            elif mode == 1:
+                for y in range(self.y):
+                    self.cells[y] = [" "] * self.cols
+                self.cells[self.y][:self.x + 1] = [" "] * (self.x + 1)
+        elif cmd == "K":
+            mode = args[0]
+            left, right = ((self.x, self.cols) if mode == 0 else
+                           (0, self.x + 1) if mode == 1 else (0, self.cols))
+            self.cells[self.y][left:right] = [" "] * (right - left)
+        elif cmd == "X":
+            end = min(self.cols, self.x + n)
+            self.cells[self.y][self.x:end] = [" "] * (end - self.x)
+        elif cmd == "s":
+            self.saved = (self.y, self.x)
+        elif cmd == "u":
+            self.move(*self.saved)
+        # SGR (colors/styles) and terminal mode queries do not write cells.
+
+    def feed(self, data):
+        s = self.pending + self.decoder.decode(data)
+        i = 0
+        while i < len(s):
+            ch = s[i]
+            if ch == "\x1b":
+                if i + 1 == len(s):
+                    break
+                prefix = s[i + 1]
+                if prefix == "[":
+                    m = self.csi.match(s, i)
+                    if not m:
+                        break
+                    self.control(*m.groups())
+                    i = m.end()
+                    continue
+                if prefix in ("]", "P", "_", "^", "X"):
+                    # OSC and other control strings terminate with ST (OSC also BEL).
+                    match = re.search(r"\x1b\\|\x07", s[i + 2:])
+                    if not match:
+                        break
+                    i += 2 + match.end()
+                    continue
+                if prefix in ("(", ")", "*", "+"):
+                    if i + 2 == len(s):
+                        break
+                    i += 3
+                    continue
+                if prefix == "7":
+                    self.saved = (self.y, self.x)
+                elif prefix == "8":
+                    self.move(*self.saved)
+                elif prefix == "c":
+                    self.clear()
+                i += 2
+                continue
+            i += 1
+            if ch == "\r":
+                self.x = 0
+            elif ch == "\n":
+                self.linefeed()
+            elif ch == "\b":
+                self.x = max(0, self.x - 1)
+            elif ch == "\t":
+                self.x = min(self.cols - 1, (self.x // 8 + 1) * 8)
+            elif ord(ch) >= 32 and ord(ch) != 127:
+                if unicodedata.combining(ch):
+                    continue
+                width = 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+                if self.x + width > self.cols:
+                    self.x = 0
+                    self.linefeed()
+                self.cells[self.y][self.x] = ch
+                if width == 2:
+                    self.cells[self.y][self.x + 1] = " "
+                self.x += width
+        self.pending = s[i:]
+
+
+def screen_self_test():
+    screen = TerminalScreen()
+    # Reproduce the exact shape of the hosted run's differential title:
+    # the renderer kept unchanged cells at columns 54, 68 and 69.
+    screen.feed(b"\x1b[13;54He\x1b[13;68Hte")
+    screen.feed(b"\x1b[?2026h\x1b[13;50H\x1b[1mProj\x1b[0m\x1b[13;55Hct pattern ca")
+    assert not screen.visible("Project pattern category")
+    screen.feed(b"\x1b[13;70Hgo")
+    screen.feed(b"ry\x1b[?2026")
+    assert not screen.visible("Project pattern category")
+    screen.feed(b"l")
+    assert screen.visible("Project pattern category"), repr(screen.text())
+    # Closing the dialog must remove its previous title, not retain stale text.
+    screen.feed(b"\x1b[13;46H\x1b[0K")
+    assert not screen.visible("Project pattern category")
+    screen.feed(b"\x1b[39;6Hmuestra el detalle de calidad")
+    assert screen.visible("muestra el detalle de calidad")
+    screen.feed(b"\x1b[39;6H\x1b[0K")
+    assert not screen.visible("muestra el detalle de calidad")
+    screen.feed(b"\x1b[1;1H\x1b]0;fixture\x07")
+    screen.feed("é".encode()[:1])
+    screen.feed("é".encode()[1:])
+    assert screen.visible("é")
+    print("PASS differential PTY screen, fragmented CSI/UTF-8 and erased text")
 
 
 def main(bun, sdk):
@@ -169,6 +354,7 @@ def main(bun, sdk):
                     os.chdir(cwd)
                     os.execve(str(bun), entry + ["--standalone", "--session", SESSION, str(project)], env)
                 output = bytearray()
+                screen = TerminalScreen()
                 exit_status = None
                 try:
                     fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 45, 150, 0, 0))
@@ -186,6 +372,7 @@ def main(bun, sdk):
                                     raise AssertionError("native TUI closed")
                                 output.extend(chunk)
                                 del output[:-131072]
+                                screen.feed(chunk)
                         def wait(predicate, label, seconds=30):
                             deadline = time.monotonic() + seconds
                             while not predicate():
@@ -193,8 +380,7 @@ def main(bun, sdk):
                                     raise AssertionError("TUI timeout: " + label)
                                 pump()
                         def visible(value):
-                            clean = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", bytes(output))
-                            return value.encode() in clean
+                            return screen.visible(value)
                         def settle(seconds=0.25):
                             # The pinned native dialog refocuses the composer on a timer.
                             # Drain pending frames before sending another independent key.
@@ -203,18 +389,17 @@ def main(bun, sdk):
                                 pump(min(0.05, max(0, until - time.monotonic())))
                         def send(data):
                             settle()
-                            output.clear()
                             os.write(terminal, data)
-                        def cancel_select(draft, label):
+                        def cancel_select(draft, dialog_title, label):
                             # Native Dialog layer has an explicit Escape close action;
                             # avoid batching a navigation escape sequence with Return.
                             send(b"\x1b")
-                            wait(lambda: visible(draft), label)
+                            wait(lambda: visible(draft) and not visible(dialog_title), label)
                             settle()
                         def deny_confirmation(draft, label):
                             send(b"\x1b[D")
                             send(b"\r")
-                            wait(lambda: visible(draft), label)
+                            wait(lambda: visible(draft) and not visible("Authorize CLI_OPEN action"), label)
                             settle()
                         def count():
                             with LOCK:
@@ -255,10 +440,12 @@ def main(bun, sdk):
                         wait(lambda: visible("Automatic memory consent"), "revocation result")
                         assert not active()
                         send(b"\r")  # close local result
+                        wait(lambda: not visible("Automatic memory consent") and not screen.synchronized, "revocation alert closed")
                         before = count()
+                        before_answers = screen.text().count(MARKER)
                         send(b"explica como compilar el proyecto otra vez\r")
                         wait(lambda: count() > before, "ordinary prompt after revoke", 45)
-                        wait(lambda: visible(MARKER), "second response rendered", 45)
+                        wait(lambda: not screen.synchronized and screen.text().count(MARKER) > before_answers, "second response rendered", 45)
                         assert all("N04_PRIVATE_FIXTURE_823" not in json.dumps(x) for x in snapshot()[before:])
                         print("PASS N04 real composer consent, one original wire request and active revocation", flush=True)
                         # Local review actions enter through the same real composer.
@@ -270,7 +457,7 @@ def main(bun, sdk):
                         quality = "muestra el detalle de calidad"
                         send(quality.encode() + b"\r")
                         wait(lambda: visible("Native quality evidence"), "quality selection")
-                        cancel_select(quality, "quality cancellation retained draft")
+                        cancel_select(quality, "Native quality evidence", "quality cancellation retained draft")
                         assert count() == before
                         send(b"\r")
                         wait(lambda: visible("Native quality evidence"), "quality retry")
@@ -280,13 +467,14 @@ def main(bun, sdk):
                              "quality detail result")
                         assert count() == before
                         send(b"\r")  # close local alert
+                        wait(lambda: not visible("Native quality evidence") and not screen.synchronized, "quality alert closed")
                         settle()
                         print("PASS real composer quality cancel, retry and local detail without dispatch", flush=True)
                         pattern = "revisa un patron del proyecto"
                         initial_patterns = patterns()
                         send(pattern.encode() + b"\r")
                         wait(lambda: visible("Review a local pattern before saving"), "pattern review selection")
-                        cancel_select(pattern, "pattern cancellation retained draft")
+                        cancel_select(pattern, "Review a local pattern before saving", "pattern cancellation retained draft")
                         assert count() == before and patterns() == initial_patterns
                         send(b"\r")
                         wait(lambda: visible("Review a local pattern before saving"), "pattern retry")
@@ -312,9 +500,10 @@ def main(bun, sdk):
                         wait(lambda: visible("Stored entry ID:"), "pattern saved locally")
                         saved = patterns()
                         assert count() == before and len(saved) == len(initial_patterns) + 1
-                        assert any(row["text"] == "Fixture convention" and row["kind"] == "convention"
+                        assert any(row["text"] == "Project pattern (convention, operator reviewed): Fixture convention" and row["kind"] == "convention"
                                    and row["file_count"] == 1 and not row["stale"] for row in saved)
                         send(b"\r")
+                        wait(lambda: not visible("Local project pattern") and not screen.synchronized, "pattern alert closed")
                         settle()
                         print("PASS real composer pattern cancel, denial and confirmed local persistence", flush=True)
                         send(b"\x04")
@@ -328,6 +517,8 @@ def main(bun, sdk):
                         assert exit_status == 0, "native TUI did not exit normally"
                     print("PASS real N04 TUI Enter, cancellation/draft, approval, single wire request, revocation, local quality and pattern review")
                 except BaseException:
+                    sys.stderr.write("\nFinal reconstructed terminal screen:\n" + screen.text() + "\n")
+                    sys.stderr.flush()
                     sys.stderr.buffer.write(output[-16000:])
                     raise
                 finally:
@@ -343,6 +534,10 @@ def main(bun, sdk):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--screen-self-test"]:
+        screen_self_test()
+        sys.exit(0)
+    screen_self_test()
     if len(sys.argv) != 3:
         raise SystemExit("usage: n04-tui-memory.py BUN PATCHED_SDK")
     main(*(Path(value).resolve(strict=True) for value in sys.argv[1:]))
