@@ -1102,3 +1102,5 @@ N11 partial: task_skills.ts validates selected virtual skill IDs, duplicates and
 ### N04 — local natural-language consent entry (base f4ab235)
 
 Added a narrowly scoped native composer hook and connected explicit standalone read intent to the existing grant dialog. No new memory store, model prompt, inference, model routing, delegation, review or pin changes. The control request is consumed locally; Settings remains available. Review branch only.
+
+Natural-language memory follow-up (PR #11, base 847cfc7): expanded explicit read intent and separate reviewed save/revoke controls; server preview resolves the native model and only permits static direct HTTP routes without modifying hooks, credentials in URL, query, or dynamic path. The composer retains the original draft on denial and continues the same native submission once on approval. Settings remains an alternate path. Native wire guard and private store remain unchanged. Full native compilation, real composer Enter-to-wire fixture and workstation qualification remain pending; no paid inference or real credentials used.

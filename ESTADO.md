@@ -2,7 +2,7 @@
 
 ## N04 natural-language consent candidate (base f4ab235; review branch)
 
-A narrow source patch exposes a local keyboard composer hook to the CLI_OPEN TUI plugin. Standalone explicit memory-read requests initiate the existing scoped grant dialog in an idle original root session; the request is consumed without inference. Save and revoke remain separate, with Settings retained. Exact-head CI, native TUI interaction and automatic retrieval/revocation remain pending. The pinned binary and wire restrictions remain unchanged.
+Natural-language memory follow-up (PR #11, base 847cfc7): expanded explicit read intent and separate reviewed save/revoke controls; server preview resolves the native model and only permits static direct HTTP routes without modifying hooks, credentials in URL, query, or dynamic path. The composer retains the original draft on denial and continues the same native submission once on approval. Settings remains an alternate path. Native wire guard and private store remain unchanged. Full native compilation, real composer Enter-to-wire fixture and workstation qualification remain pending; no paid inference or real credentials used. Exact-head CI, native TUI interaction and automatic retrieval/revocation remain pending. The pinned binary and wire restrictions remain unchanged.
 
 ## Live catalog, Skill and local memory follow-up
 

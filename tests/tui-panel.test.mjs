@@ -992,7 +992,7 @@ test("stage 2 block 15 native skill metadata suggestions never copy content or i
 
 test("N04 whole-message read intent rejects note writes and unrelated input", async()=>{
   const {projectMemoryReadIntent}=await import("../implementacion/tui/panel.mjs")
-  for(const text of ["usa la memoria de este proyecto","Recupera mi nota de proyecto.","Por favor, consulta la memoria del proyecto","use project memory"])
+  for(const text of ["usa la memoria de este proyecto","Recupera mi nota de proyecto.","Por favor, consulta la memoria del proyecto","use project memory","quiero consultar la memoria del proyecto","recupera mi nota del proyecto","consulta la memoria del proyecto: ¿cómo compilo el proyecto?","quiero consultar la memoria del proyecto para saber qué pruebas usamos"])
     assert.equal(projectMemoryReadIntent(text),true,text)
   for(const text of ["guarda mi nota de proyecto","no uses la memoria de este proyecto","explica la memoria de este proyecto","'usa la memoria de este proyecto'","file content:\nusa la memoria de este proyecto","lee README.md","usa la memoria de este proyecto y guarda una nota"])
     assert.equal(projectMemoryReadIntent(text),false,text)
@@ -1005,6 +1005,7 @@ function memoryRequestFixture({approval=true,change,available=true}={}){
   const context={
     options:{runtime:"/runtime",project:"/project",reports:"/reports",nativeExtension:true,memoryConsentDir:"/consent"},
     keymap:{layer(){}},
+    client:{model:{memoryTarget:async()=>({location:{directory},data:change==="unverified"?null:change==="target"&&dialogs.includes("confirm")?"https://other.test/v1/chat/completions":"https://provider.test/v1/chat/completions"})}},
     data:{session:{get:id=>({id,location:{directory}}),root:id=>id,status:()=>"idle",pending:{list:()=>[]}}},
     ui:{
       router:{current:()=>({type:"session",sessionID})},model:{current:()=>selected},
@@ -1029,7 +1030,7 @@ function memoryRequestFixture({approval=true,change,available=true}={}){
   if(!available)delete context.options.memoryConsentDir
   const dispose=registerPanel(context,(_config,argv,input,memory)=>{
     calls.push({argv,input:JSON.parse(input),memory})
-    return {cancel(){},done:Promise.resolve({data:{active:true,expires:2000000000}})}
+    return {cancel(){},done:Promise.resolve({data:{active:true,expires:2000000000,dispatched:false}})}
   })
   return {calls,dialogs,notices,dispose,request:text=>listener?.(text)}
 }
@@ -1037,10 +1038,9 @@ function memoryRequestFixture({approval=true,change,available=true}={}){
 test("N04 explicit Spanish read opens existing grant confirmation without Settings",async()=>{
   const x=memoryRequestFixture()
   assert.equal(x.request("lee README.md"),undefined)
-  assert.equal(x.request("guarda mi nota de proyecto"),undefined)
   assert.deepEqual(x.dialogs,[])
-  await x.request("recupera mi nota de proyecto")
-  assert.deepEqual(x.dialogs,["target","paths","confirm","alert"])
+  assert.equal(await x.request("recupera mi nota del proyecto: ¿cómo compilo?"),"submit")
+  assert.deepEqual(x.dialogs,["paths","confirm"])
   assert.deepEqual(x.calls,[{argv:["native-consent-grant","--project=/project","--consent-dir=/consent"],
     input:{session:"ses_fixture",provider:"fixture",model:"fixture-model",target:"https://provider.test/v1/chat/completions",paths:false},memory:true}])
   await x.dispose()
@@ -1048,13 +1048,18 @@ test("N04 explicit Spanish read opens existing grant confirmation without Settin
 })
 
 test("N04 cancellation or changed scope never invokes grant or lookup",async()=>{
-  for(const options of [{approval:false},{change:"session"},{change:"model"},{change:"project"}]){
+  for(const options of [{approval:false},{change:"session"},{change:"model"},{change:"project"},{change:"target"}]){
     const x=memoryRequestFixture(options)
-    await x.request("usa la memoria de este proyecto")
+    assert.equal(await x.request("usa la memoria de este proyecto"),"keep")
     assert.deepEqual(x.calls,[],JSON.stringify(options))
-    assert.deepEqual(x.dialogs,["target","paths","confirm"])
+    assert.deepEqual(x.dialogs,["paths","confirm"])
     await x.dispose()
   }
+  const unresolved=memoryRequestFixture({change:"unverified"})
+  assert.equal(await unresolved.request("usa la memoria de este proyecto"),"keep")
+  assert.deepEqual(unresolved.calls,[])
+  assert.deepEqual(unresolved.dialogs,[])
+  await unresolved.dispose()
   const unavailable=memoryRequestFixture({available:false})
   assert.equal(unavailable.request("usa la memoria de este proyecto"),undefined)
   assert.deepEqual(unavailable.calls,[])

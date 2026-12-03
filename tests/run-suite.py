@@ -200,6 +200,10 @@ def native_budget_candidate(bun):
                            cwd=sdk / "packages/cli",
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
                            check=True, timeout=120)
+            subprocess.run([str(bun), "test", "test/n04-memory-target.test.ts"],
+                           cwd=sdk / "packages/server",
+                           env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},
+                           check=True, timeout=120)
             subprocess.run([str(bun), "test", "test/n04-project-memory-request.test.ts"],
                            cwd=sdk / "packages/tui",
                            env={"HOME": home, "PATH": "/usr/bin:/bin", "CI": "true"},

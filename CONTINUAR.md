@@ -2,7 +2,7 @@
 
 ## Pending interactive checks after local memory acceptance
 
-1. Memory UX: review the unmerged N04 candidate from base f4ab235. Prepare its exact source tree and test a standalone Spanish read request in an idle original root session, cancellation and model/session change before confirmation. After explicit approval on a supported route, send a separate ordinary request for the benign note; verify active revocation and no subsequent disclosure. Settings remains available. Do not merge until operator acceptance.
+1. Memory UX: review the unmerged N04 candidate from base f4ab235. Prepare its exact source tree and test a standalone Spanish read request in an idle original root session, cancellation and model/session change before confirmation. After explicit approval on a supported route, verify that the original request resumes once and reaches the synthetic provider with the authorized benign note. Verify active revocation and no subsequent disclosure. Settings remains available. Do not merge until operator acceptance.
 2. Delegation: use a disposable task and an approved compatible N09 profile. Verify bounded Explore delegation and shared-budget accounting.
 3. N10: use the approved review plan for the same guarded session and disposable worktree. Run the native review and inspect its validation evidence.
 4. Pair Device: test from the installed CLI_OPEN using the native pairing action and verify the intended session from the paired device.
@@ -61,3 +61,5 @@ The existing mandatory N01–N18 gates remain. Do not bypass budgets or permissi
 Update affected MEJORAS rows, ESTADO and this handoff; remove resolved work from the active queue. Append scoped evidence, decisions and changes to existing registers. Match CI to exact commit. Do not reopen N16 missing-usage or N07 manual completion unless a regression is demonstrated.
 
 [Previous handoff](https://github.com/njua4551-commits/CLI_OPEN/blob/7452c94d50b910022d948e577e5bc3a6dfe19032/CONTINUAR.md).
+
+Natural-language memory follow-up (PR #11, base 847cfc7): expanded explicit read intent and separate reviewed save/revoke controls; server preview resolves the native model and only permits static direct HTTP routes without modifying hooks, credentials in URL, query, or dynamic path. The composer retains the original draft on denial and continues the same native submission once on approval. Settings remains an alternate path. Native wire guard and private store remain unchanged. Full native compilation, real composer Enter-to-wire fixture and workstation qualification remain pending; no paid inference or real credentials used.
