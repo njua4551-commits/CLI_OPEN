@@ -1112,3 +1112,7 @@ Explicit delegation intent in the ordinary native composer offers the existing g
 ### N10 approved-review natural entry (dependent on N07 entry)
 
 Explicit approved-plan requests now offer the existing guarded profile and plan selection/confirmation in the ordinary composer; unqualified ordinary review prompts remain native. No new plan, command, worktree or authority is inferred. No review or inference starts during handoff. Existing N10 admission, validation, correction limits and separate publication remain unchanged. Actual guarded natural invocation still missing (the existing guarded review action is required), as are real Enter-to-handoff and isolated validation acceptance. Focused panel tests added; not yet executed locally.
+
+### Individual 20-block ordinary TUI audit
+
+MEJORAS now distinguishes entry point, prompt behavior, necessary confirmation versus avoidable technical step, prior evidence and outstanding acceptance for each Block 1–20. Based on main f4ab235 and unmerged PRs #11/#12/#13. The N07 and N10 new focused panel callbacks passed in the editing JS isolate using mocked UI (5 and 4 handoff scenarios respectively; no real TUI, Node/Bun suite or provider invocation). No F8/F9 advancement. No GO claimed. Next: qualify #11 real synthetic Enter-to-wire, then #12 guarded profile/admission and #13 actual guarded review start; address remaining natural entry gaps individually without changing pins or authority.
