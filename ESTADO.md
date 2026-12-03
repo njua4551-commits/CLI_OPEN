@@ -1,5 +1,9 @@
 # CLI_OPEN — current checkpoint
 
+## Ordinary TUI live acceptance and self-improvement trial readiness
+
+At e88c7b1, the operator reported a live ChatGPT turn with native search, planning, isolated Python edits and a reproduced red-to-green test. A separate native MCP run loaded windows-control-mcp in the active TUI and completed a read-only guest query. The tested repository stayed clean. Exact-head push CI passed five jobs. The workstation is ready for a bounded self-improvement trial in disposable work. Guarded and untested capabilities retain their existing acceptance gates. See [interactive evidence](docs/PRUEBAS.md#ordinary-tui-live-acceptance-at-e88c7b1).
+
 ## Local deterministic qualification and pattern review notice
 
 Synchronized to upstream a6b4ca0 by fast-forward. Linux x86_64 (CachyOS), Python 3.14.9, Node 26.13.1, Bun 1.4.4, OpenCode v2.3.2 and exact SDK/lock verified. The prepared candidate opencode-n09-93ae3d260dc055d9 has frozen dependencies and verified source patches. The plain launcher rendered the original TUI and exited from an isolated temporary profile with zero submitted prompts. The private N09 startup, unscoped denial and guarded TUI tests passed. The official updater reported the synchronized revision as current. No workstation provider, MCP, Skill, session, credential or user preference was edited. The host has no delegated cgroup, so aggregate cgroup enforcement remains unqualified.

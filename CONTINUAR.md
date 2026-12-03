@@ -1,8 +1,12 @@
 # Continue CLI_OPEN — current handoff
 
+## Next authorized trial
+
+The ordinary TUI tool loop and a real read-only Windows guest MCP query passed at e88c7b1. Use disposable work for the self-improvement trial, verify the diff and rerun validation before any integration. A supervised trial still requires the existing profile and plan approvals. See [interactive evidence](docs/PRUEBAS.md#ordinary-tui-live-acceptance-at-e88c7b1) and MEJORAS.md.
+
 ## Workstation qualification handoff
 
-The patched candidate is prepared on this workstation and the plain launcher and guarded TUI passed offline startup tests. Continue with the per-feature gaps in MEJORAS.md. The remaining work includes natural-language initiation of authorized N10 review, qualified model routing and reasoning policy, workstation MCP startup, consented memory retrieval and review, performance/cgroup evidence and private Pair Device qualification. Keep user selections and authorization boundaries. Qualify the updater's available-target path separately from its observed current-target check.
+The patched candidate is prepared on this workstation and the plain launcher and guarded TUI passed offline startup tests. Continue with the per-feature gaps in MEJORAS.md. The remaining work includes natural-language initiation of authorized N10 review, qualified model routing and reasoning policy, remaining MCP connection coverage, consented memory retrieval and review, performance/cgroup evidence and private Pair Device qualification. Keep user selections and authorization boundaries. Qualify the updater's available-target path separately from its observed current-target check.
 
 ## Integral TUI automation handoff
 
@@ -40,7 +44,7 @@ The existing mandatory N01–N18 gates remain. Do not bypass budgets or permissi
 1. **N09 interactive guarded TUI:** approved compatible provider, turn, interruption and reopen without replay. Reuse successful OpenRouter private-server settlement, manual family settlement and restart evidence; no ledger rewrite. Keep strict cap and target authorization, ChatGPT OAuth denial until qualified.
 2. **N10 interactive manual review:** exercise /n10-review using approved plan, same saved session and registered linked worktree; inspect private evidence. Real proposal + native command + isolated worker already passed. Automatic correction remains opt-in and requires controlled qualification; keep ordinary/default mode manual.
 3. **N07 automatic delegation qualification:** manual real parent/child completion, cancellation, no replay and uncertain settlement repair already passed. New durable child admission, read-only direct-child limits and cancellation gate require exact-head CI and explicit controlled qualification. Do not broaden default or routes.
-4. **Other N01–N18 residuals:** use [MEJORAS.md](MEJORAS.md). Preserve connections including 9Router, resolve MCP startup, qualify memory/context/reasoning/Skills/Settings in ordinary TUI, Pair Device real, Linux aggregate resources, token comparison and authorized providers. Non-Linux supervised backends remain unqualified. Automatic N10 correction is a separate gated residual.
+4. **Other N01–N18 residuals:** use [MEJORAS.md](MEJORAS.md). Preserve connections including 9Router, qualify remaining MCP connections, qualify memory/context/reasoning/Skills/Settings in ordinary TUI, Pair Device real, Linux aggregate resources, token comparison and authorized providers. Non-Linux supervised backends remain unqualified. Automatic N10 correction is a separate gated residual.
 5. **Final audit and distribution:** [canonical read-only audit](docs/PROMPT_AUDITORIA_FINAL.md) with exact-SHA evidence. F8/F9 and updater activation/installation remain outside active stabilization scope absent separate approval. GO only when all mandatory gates pass.
 
 ## After each increment

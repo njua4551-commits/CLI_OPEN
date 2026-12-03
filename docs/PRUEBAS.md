@@ -1,5 +1,22 @@
 # Pruebas y evidencia
 
+## Ordinary TUI live acceptance at e88c7b1
+
+Evidence supplied by the operator from the original TUI on CachyOS Linux, using the prepared patched source and the ChatGPT provider with GPT-6 Sol. Runtime base e88c7b17ce9c687864ddfab6c9385dfc01bb35ae. The push run [46998208556](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46998208556) passed all five jobs. CI and the interactive evidence cover different checks.
+
+| Check | Result | Observed evidence |
+| --- | --- | --- |
+| Provider and native read tools | PASS | A normal prompt confirmed the working directory and used native search and read tools to trace launcher policy to the pinned source. |
+| Planning | PASS | Native todowrite completed five items after two rejected format attempts. |
+| Isolated edit and validation | PASS | The agent created a Python module and test under /tmp with patch. The same test command first returned the expected assertion failure and then passed after the agent corrected the implementation. An earlier isolated Python invocation failed to resolve the local module and was excluded from the expected-failure check. |
+| Fresh read | PASS | A second read showed a newly added comment and the test still passed. Cache effectiveness was outside this check. |
+| Native MCP session loading | PASS | The operator approved adding only the existing windows-control-mcp adapter to the global OpenCode configuration. The active TUI exposed the adapter without restart. |
+| Real MCP discovery and execution | PASS | The native registry advertised get_system_info and one read-only call returned Windows Server 2019 and the same guest address independently confirmed via VMware Tools. The report records zero guest changes and no credential disclosure. |
+| Repository integrity | PASS | HEAD remained e88c7b1 and porcelain status stayed empty after the interactive runs. |
+| Python Skill activation | OMITTED | The session advertised no clearly applicable Skill. |
+
+The workstation is ready for a bounded self-improvement trial using disposable work and reviewed validation. Live Skills, consented memory, guarded N09 delegation and N10 review, Pair Device, model switching and broader MCP behavior remain open. The repaired VM path qualifies only the named adapter and read-only operation.
+
 ## Native CLI type-check and adapter regressions
 
 The pinned CLI type check reproduced seven errors from two causes: inference narrowed the usage observer to finish events, and the CLI workspace could not resolve a direct core package import at compile time. After repairing the project patches, Bun checked 2,187 files across two projects with zero type errors. Ten focused N09/N16 wire and usage cases passed, and the N11 digest-bound Skill snapshot fixture passed. Plain launcher PTY startup and clean exit passed again on candidate 93ae3d260dc055d9 with zero prompts. The earlier local portable suite passed with 328 Python tests (two skips) and 224 Node tests. Two offline N18 adapter comparison trials on the preceding candidate preserved reported synthetic usage and request counts across both adapters.

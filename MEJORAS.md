@@ -1,6 +1,6 @@
 # CLI_OPEN — matriz vigente de mejoras y pendientes
 
-Corte de evidencia: 2026-12-02, [7452c94](https://github.com/njua4551-commits/CLI_OPEN/commit/7452c94d50b910022d948e577e5bc3a6dfe19032). OpenCode v2.3.2, SDK c0ad18b402eb2827fc1ee71c171b1177b3fc02d1, Bun 1.4.4. **NO-GO para integración completa N01–N18.** Los 18 requisitos tienen incrementos de implementación, no cierre integral. TUI ordinaria utilizable para la lectura observada en CachyOS Linux x86_64; N09 estricto no se activa automáticamente en esa ruta.
+Corte de evidencia: 2026-12-02, [7452c94](https://github.com/njua4551-commits/CLI_OPEN/commit/7452c94d50b910022d948e577e5bc3a6dfe19032). OpenCode v2.3.2, SDK c0ad18b402eb2827fc1ee71c171b1177b3fc02d1, Bun 1.4.4. **NO-GO para integración completa N01–N18.** Los 18 requisitos tienen incrementos de implementación, no cierre integral. TUI ordinaria: lectura, edición temporal, validación y consulta MCP real observadas en e88c7b1; N09 estricto no se activa automáticamente en esa ruta.
 
 ## Uso obligatorio
 
@@ -9,6 +9,8 @@ VERIFICADO: probado en el alcance indicado; conservar y no reimplementar. PARCIA
 Esta es la única matriz operativa por funcionalidad; [ESTADO](ESTADO.md) resume el checkpoint y [CONTINUAR](CONTINUAR.md) ordena el trabajo residual. El [contrato N01–N18](docs/INTEGRACION_NATIVA.md#contrato-obligatorio-de-implementación-bloqueante-para-el-cierre), F0–F7 y [SECURITY](SECURITY.md) siguen siendo obligatorios. No cambiar requisitos, pin, autoridad de sesiones, permisos ni límites para conseguir un resultado verde. Prueba sintética, proveedor real, TUI real, facturación y CI exacto son evidencias distintas.
 
 ## Integral TUI automation — workstation evidence
+
+At e88c7b1, the ordinary TUI passed native search, reading, planning, a disposable Python edit/validation cycle and real discovery and read-only execution through windows-control-mcp. This qualifies the exercised ordinary path for a bounded self-improvement trial. See [live acceptance](docs/PRUEBAS.md#ordinary-tui-live-acceptance-at-e88c7b1).
 
 On a6b4ca0 the frozen patched candidate started through plain bin/cli-open in an isolated profile, and guarded N09 passed the offline startup fixture. Exact base push CI passed five jobs. The official updater reported current. The repaired native CLI type check and the focused N09/N16 wire and N11 snapshot fixtures passed locally. See [workstation evidence](docs/PRUEBAS.md#workstation-startup-and-block-14-terminal-events). These observations qualify startup and the exercised synthetic paths. Current run evidence for natural prompts, consented real-provider operations and individual tools remains in the row criteria below.
 
@@ -105,7 +107,7 @@ Fuentes: [informe técnico](INFORME_TECNICO.md), [plan original](PLAN_PARA_CODEX
 - [N07 completion/repair](docs/PRUEBAS.md#n07-guarded-completion-and-uncertain-settlement-repair): Liquid free OpenRouter, 4 reservas completas, 4.449 input y 495 output; padre/hijo succeeded. Pruebas locales owner (2), cancelación (2 con 12 expectativas), host (5 expectativas). Cancelación real separada dejó hijo incierto y reinicio sin replay. No acredita auto, múltiples hijos o facturación.
 - [N09](docs/PRUEBAS.md#n09-real-openrouter-rate-limit-result): 1.042 input, 40 output, cap 96, 429 sin fallback; servidor privado, no TUI interactiva ni OAuth estricto.
 - [N10](docs/PRUEBAS.md#n10-live-openrouter-proposal-and-native-review): propuesta real y worker aislado juntos, sin alterar refs/worktree original; pendiente entrada interactiva y auto.
-- [N01–N18 follow-up](docs/PRUEBAS.md#n01n18-local-follow-up): TUI/Settings, catálogo 2.500 operaciones, fixtures N16/N18, preparación fuente. El fallo de arranque MCP sigue abierto.
+- [N01–N18 follow-up](docs/PRUEBAS.md#n01n18-local-follow-up): TUI/Settings, catálogo 2.500 operaciones, fixtures N16/N18, preparación fuente. La observación previa de arranque no invalida el pase posterior del adaptador Windows; quedan por comprobar las demás conexiones.
 - [CI 46847376377](https://github.com/njua4551-commits/CLI_OPEN/actions/runs/46847376377): cinco jobs verdes en 50fd113; no es CI de 7452c94, no se confirmó ejecución push para este corte.
 
 ## Mantenimiento

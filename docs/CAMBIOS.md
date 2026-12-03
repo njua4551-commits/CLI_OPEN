@@ -1,5 +1,9 @@
 # Cambios
 
+## Live TUI acceptance record
+
+Record the operator-reported temporary edit and validation cycle, live Windows guest MCP read and remaining acceptance gates at e88c7b1.
+
 ## Native CLI type-check repair
 
 Correct the stream usage observer's Effect result type and resolve the selected Skill snapshot module from the pinned source. Run the native CLI type check in the OpenCode CI job.
