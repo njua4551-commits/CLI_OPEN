@@ -80,6 +80,7 @@ def main(bun, sdk):
                 config = home / "config"
                 for directory in (project, consent, reports, config):
                     directory.mkdir(mode=0o700)
+                (project / "README.md").write_text("Disposable pattern evidence.\n".replace("\\n", "\n"))
                 state = home / "state"
                 state.mkdir(mode=0o700)
                 store = state / "cli-open" / "memoria"
@@ -221,6 +222,48 @@ def main(bun, sdk):
                         wait(lambda: count() > before, "ordinary prompt after revoke", 45)
                         wait(lambda: visible(MARKER), "second response rendered", 45)
                         assert all("N04_PRIVATE_FIXTURE_823" not in json.dumps(x) for x in snapshot()[before:])
+                        # Local review actions enter through the same real composer.
+                        # No synthetic-provider call is allowed for either local action.
+                        deadline = time.monotonic() + 1
+                        while time.monotonic() < deadline:
+                            pump()
+                        before = count()
+                        quality = "muestra el detalle de calidad"
+                        send(quality.encode() + b"\r")
+                        wait(lambda: visible("Native quality evidence"), "quality selection")
+                        send(b"\x1b[B\r")  # Back
+                        wait(lambda: visible(quality), "quality cancellation retained draft")
+                        assert count() == before
+                        send(b"\r")
+                        wait(lambda: visible("Native quality evidence"), "quality retry")
+                        send(b"\r")
+                        wait(lambda: visible("No eligible current native task evidence.") or visible("Cached evidence only."),
+                             "quality detail result")
+                        assert count() == before
+                        send(b"\r")  # close local alert
+                        pattern = "revisa un patron del proyecto"
+                        send(pattern.encode() + b"\r")
+                        wait(lambda: visible("Review a local pattern before saving"), "pattern review selection")
+                        send(b"\x1b[B\r")  # Back (synthetic history has no shell/error patterns)
+                        wait(lambda: visible(pattern), "pattern cancellation retained draft")
+                        assert count() == before
+                        send(b"\r")
+                        wait(lambda: visible("Review a local pattern before saving"), "pattern retry")
+                        send(b"\r")
+                        wait(lambda: visible("Project pattern category"), "pattern category")
+                        send(b"\r")
+                        wait(lambda: visible("Review and edit the pattern"), "reviewed note")
+                        send(b"Fixture convention\r")
+                        wait(lambda: visible("Evidence files"), "file-bound evidence")
+                        send(b"README.md\r")
+                        wait(lambda: visible("Pattern retention"), "pattern retention")
+                        send(b"\r")
+                        wait(lambda: visible("Authorize CLI_OPEN action"), "separate persistence confirmation")
+                        assert count() == before
+                        send(b"\r")
+                        wait(lambda: visible("Stored entry ID:"), "pattern saved locally")
+                        assert count() == before
+                        send(b"\r")
                         send(b"\x04")
                         deadline = time.monotonic() + 15
                         while time.monotonic() < deadline:
@@ -230,7 +273,7 @@ def main(bun, sdk):
                                 break
                             time.sleep(0.05)
                         assert exit_status == 0, "native TUI did not exit normally"
-                    print("PASS real N04 TUI Enter, cancellation/draft, approval, single wire request and revocation")
+                    print("PASS real N04 TUI Enter, cancellation/draft, approval, single wire request, revocation, local quality and pattern review")
                 except BaseException:
                     sys.stderr.buffer.write(output[-16000:])
                     raise

@@ -1,5 +1,9 @@
 # CLI_OPEN — current checkpoint
 
+## Ordinary local review entry candidate (blocks 13–14)
+
+Explicit whole-message requests now open existing native quality detail or reviewed project-pattern wizard in an idle original root session. Back/denial keeps the draft; confirmed pattern persistence remains file-bound and separately approved, with idle scope rechecked. No inference or automatic correction. Base 87060e49f4a84665b0f93f1125f816d2b94708b6; main f4ab23581998fa667116c24573bdd4a9232ca6bb. Parent PR #14 CI run 47013951023 reports five successful jobs; not evidence of this increment. Editor has GitHub connector but no DNS access to github.com, no Bun and no prepared SDK checkout. No real TUI or provider run in this editor. New fixtures are unexecuted until exact-head qualification. N04 active revoke/wire and model/session-switch, N07/N09 approved profile discovery and one-time draft transfer, N10 guarded plan discovery/start, resource application, Pair Device and updater remain open. No phase advance, permission, pin or budget change.
+
 ## N04 natural-language consent candidate (base f4ab235; review branch)
 
 Natural-language memory follow-up (PR #11, base 847cfc7): expanded explicit read intent and separate reviewed save/revoke controls; server preview resolves the native model and only permits static direct HTTP routes without modifying hooks, credentials in URL, query, or dynamic path. The composer retains the original draft on denial and continues the same native submission once on approval. Settings remains an alternate path. Native wire guard and private store remain unchanged. Full native compilation, real composer Enter-to-wire fixture and workstation qualification remain pending; no paid inference or real credentials used. Exact-head CI, native TUI interaction and automatic retrieval/revocation remain pending. The pinned binary and wire restrictions remain unchanged.

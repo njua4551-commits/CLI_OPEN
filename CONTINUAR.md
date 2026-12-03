@@ -1,5 +1,9 @@
 # Continue CLI_OPEN — current handoff
 
+## Local review entry qualification (blocks 13–14)
+
+Run the existing panel suite and the opt-in `tests/n04-tui-memory.py BUN PATCHED_SDK` on the exact prepared candidate. Check quality Back/retry/detail without provider dispatch; pattern Back/retry/review, file binding and explicit save without provider dispatch. Also exercise real denial at save and scope/model changes, staleness and retrieval. Evidence file selection still uses project-relative input. Base 87060e49f4a84665b0f93f1125f816d2b94708b6; main f4ab23581998fa667116c24573bdd4a9232ca6bb. Parent PR #14 CI run 47013951023 reports five successful jobs; not evidence of this increment. Editor has GitHub connector but no DNS access to github.com, no Bun and no prepared SDK checkout. No real TUI or provider run in this editor. New fixtures are unexecuted until exact-head qualification. N04 active revoke/wire and model/session-switch, N07/N09 approved profile discovery and one-time draft transfer, N10 guarded plan discovery/start, resource application, Pair Device and updater remain open. No phase advance, permission, pin or budget change.
+
 ## Pending interactive checks after local memory acceptance
 
 1. Memory UX: review the unmerged N04 candidate from base f4ab235. Prepare its exact source tree and test a standalone Spanish read request in an idle original root session, cancellation and model/session change before confirmation. After explicit approval on a supported route, verify that the original request resumes once and reaches the synthetic provider with the authorized benign note. Verify active revocation and no subsequent disclosure. Settings remains available. Do not merge until operator acceptance.

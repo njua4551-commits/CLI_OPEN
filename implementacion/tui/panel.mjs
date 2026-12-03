@@ -505,6 +505,18 @@ export function guardedReviewIntent(text){
   return /^(?:revisa|revisar|valida|validar|corrige|corregir|ejecuta|ejecutar) (?:el plan aprobado|con el plan aprobado|la revision aprobada|la validacion aislada|la correccion aprobada|el plan de revision)(?:$|[: ,].+)$/u.test(v)||
     /^(?:run|start|execute) (?:the approved review|approved validation|the approved review plan)(?:$|[: ,].+)$/u.test(v)
 }
+// Explicit whole-message local review actions; model and tool output cannot invoke them.
+export function localReviewIntent(text) {
+  if(typeof text!=="string"||text.length>512||/[\r\n]/.test(text))return
+  const value=text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim()
+    .replace(/^(?:por favor,?\s+|please\s+)/u,"")
+    .replace(/^(?:quiero|necesito|me gustaria) (?:que )?/u,"")
+    .replace(/[.!?]+$/u,"").trim()
+  if(/^(?:muestra|mostrar|abre|abrir|revisa|revisar|consulta|consultar) (?:el detalle de calidad|la evidencia de calidad|las evidencias de calidad)$/u.test(value)||
+     /^(?:show|open|review) (?:the )?(?:quality evidence|quality details)$/u.test(value))return "quality"
+  if(/^(?:revisa|revisar|revisa y guarda|revisar y guardar|guarda|guardar) (?:un|el) patron (?:del|de este) proyecto$/u.test(value)||
+     /^(?:review|review and save|save) (?:a|the) project pattern$/u.test(value))return "pattern-save"
+}
 function projectMemoryAction(text) {
   if(projectMemoryReadIntent(text))return "grant"
   if(typeof text!=="string"||text.length>4096||/[\r\n]/.test(text))return
@@ -584,7 +596,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       const session = details.data?.sessionID
       if (launchedPolicy.economy && !notifiedPatternSessions.has(session)) try {
         if (nativePatternCandidates(context, details).length) {
-          notify("A project pattern is ready for review in Settings → Native project memory.")
+          notify("A project pattern is ready for review. Ask to review a project pattern, or use Settings → Native project memory.")
           if (notifiedPatternSessions.size >= 64)
             notifiedPatternSessions.delete(notifiedPatternSessions.values().next().value)
           notifiedPatternSessions.add(session)
@@ -1324,7 +1336,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       await show("Reviewed development candidate", await run(argv, prompt))
     },
   }
-  async function nativeMemoryMenu(requestedChoice, expectedModel, verifiedTarget, noteDraft){
+  async function nativeMemoryMenu(requestedChoice, expectedModel, verifiedTarget, noteDraft, stillAuthorized){
     const project=nativeMemoryProject(context)
     if(!project) throw new Error("Memory is available only in the original local project. Switch to its native session or home.")
     const route=context.ui?.router?.current?.()
@@ -1362,7 +1374,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         ...suggestions.map((r,i)=>({title:r.text,value:"candidate-"+i,description:r.kind+"; historical evidence only"})),
         {title:"Write an operator-reviewed pattern",value:"manual"},{title:"Back",value:"back"},
       ])
-      if(selected==="back")return
+      if(selected==="back")return false
       const candidate=selected==="manual"?undefined:suggestions[Number(selected.slice(10))]
       const kind=candidate?.kind??await select("Project pattern category",
         ["convention","architecture","implementation","build-test","verified-solution","recurring-error","decision"]
@@ -1376,12 +1388,13 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
         " current file hashes? No model request. Automatic retrieval still requires the existing exact-session/provider/destination consent.")
       if(disposed||nativeMemoryProject(context)!==project||
         context.ui?.router?.current?.()?.type!==route?.type||
-        context.ui?.router?.current?.()?.sessionID!==sessionID)throw new Error("Native project or session changed; no pattern saved.")
+        context.ui?.router?.current?.()?.sessionID!==sessionID||
+        (stillAuthorized&&!stillAuthorized()))throw new Error("Native project or session changed; no pattern saved.")
       const result=await run(["native-pattern-save","--project="+project],JSON.stringify({kind,text,files,ttl_days}),true)
       if(disposed||nativeMemoryProject(context)!==project)return
       if(result.data?.authority!=="none"||result.data.dispatched!==false)throw new Error("Invalid local pattern result.")
       await dialog.alert({title:"Local project pattern",message:"Stored entry ID: "+clean(result.data.stored??"unknown")+". No model request."})
-      return
+      return true
     }
     if(["grant","status","revoke"].includes(choice)){
       if(!consentAvailable)throw new Error("Open a session in the patched native TUI first.")
@@ -1521,7 +1534,51 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
       }finally{settingsBusy=false}
     })()
   }
+  async function showNativeQualityEvidence(){
+    const e=nativeQualityAdvice(context)
+    await dialog.alert({title:"Native quality evidence",message:e?
+      "Observed mutations: "+e.mutation+"; distinct recorded paths: "+e.files+
+      "\nRecognized validator exits: "+e.checked+" zero, "+e.failed+" nonzero"+
+      "\nUnsettled/unknown results: "+e.unknown+"; step/tool errors: "+e.toolErrors+
+      "\nPlan items not completed: "+(e.openPlan??"unknown")+
+      "\nValidator zero exits after last observed change: "+e.validationAfterChange+
+      "\nFindings: "+(e.findings.join(", ")||"none in this bounded view")+
+      "\nCached evidence only. Not proof of semantic acceptance, full coverage, dependency/API compatibility or current workspace state. Use native tools or the authorized N10 review for validation."
+      :"No eligible current native task evidence."})
+  }
+  async function nativeLocalReview(action){
+    if(disposed||settingsBusy||busy||active){
+      if(!disposed)notify("Finish the current action before reviewing local evidence.","warning")
+      return "keep"
+    }
+    settingsBusy=true
+    try{
+      const route=idleNativeRoute(),project=nativeMemoryProject(context)
+      const root=context.data?.session?.get?.(route.sessionID)
+      if(route.type!=="session"||!project||root?.id!==route.sessionID||root.parentID||root.revert)
+        throw Error("An idle original local root session is required.")
+      const sameScope=()=>!disposed&&nativeMemoryProject(context)===project&&
+        sameRoute(route,idleNativeRoute())&&context.data?.session?.get?.(route.sessionID)?.id===route.sessionID&&
+        !context.data.session.get(route.sessionID)?.parentID&&!context.data.session.get(route.sessionID)?.revert
+      if(action==="quality"){
+        const choice=await select("Native quality evidence — read only",[
+          {title:"Review last task evidence",value:"review"},{title:"Back",value:"back"},
+        ])
+        if(choice==="back"||!sameScope())return "keep"
+        await showNativeQualityEvidence()
+        return "consume"
+      }
+      if(typeof config.memoryConsentDir!=="string")throw Error("Local pattern storage unavailable.")
+      if(!sameScope())return "keep"
+      return await nativeMemoryMenu("pattern-save",undefined,undefined,undefined,sameScope)===true?"consume":"keep"
+    }catch(error){
+      if(error!==cancelled&&!disposed)notify("Local review was not completed. Check the current session and available storage.","warning")
+      return "keep"
+    }finally{settingsBusy=false}
+  }
   function nativeOperatorRequest(text){
+    const local=localReviewIntent(text)
+    if(local)return nativeLocalReview(local)
     const mode=guardedReviewIntent(text)?"review":guardedDelegationIntent(text)?"budget":undefined
     if(!mode)return typeof config.memoryConsentDir==="string"?nativeMemoryRequest(text):undefined
     return (async()=>{
@@ -1769,18 +1826,7 @@ export function registerPanel(context, execute = startSupervisor, readInterview 
           {title:"Review last task evidence",value:"review"},{title:"Back",value:"back"},
         ])
         if(selected==="toggle")await updatePreferences(draft=>{draft.qualityEvidence=!qualityEnabled()})
-        else if(selected==="review"){
-          const e=nativeQualityAdvice(context)
-          await dialog.alert({title:"Native quality evidence",message:e?
-            "Observed mutations: "+e.mutation+"; distinct recorded paths: "+e.files+
-            "\nRecognized validator exits: "+e.checked+" zero, "+e.failed+" nonzero"+
-            "\nUnsettled/unknown results: "+e.unknown+"; step/tool errors: "+e.toolErrors+
-            "\nPlan items not completed: "+(e.openPlan??"unknown")+
-            "\nValidator zero exits after last observed change: "+e.validationAfterChange+
-            "\nFindings: "+(e.findings.join(", ")||"none in this bounded view")+
-            "\nCached evidence only. Not proof of semantic acceptance, full coverage, dependency/API compatibility or current workspace state. Use native tools or the authorized N10 review for validation."
-            :"No eligible current native task evidence."})
-        }
+        else if(selected==="review")await showNativeQualityEvidence()
       }else if(choice==="routing-advice"){
         const current=routing()
         const mode=await select("Model routing advice — advisory only",[
